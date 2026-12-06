@@ -1,27 +1,27 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { Fijo, Categoria, AhorroObjetivo, Ahorro, PresupuestoAutoConfig, HogarRecurrente } from '@/lib/db';
+import type { Fijo, Categoria, Hucha, Ahorro, PresupuestoAutoConfig, HogarRecurrente } from '@/lib/db';
 import AutoConfigModal from '@/components/AutoConfigModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/ui/Feedback';
 import PresupuestoView, { FijoFormModal, fijoVacio, fijoAForm, type AutoRow, type FijoForm, type FijoRow, type IngresoFijoRow } from '@/components/presupuesto/PresupuestoView';
 import { IngresoFormModal, ingresoVacio, type IngresoForm } from '@/components/mes/MesView';
 import { filasRecurrentes, RecurrenteAjustesModal } from '@/components/recurrentes/RecurrentesPresupuesto';
-import { mensualNecesario } from '@/lib/ahorroObjetivos';
+import { mensualHuchas } from '@/lib/huchas';
 import { descripcionCuotaAhorro, objetivoMensualAhorro } from '@/lib/ahorro';
 import { formatEUR } from '@/lib/format';
 
 type AutoTipo = 'recurrentes' | 'ahorro' | 'objetivos';
-const AUTO_TITULOS: Record<AutoTipo, string> = { recurrentes: 'Recurrentes', ahorro: 'Ahorro mensual', objetivos: 'Objetivos' };
-const INFO = 'Los gastos e ingresos fijos de la casa; se copian al crear un Mes. Las filas Modulares vienen de Recurrentes, Ahorro anual y Objetivos. Un gasto con vencimiento deja de copiarse cuando pasa esa fecha. Crea antes las categorías y bancos.';
+const AUTO_TITULOS: Record<AutoTipo, string> = { recurrentes: 'Recurrentes', ahorro: 'Ahorro mensual', objetivos: 'Huchas' };
+const INFO = 'Los gastos e ingresos fijos de la casa; se copian al crear un Mes. Las filas Modulares vienen de Recurrentes, Ahorro anual y Huchas. Un gasto con vencimiento deja de copiarse cuando pasa esa fecha. Crea antes las categorías y bancos.';
 
 interface Props {
   gastosFijos: Fijo[];
   ingresosFijos: Fijo[];
   catGasto: Categoria[];
   catPrestamo: Categoria[];
-  objetivosAhorro: AhorroObjetivo[];
+  huchas: Hucha[];
   ahorro: Ahorro;
   autoConfigs: PresupuestoAutoConfig[];
   recurrentes: HogarRecurrente[];
@@ -31,7 +31,7 @@ interface Props {
 const aFijoRow = (f: Fijo): FijoRow => ({ id: f.id, concepto: f.gasto, comentario: f.comentario, importe: f.importe, categoria: f.categoria, banco: f.banco, cobro: f.cobro, vencimiento: f.vencimiento, registro_tipo: f.registro_tipo });
 
 export default function PresupuestoHogarClient({
-  gastosFijos, ingresosFijos, catGasto, catPrestamo, objetivosAhorro, ahorro, autoConfigs: initAutoConfigs, recurrentes, canEdit,
+  gastosFijos, ingresosFijos, catGasto, catPrestamo, huchas, ahorro, autoConfigs: initAutoConfigs, recurrentes, canEdit,
 }: Props) {
   const router = useRouter();
   const toast = useToast();
@@ -60,11 +60,11 @@ export default function PresupuestoHogarClient({
     autos.push({ key: 'ahorro', tipo: 'ahorro', concepto: 'Ahorro mensual', importe: ahorroMensual, categoria: cfg.categoria, banco: cfg.banco,
       subtitulo: descripcionCuotaAhorro(ahorro, formatEUR) });
   }
-  const objetivosMensual = objetivosAhorro.reduce((s, o) => s + (mensualNecesario(o) ?? 0), 0);
+  const objetivosMensual = mensualHuchas(huchas);
   if (objetivosMensual > 0) {
     const cfg = autoConfig('objetivos');
-    autos.push({ key: 'objetivos', tipo: 'objetivos', concepto: 'Objetivos', importe: objetivosMensual, categoria: cfg.categoria, banco: cfg.banco,
-      subtitulo: 'Aportación mensual para los objetivos en curso' });
+    autos.push({ key: 'objetivos', tipo: 'objetivos', concepto: 'Huchas', importe: objetivosMensual, categoria: cfg.categoria, banco: cfg.banco,
+      subtitulo: 'Aportación mensual para llegar a tiempo a los objetivos de las huchas' });
   }
 
   const ingresosRows: IngresoFijoRow[] = ingresosFijos.map(i => ({ id: i.id, concepto: i.gasto, comentario: i.comentario, importe: i.importe }));

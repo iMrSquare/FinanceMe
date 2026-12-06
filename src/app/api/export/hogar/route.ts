@@ -24,7 +24,7 @@ export async function GET() {
       registro_agua:db.prepare('SELECT * FROM registro_agua ORDER BY anio, id').all(),
       ahorro:       db.prepare('SELECT * FROM ahorro ORDER BY anio').all(),
       ahorro_mes:   db.prepare('SELECT * FROM ahorro_mes ORDER BY ahorro_id, mes').all(),
-      ahorro_objetivos: db.prepare('SELECT * FROM ahorro_objetivos ORDER BY id').all(),
+      huchas:       db.prepare('SELECT * FROM huchas ORDER BY orden, id').all(),
       presupuesto_auto: db.prepare('SELECT * FROM presupuesto_auto ORDER BY id').all(),
       hogar_recurrentes: db.prepare('SELECT * FROM hogar_recurrentes ORDER BY id').all(),
     },

@@ -7,12 +7,12 @@ import {
   CalendarioPagos, ProximosPagos, RecurrentesResumen, TopCategorias, RegistrosResumen, EvolucionChart, MESES, IngresosGastos, type Pago,
 } from '@/components/resumen/ResumenParts';
 import { formatEUR } from '@/lib/format';
-import { mensualNecesario } from '@/lib/ahorroObjetivos';
+import { mensualHuchas } from '@/lib/huchas';
 import { objetivoMensualAhorro } from '@/lib/ahorro';
 import { importeVirtualRecurrentes, totalMensualRecurrentes } from '@/lib/recurrentes';
 import { billingDayInMonth } from '@/lib/billing';
 import type {
-  Fijo, AhorroObjetivo, Ahorro, Mes, Gasto, EstadisticasData, RegistroLuz, RegistroAgua, MesBalance, HogarRecurrente,
+  Fijo, Hucha, Ahorro, Mes, Gasto, EstadisticasData, RegistroLuz, RegistroAgua, MesBalance, HogarRecurrente,
   PresupuestoAutoConfig, Categoria,
 } from '@/lib/db';
 
@@ -36,7 +36,7 @@ interface Props {
   mesActual: Mes | null;
   mesGastos: Gasto[];
   fijosGasto: Fijo[];
-  objetivosAhorro: AhorroObjetivo[];
+  huchas: Hucha[];
   ahorro: Ahorro;
   estadisticas: EstadisticasData;
   registrosLuz: RegistroLuz[];
@@ -48,7 +48,7 @@ interface Props {
 }
 
 export default function HogarResumenClient({
-  anioActual, mesActual, mesGastos, fijosGasto, objetivosAhorro, ahorro,
+  anioActual, mesActual, mesGastos, fijosGasto, huchas, ahorro,
   estadisticas, registrosLuz, registrosAgua, historial, recurrentes, autoConfigs, categorias,
 }: Props) {
   const hoy = new Date();
@@ -60,17 +60,17 @@ export default function HogarResumenClient({
   const gastosMes = (actual?.totalGastos ?? 0) + (actual?.totalPrestamos ?? 0);
   const balance = ingresosMes - gastosMes;
 
-  // Presupuesto mensual: fijos + filas automáticas (recurrentes, ahorro y objetivos)
+  // Presupuesto mensual: fijos + filas automáticas (recurrentes, ahorro y huchas)
   const recCfg = autoConfigs.find(c => c.tipo === 'recurrentes') ?? { banco: null, categoria: null, redondeo: 1, desglose: 0 };
   const recVirtual = importeVirtualRecurrentes(recurrentes, recCfg);
-  const objetivosVirtual = objetivosAhorro.reduce((s, o) => s + (mensualNecesario(o) ?? 0), 0);
+  const objetivosVirtual = mensualHuchas(huchas);
   const ahorroVirtual = objetivoMensualAhorro(ahorro, anioActual);
   const presupuestoTotal = fijosGasto.reduce((s, f) => s + f.importe, 0) + recVirtual + objetivosVirtual + ahorroVirtual;
   const presupuestoConceptos = fijosGasto.length + (recVirtual > 0 ? (recCfg.desglose ? recurrentes.filter(r => r.importe > 0).length : 1) : 0)
     + (objetivosVirtual > 0 ? 1 : 0) + (ahorroVirtual > 0 ? 1 : 0);
 
   const aportado = ahorro.meses.reduce((s, m) => s + m.aportado, 0);
-  const enCurso = objetivosAhorro.filter(o => o.aportado < o.objetivo);
+  const totalHuchas = huchas.reduce((s, h) => s + h.saldo, 0);
 
   // Pagos del mes: gastos con fecha + recurrentes que se cobran este mes (sin repetir los ya anotados)
   const gastoPagos: Pago[] = mesGastos.filter(g => g.fecha)
@@ -106,7 +106,7 @@ export default function HogarResumenClient({
           { label: 'Presupuesto', value: formatEUR(presupuestoTotal), tone: 'out', sub: `${presupuestoConceptos} conceptos al mes`, href: '/hogar/presupuesto' },
           { label: 'Recurrentes', value: formatEUR(totalMensualRecurrentes(recurrentes)), sub: `${recurrentes.length} activos · al mes`, href: '/hogar/modulos/recurrentes' },
           { label: 'Ahorro anual', value: formatEUR(aportado), tone: 'saving', sub: ahorro.objetivo_anual > 0 ? `${Math.round((aportado / ahorro.objetivo_anual) * 100)} % de ${formatEUR(ahorro.objetivo_anual)}` : 'Sin objetivo', href: '/hogar/modulos/ahorro' },
-          { label: 'Objetivos', value: formatEUR(enCurso.reduce((s, o) => s + o.aportado, 0)), tone: 'saving', sub: enCurso.length ? `${enCurso.length} en curso` : 'Ninguno en curso', href: '/hogar/modulos/objetivos' },
+          { label: 'Huchas', value: formatEUR(totalHuchas), tone: 'saving', sub: huchas.length ? `${huchas.length} hucha${huchas.length !== 1 ? 's' : ''}` : 'Sin huchas', href: '/hogar/modulos/huchas' },
         ]}
       />
 

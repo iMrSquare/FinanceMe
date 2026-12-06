@@ -27,14 +27,14 @@ interface Objetivo { id: number; nombre: string; objetivo: number; aportado: num
 const api = (scope: Scope) => (scope === 'personal' ? '/api/personal/ahorro' : '/api/ahorro');
 const tono = (n: number) => (n > 0 ? 'var(--saving)' : n < 0 ? 'var(--money-out)' : 'var(--text-muted)');
 
-function PlusIcon() {
+export function PlusIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
 }
 function MinusIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14" /></svg>;
 }
 
-function Barra({ pct }: { pct: number }) {
+export function Barra({ pct }: { pct: number }) {
   const v = Math.min(Math.max(pct, 0), 100);
   return (
     // <span> en bloque: la barra también se pinta dentro del <p> de la nota del resumen
@@ -44,7 +44,7 @@ function Barra({ pct }: { pct: number }) {
   );
 }
 
-function Estado({ texto, tone }: { texto: string; tone: 'ok' | 'parcial' | 'mal' | 'neutro' }) {
+export function Estado({ texto, tone }: { texto: string; tone: 'ok' | 'parcial' | 'mal' | 'neutro' }) {
   const color = tone === 'ok' ? 'var(--money-in)' : tone === 'parcial' ? 'var(--saving)' : tone === 'mal' ? 'var(--money-out)' : 'var(--text-muted)';
   return <span className="inline-flex px-2 py-px rounded-full text-xs font-medium whitespace-nowrap" style={{ color, background: `color-mix(in srgb, ${color} 12%, transparent)` }}>{texto}</span>;
 }
@@ -291,7 +291,7 @@ function Anual({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
 const ESTADO: Record<EstadoObjetivo, { t: string; tone: 'ok' | 'mal' | 'neutro' }> = {
   completado: { t: 'Completado', tone: 'ok' }, vencido: { t: 'Vencido', tone: 'mal' }, en_progreso: { t: 'En curso', tone: 'neutro' },
 };
-const EMOJI_PRESETS = ['🎯', '🏖️', '🎮', '🚗', '🏠', '💻', '📱', '🎁', '💍', '👶', '🎓', '❤️', '⚽', '✈️', '🐶', '💰'];
+export const EMOJI_PRESETS = ['🎯', '🏖️', '🎮', '🚗', '🏠', '💻', '📱', '🎁', '💍', '👶', '🎓', '❤️', '⚽', '✈️', '🐶', '💰'];
 
 interface ObjForm { id?: number; nombre: string; objetivo: string; fecha_objetivo: string; emoji: string }
 

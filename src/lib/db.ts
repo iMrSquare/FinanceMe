@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
-import { mensualNecesario } from './ahorroObjetivos';
+import { mensualHuchas } from './huchas';
 import { descripcionCuotaAhorro, objetivoMensualAhorro, type ModoAhorro } from './ahorro';
 import { formatEUR } from './format';
 import { lineasRecurrentesMes, REGISTRO_LABEL, type RegistroTipo } from './recurrentes';
@@ -520,6 +520,33 @@ function runMigrations(db: Database.Database) {
   ]) { try { db.exec(sql); } catch { /* already exists */ } }
   db.exec('CREATE INDEX IF NOT EXISTS idx_gastos_registro ON gastos(registro_tipo, registro_id)');
 
+  // v0.2.0: huchas de Hogar. Cada hucha tiene saldo y un objetivo opcional; sustituyen a los Objetivos.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS huchas (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nombre TEXT NOT NULL,
+      emoji TEXT,
+      saldo_inicial REAL NOT NULL DEFAULT 0,
+      objetivo REAL,
+      fecha_objetivo TEXT,
+      orden INTEGER NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  // Una sola vez: cada objetivo pasa a ser una hucha con lo aportado como saldo inicial.
+  // La tabla ahorro_objetivos se conserva intacta por si hubiera que volver atrás.
+  if (!db.prepare("SELECT value FROM app_settings WHERE key = 'huchas_desde_objetivos'").get()) {
+    db.transaction(() => {
+      db.exec(`
+        INSERT INTO huchas (nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden, created_at)
+        SELECT nombre, emoji, aportado, NULLIF(objetivo, 0),
+               CASE WHEN objetivo > 0 THEN substr(fecha_objetivo, 1, 7) END, id, created_at
+        FROM ahorro_objetivos ORDER BY id
+      `);
+      db.prepare("INSERT INTO app_settings (key, value) VALUES ('huchas_desde_objetivos', '1')").run();
+    })();
+  }
+
   // Seed default admin user if no users exist
   const userCount = (db.prepare('SELECT COUNT(*) as n FROM users').get() as { n: number }).n;
   if (userCount === 0) {
@@ -811,10 +838,10 @@ export function applyFijosToMes(mesId: number, mes: number, anio: number) {
     insertGasto.run(mesId, 'Ahorro mensual', null, cfg?.categoria ?? null, cfg?.banco ?? null, ahorroMensual, descripcionCuotaAhorro(ahorroAnual, formatEUR));
   }
 
-  const objetivosMensual = getAhorroObjetivos().reduce((s, o) => s + (mensualNecesario(o) ?? 0), 0);
-  if (objetivosMensual > 0) {
+  const huchasMensual = mensualHuchas(getHuchas());
+  if (huchasMensual > 0) {
     const cfg = autoConfigs.find(c => c.tipo === 'objetivos');
-    insertGasto.run(mesId, 'Objetivos', null, cfg?.categoria ?? null, cfg?.banco ?? null, objetivosMensual, 'Aportación mensual necesaria para los objetivos de ahorro en progreso');
+    insertGasto.run(mesId, 'Huchas', null, cfg?.categoria ?? null, cfg?.banco ?? null, huchasMensual, 'Aportación mensual necesaria para llegar a tiempo a los objetivos de las huchas');
   }
 
   // Registros ya apuntados con cobro en este mes: completan sus líneas (o crean la suya)
@@ -1594,31 +1621,37 @@ export function updateAhorroMes(anio: number, mes: number, aportado: number): vo
   db.prepare('INSERT INTO ahorro_mes (ahorro_id, mes, aportado) VALUES (?, ?, ?) ON CONFLICT(ahorro_id, mes) DO UPDATE SET aportado = excluded.aportado').run(row.id, mes, aportado);
 }
 
-// ── Hogar: Objetivos de ahorro ─────────────────────────────────────────────
+// ── Hogar: Huchas ──────────────────────────────────────────────────────────
 
-export interface AhorroObjetivo {
-  id: number; nombre: string; objetivo: number;
-  fecha_objetivo: string; aportado: number; emoji: string | null; created_at: string;
+export interface Hucha {
+  id: number; nombre: string; emoji: string | null;
+  saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null;
+  orden: number; created_at: string;
+  /** Saldo actual: de momento, el saldo inicial (los movimientos del Mes llegarán después) */
+  saldo: number;
 }
+interface HuchaDatos { nombre: string; emoji: string | null; saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null }
 
-export function getAhorroObjetivos(): AhorroObjetivo[] {
-  return getDb().prepare('SELECT * FROM ahorro_objetivos ORDER BY fecha_objetivo').all() as AhorroObjetivo[];
+export function getHuchas(): Hucha[] {
+  return getDb().prepare('SELECT *, saldo_inicial AS saldo FROM huchas ORDER BY orden, id').all() as Hucha[];
 }
-export function createAhorroObjetivo(data: { nombre: string; objetivo: number; fecha_objetivo: string; emoji: string | null }): void {
-  getDb().prepare(
-    'INSERT INTO ahorro_objetivos (nombre, objetivo, fecha_objetivo, emoji) VALUES (?, ?, ?, ?)'
-  ).run(data.nombre, data.objetivo, data.fecha_objetivo, data.emoji);
+export function getHucha(id: number): Hucha | undefined {
+  return getDb().prepare('SELECT *, saldo_inicial AS saldo FROM huchas WHERE id = ?').get(id) as Hucha | undefined;
 }
-export function updateAhorroObjetivoDatos(id: number, data: { nombre: string; objetivo: number; fecha_objetivo: string; emoji: string | null }): void {
-  getDb().prepare(
-    'UPDATE ahorro_objetivos SET nombre = ?, objetivo = ?, fecha_objetivo = ?, emoji = ? WHERE id = ?'
-  ).run(data.nombre, data.objetivo, data.fecha_objetivo, data.emoji, id);
+export function createHucha(d: HuchaDatos): number {
+  const db = getDb();
+  const { m } = db.prepare('SELECT COALESCE(MAX(orden), 0) AS m FROM huchas').get() as { m: number };
+  return Number(db.prepare(
+    'INSERT INTO huchas (nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, m + 1).lastInsertRowid);
 }
-export function updateAhorroObjetivoAportado(id: number, aportado: number): void {
-  getDb().prepare('UPDATE ahorro_objetivos SET aportado = ? WHERE id = ?').run(aportado, id);
+export function updateHucha(id: number, d: HuchaDatos): boolean {
+  return getDb().prepare(
+    'UPDATE huchas SET nombre = ?, emoji = ?, saldo_inicial = ?, objetivo = ?, fecha_objetivo = ? WHERE id = ?'
+  ).run(d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, id).changes > 0;
 }
-export function deleteAhorroObjetivo(id: number): void {
-  getDb().prepare('DELETE FROM ahorro_objetivos WHERE id = ?').run(id);
+export function deleteHucha(id: number): boolean {
+  return getDb().prepare('DELETE FROM huchas WHERE id = ?').run(id).changes > 0;
 }
 
 // ── Personal: Gastos de mes ────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 import { seedDatabase } from '@/lib/seed';
 import {
-  getMeses, getGastos, getFijos, getAhorro, getAhorroObjetivos,
+  getMeses, getGastos, getFijos, getAhorro, getHuchas,
   getEstadisticasGastos, getRegistroLuz, getRegistroAgua, getBalanceHistory, getMesActual, getHogarRecurrentes,
   getPresupuestoAutoConfigsHogar, getCategorias,
 } from '@/lib/db';
@@ -17,7 +17,7 @@ export default function HogarPage() {
   const mesGastos = mesActual ? getGastos(mesActual.id) : [];
 
   const fijosGasto = getFijos('gasto');
-  const objetivosAhorro = getAhorroObjetivos();
+  const huchas = getHuchas();
   const ahorro = getAhorro(anioNum);
   const estadisticas = getEstadisticasGastos(6);
   const registrosLuz = getRegistroLuz();
@@ -31,7 +31,7 @@ export default function HogarPage() {
       mesActual={mesActual}
       mesGastos={mesGastos}
       fijosGasto={fijosGasto}
-      objetivosAhorro={objetivosAhorro}
+      huchas={huchas}
       ahorro={ahorro}
       estadisticas={estadisticas}
       registrosLuz={registrosLuz}

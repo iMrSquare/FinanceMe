@@ -23,7 +23,7 @@ function runImport(
   const {
     meses = [], ingresos = [], gastos = [], prestamos = [], categorias = [], fijos = [],
     registro_luz = [], registro_agua = [], ahorro = [], ahorro_mes = [],
-    ahorro_objetivos = [], presupuesto_auto = [], hogar_recurrentes = [],
+    ahorro_objetivos = [], huchas = [], presupuesto_auto = [], hogar_recurrentes = [],
   } = data;
 
   const db = getDb();
@@ -186,19 +186,25 @@ function runImport(
       }
     }
 
-    // ── Objetivos de ahorro (dedup por nombre) ────────────────────────────
-    for (const o of ahorro_objetivos as Array<Record<string, unknown>>) {
-      const existing = db.prepare('SELECT id FROM ahorro_objetivos WHERE nombre = ?').get(o.nombre) as { id: number } | undefined;
+    // ── Huchas (dedup por nombre). Las copias anteriores traen Objetivos: cada uno pasa a ser
+    //    una hucha con lo aportado como saldo inicial, igual que en la migración de la base de datos.
+    const huchasEntrada = (huchas.length ? huchas : (ahorro_objetivos as Array<Record<string, unknown>>).map(o => ({
+      nombre: o.nombre, emoji: o.emoji, saldo_inicial: o.aportado,
+      objetivo: Number(o.objetivo) > 0 ? o.objetivo : null,
+      fecha_objetivo: typeof o.fecha_objetivo === 'string' ? o.fecha_objetivo.slice(0, 7) : null,
+    }))) as Array<Record<string, unknown>>;
+    for (const h of huchasEntrada) {
+      const datos = [h.emoji ?? null, Number(h.saldo_inicial) || 0, h.objetivo ?? null, h.objetivo ? (h.fecha_objetivo ?? null) : null] as const;
+      const existing = db.prepare('SELECT id FROM huchas WHERE nombre = ?').get(h.nombre) as { id: number } | undefined;
       if (existing) {
-        bump('ahorro_objetivos');
+        bump('huchas');
         if (opts.overwrite) {
-          db.prepare('UPDATE ahorro_objetivos SET objetivo = ?, fecha_objetivo = ?, aportado = ?, emoji = ? WHERE id = ?')
-            .run(o.objetivo, o.fecha_objetivo, o.aportado ?? 0, o.emoji ?? null, existing.id);
+          db.prepare('UPDATE huchas SET emoji = ?, saldo_inicial = ?, objetivo = ?, fecha_objetivo = ? WHERE id = ?').run(...datos, existing.id);
           importado++;
         }
       } else {
-        db.prepare('INSERT INTO ahorro_objetivos (nombre, objetivo, fecha_objetivo, aportado, emoji) VALUES (?, ?, ?, ?, ?)')
-          .run(o.nombre, o.objetivo, o.fecha_objetivo, o.aportado ?? 0, o.emoji ?? null);
+        const { m } = db.prepare('SELECT COALESCE(MAX(orden), 0) AS m FROM huchas').get() as { m: number };
+        db.prepare('INSERT INTO huchas (nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden) VALUES (?, ?, ?, ?, ?, ?)').run(h.nombre, ...datos, m + 1);
         importado++;
       }
     }

@@ -1,4 +1,4 @@
-import { getAhorro, getAhorroObjetivos, getHogarRecurrentes, getRegistroAgua, getRegistroLuz } from '@/lib/db';
+import { getAhorro, getHuchas, getHogarRecurrentes, getRegistroAgua, getRegistroLuz } from '@/lib/db';
 import { totalMensualRecurrentes } from '@/lib/recurrentes';
 import ModulosHub, { type Modulo } from '@/components/modulos/ModulosHub';
 import { ClipboardIcon, PiggyIcon, RepeatIcon, TargetIcon } from '@/components/icons';
@@ -12,7 +12,7 @@ export default async function HogarModulosPage() {
   const recurrentes = getHogarRecurrentes();
   const ahorro = getAhorro(anio);
   const aportado = ahorro.meses.reduce((s, m) => s + m.aportado, 0);
-  const objetivosActivos = getAhorroObjetivos().filter(o => o.aportado < o.objetivo);
+  const huchas = getHuchas();
   const nRegistros = getRegistroLuz().filter(r => r.anio === anio).length + getRegistroAgua().filter(r => r.anio === anio).length;
 
   const modulos: Modulo[] = [
@@ -43,12 +43,12 @@ export default async function HogarModulosPage() {
       color: 'var(--saving)',
     },
     {
-      href: '/hogar/modulos/objetivos',
-      titulo: 'Objetivos',
-      descripcion: 'Metas de ahorro de la casa con importe y fecha.',
-      dato: objetivosActivos.length
-        ? `${objetivosActivos.length} en curso · ${fmt(objetivosActivos.reduce((s, o) => s + o.aportado, 0))} de ${fmt(objetivosActivos.reduce((s, o) => s + o.objetivo, 0))}`
-        : 'Sin objetivos en curso',
+      href: '/hogar/modulos/huchas',
+      titulo: 'Huchas',
+      descripcion: 'El dinero apartado de la casa, con objetivo si quieres.',
+      dato: huchas.length
+        ? `${huchas.length} hucha${huchas.length !== 1 ? 's' : ''} · ${fmt(huchas.reduce((s, h) => s + h.saldo, 0))}`
+        : 'Sin huchas',
       icon: <TargetIcon className="w-5 h-5" />,
       color: 'var(--saving)',
     },

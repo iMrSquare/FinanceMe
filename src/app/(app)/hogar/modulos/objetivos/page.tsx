@@ -1,9 +1,6 @@
-import { getSession, canEdit } from '@/lib/auth';
-import AhorroView from '@/components/ahorro/AhorroView';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Hogar · Objetivos' };
-
-export default async function HogarObjetivosPage() {
-  const session = await getSession();
-  return <AhorroView scope="hogar" vista="objetivos" canEdit={canEdit(session?.role ?? 'visor')} />;
+// Los Objetivos de Hogar ahora son Huchas
+export default function HogarObjetivosPage() {
+  redirect('/hogar/modulos/huchas');
 }
