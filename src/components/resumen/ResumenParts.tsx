@@ -256,7 +256,9 @@ export function RegistrosResumen({ luz, agua }: { luz: RegistroRes | null; agua:
 }
 
 /* ── Ingresos y gastos de los últimos meses ── */
-export function EvolucionChart({ labels, ingresos, gastos }: { labels: string[]; ingresos: number[]; gastos: number[] }) {
+export function EvolucionChart({ labels, ingresos, gastos, ahorro }: { labels: string[]; ingresos: number[]; gastos: number[];
+  /** Total ahorrado a fin de cada mes (Hogar: saldo de las huchas) */
+  ahorro?: number[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const chart = useRef<Chart | null>(null);
 
@@ -265,7 +267,7 @@ export function EvolucionChart({ labels, ingresos, gastos }: { labels: string[];
     function build() {
       const cs = getComputedStyle(document.documentElement);
       const v = (k: string) => cs.getPropertyValue(k).trim();
-      const [grid, tick, cin, cout] = [v('--divider'), v('--text-muted'), v('--money-in'), v('--money-out')];
+      const [grid, tick, cin, cout, csav] = [v('--divider'), v('--text-muted'), v('--money-in'), v('--money-out'), v('--saving')];
       chart.current?.destroy();
       if (!ref.current) return;
       const serie = (label: string, data: number[], color: string) => ({
@@ -273,7 +275,7 @@ export function EvolucionChart({ labels, ingresos, gastos }: { labels: string[];
       });
       chart.current = new Chart(ref.current, {
         type: 'line',
-        data: { labels, datasets: [serie('Ingresos', ingresos, cin), serie('Gastos', gastos, cout)] },
+        data: { labels, datasets: [serie('Ingresos', ingresos, cin), serie('Gastos', gastos, cout), ...(ahorro ? [{ ...serie('Ahorro total', ahorro, csav), borderDash: [6, 4] }] : [])] },
         options: {
           responsive: true, maintainAspectRatio: false,
           interaction: { mode: 'index', intersect: false },
@@ -289,19 +291,20 @@ export function EvolucionChart({ labels, ingresos, gastos }: { labels: string[];
     const obs = new MutationObserver(build);
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'style'] });
     return () => { obs.disconnect(); chart.current?.destroy(); };
-  }, [labels, ingresos, gastos]);
+  }, [labels, ingresos, gastos, ahorro]);
 
   return (
-    <Section id="res-evolucion" title="Ingresos y gastos" tone="neutral"
+    <Section id="res-evolucion" title={ahorro ? 'Ingresos, gastos y ahorro' : 'Ingresos y gastos'} tone="neutral"
       total={<span className="flex items-center gap-3 text-[13px] font-normal" style={{ color: 'var(--text-muted)' }}>
         <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-0.5 rounded" style={{ background: 'var(--money-in)' }} aria-hidden="true" />Ingresos</span>
         <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-0.5 rounded" style={{ background: 'var(--money-out)' }} aria-hidden="true" />Gastos</span>
+        {ahorro && <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-0.5 rounded" style={{ background: 'var(--saving)' }} aria-hidden="true" />Ahorro total</span>}
       </span>}>
       {labels.length < 2 ? (
         <EmptyState title="Aún no hay historial suficiente" text="La gráfica aparece cuando tengas al menos dos meses con movimientos." />
       ) : (
         <div className="px-3 sm:px-5 py-4" style={{ height: 260 }}>
-          <canvas ref={ref} role="img" aria-label={`Ingresos y gastos de ${labels[0]} a ${labels[labels.length - 1]}`} />
+          <canvas ref={ref} role="img" aria-label={`Ingresos${ahorro ? ', gastos y ahorro total' : ' y gastos'} de ${labels[0]} a ${labels[labels.length - 1]}`} />
         </div>
       )}
     </Section>

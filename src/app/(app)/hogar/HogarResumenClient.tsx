@@ -136,6 +136,7 @@ export default function HogarResumenClient({
             labels={historial.map(h => `${MESES[h.mes - 1].slice(0, 3)} ${h.anio}`)}
             ingresos={historial.map(h => h.totalIngresos)}
             gastos={historial.map(h => h.totalGastos + h.totalPrestamos)}
+            ahorro={historial.map(h => h.saldoHuchas)}
           />
         </div>
       </div>

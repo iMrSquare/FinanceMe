@@ -868,6 +868,8 @@ export interface MesBalance {
   totalPrestamos: number;
   /** Aportado − retirado de las huchas en el mes */
   ahorroNeto: number;
+  /** Total en huchas a fin de mes: saldos iniciales + movimientos hasta ese mes */
+  saldoHuchas: number;
   /** Ingresos − gastos − préstamos (sin contar el ahorro) */
   balance: number;
 }
@@ -880,11 +882,14 @@ export function getBalanceHistory(limit = 6): MesBalance[] {
       COALESCE((SELECT SUM(aportacion) FROM ingresos WHERE mes_id = m.id), 0) AS totalIngresos,
       COALESCE((SELECT SUM(importe)    FROM gastos    WHERE mes_id = m.id), 0) AS totalGastos,
       COALESCE((SELECT SUM(importe)    FROM prestamos WHERE mes_id = m.id), 0) AS totalPrestamos,
-      COALESCE((SELECT SUM(importe)    FROM hucha_movimientos WHERE mes_id = m.id), 0) AS ahorroNeto
+      COALESCE((SELECT SUM(importe)    FROM hucha_movimientos WHERE mes_id = m.id), 0) AS ahorroNeto,
+      COALESCE((SELECT SUM(saldo_inicial) FROM huchas), 0)
+        + COALESCE((SELECT SUM(mv.importe) FROM hucha_movimientos mv JOIN meses m2 ON m2.id = mv.mes_id
+                    WHERE m2.anio * 12 + m2.mes <= m.anio * 12 + m.mes), 0) AS saldoHuchas
     FROM meses m
     ORDER BY m.anio DESC, m.mes DESC
     LIMIT ?
-  `).all(limit) as Array<{ id: number; nombre: string; mes: number; anio: number; totalIngresos: number; totalGastos: number; totalPrestamos: number; ahorroNeto: number }>;
+  `).all(limit) as Array<{ id: number; nombre: string; mes: number; anio: number; totalIngresos: number; totalGastos: number; totalPrestamos: number; ahorroNeto: number; saldoHuchas: number }>;
   return rows.map(r => ({ ...r, balance: r.totalIngresos - r.totalGastos - r.totalPrestamos })).reverse();
 }
 
