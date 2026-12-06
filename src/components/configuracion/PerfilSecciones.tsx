@@ -2,15 +2,14 @@
 import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import type { SessionUser } from '@/lib/auth';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { ImportOverwriteDialog } from '@/components/ImportOverwriteDialog';
 import { useTutorial } from '@/components/TutorialProvider';
 import { HelpIcon, LockIcon } from '@/components/icons';
 import AppearanceCard from '@/components/AppearanceCard';
 import PasswordForm from '@/components/PasswordForm';
-import Button, { buttonClasses } from '@/components/ui/Button';
+import Button from '@/components/ui/Button';
 import SettingsCard, { FormError } from '@/components/ui/SettingsCard';
 import { useToast } from '@/components/ui/Feedback';
+import CopiaDatos from './CopiaDatos';
 
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Administrador',
@@ -18,26 +17,16 @@ const ROLE_LABELS: Record<string, string> = {
   visor: 'Visor',
 };
 
-const UploadIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
-  </svg>
-);
-const DownloadIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
-  </svg>
-);
-const DatabaseIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
-  </svg>
-);
-
-interface Props { session: SessionUser; hogarDisponible: boolean; seccion: 'perfil' | 'cuenta' | 'apariencia' | 'datos' }
+interface Props {
+  session: SessionUser;
+  hogarDisponible: boolean;
+  /** En Importar y exportar, también la copia de Hogar (solo administradores) */
+  copiaHogar: boolean;
+  seccion: 'perfil' | 'cuenta' | 'apariencia' | 'datos';
+}
 
 /** Pestañas de Configuración que son de cada usuario: perfil, cuenta, apariencia e importar/exportar */
-export default function PerfilSecciones({ session, hogarDisponible, seccion }: Props) {
+export default function PerfilSecciones({ session, hogarDisponible, copiaHogar, seccion }: Props) {
   const router = useRouter();
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -49,86 +38,6 @@ export default function PerfilSecciones({ session, hogarDisponible, seccion }: P
 
   const [profileErr, setProfileErr] = useState('');
   const [saving, setSaving] = useState(false);
-
-  // Import / Export personal
-  const [importing, setImporting] = useState(false);
-  const [ioErr, setIoErr] = useState('');
-  const [pendingImport, setPendingImport] = useState<Record<string, unknown> | null>(null);
-  const [dupInfo, setDupInfo] = useState<{ count: number; breakdown: Record<string, number> } | null>(null);
-
-  async function handleExport() {
-    setIoErr('');
-    const res = await fetch('/api/export/personal');
-    if (!res.ok) { setIoErr('No se pudieron exportar los datos'); return; }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `personal-backup-${new Date().toISOString().split('T')[0]}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast('Datos exportados');
-  }
-
-  async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    e.target.value = '';
-    setIoErr('');
-    try {
-      const text = await file.text();
-      const json = JSON.parse(text);
-      if (json.type !== 'personal') {
-        setIoErr(`El fichero es de tipo «${json.type}», no de «personal»`);
-        return;
-      }
-      setPendingImport(json);
-    } catch {
-      setIoErr('No se pudo leer el fichero. Comprueba que es una copia JSON de FinanceMe.');
-    }
-  }
-
-  async function checkThenImport(json: Record<string, unknown>) {
-    setImporting(true);
-    setIoErr('');
-    try {
-      const res = await fetch('/api/import/personal', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...json, mode: 'check' }),
-      });
-      const data = await res.json();
-      if (!res.ok) { setIoErr(data.error ?? 'No se pudieron importar los datos'); setImporting(false); return; }
-      if (data.duplicates > 0) {
-        setDupInfo({ count: data.duplicates, breakdown: data.breakdown });
-        setImporting(false);
-      } else {
-        await doImport(json, true);
-      }
-    } catch {
-      setIoErr('No se pudieron importar los datos');
-      setImporting(false);
-    }
-  }
-
-  async function doImport(json: Record<string, unknown>, overwrite: boolean) {
-    setImporting(true);
-    setIoErr('');
-    try {
-      const res = await fetch('/api/import/personal', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...json, mode: 'apply', overwrite }),
-      });
-      const data = await res.json();
-      if (!res.ok) { setIoErr(data.error ?? 'No se pudieron importar los datos'); return; }
-      toast(`Importación completada: ${data.importado} registros`);
-    } catch {
-      setIoErr('No se pudieron importar los datos');
-    } finally {
-      setImporting(false);
-    }
-  }
 
   function handleAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -228,37 +137,10 @@ export default function PerfilSecciones({ session, hogarDisponible, seccion }: P
       {seccion === 'apariencia' && <AppearanceCard session={session} hogarDisponible={hogarDisponible} />}
 
       {seccion === 'datos' && (
-          <SettingsCard title="Mis datos personales" icon={<DatabaseIcon />}
-            description="Exporta o importa tus datos personales en JSON. Si al importar hay registros que ya existen, podrás elegir si sobrescribirlos.">
-            <div className="flex flex-col sm:flex-row gap-2">
-              <Button icon={<DownloadIcon />} onClick={handleExport}>Exportar mis datos</Button>
-              <label className={buttonClasses('secondary', 'md', importing ? 'opacity-50 pointer-events-none' : '')}>
-                <UploadIcon />
-                {importing ? 'Importando…' : 'Importar mis datos'}
-                <input type="file" accept=".json" className="sr-only" onChange={handleImport} disabled={importing} />
-              </label>
-            </div>
-            {ioErr && <div className="mt-3"><FormError>{ioErr}</FormError></div>}
-          </SettingsCard>
-      )}
-      {pendingImport && !dupInfo && (
-        <ConfirmDialog
-          message="¿Importar datos personales?"
-          detail="Se añadirán los datos del archivo a los que ya tienes. Si se detectan registros duplicados, se te preguntará si quieres sobrescribirlos."
-          confirmLabel="Importar"
-          danger={false}
-          onConfirm={() => checkThenImport(pendingImport)}
-          onCancel={() => setPendingImport(null)}
-        />
-      )}
-      {pendingImport && dupInfo && (
-        <ImportOverwriteDialog
-          count={dupInfo.count}
-          breakdown={dupInfo.breakdown}
-          onOverwrite={async () => { const json = pendingImport; setPendingImport(null); setDupInfo(null); await doImport(json, true); }}
-          onSkip={async () => { const json = pendingImport; setPendingImport(null); setDupInfo(null); await doImport(json, false); }}
-          onCancel={() => { setPendingImport(null); setDupInfo(null); }}
-        />
+        <>
+          <CopiaDatos ambito="personal" />
+          {copiaHogar && <CopiaDatos ambito="hogar" />}
+        </>
       )}
     </div>
   );

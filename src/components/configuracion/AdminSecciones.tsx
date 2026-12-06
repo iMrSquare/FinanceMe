@@ -4,10 +4,9 @@ import { useRouter } from 'next/navigation';
 import type { PublicUser } from '@/lib/db';
 import { validateUsername, validatePassword } from '@/lib/validation';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { ImportOverwriteDialog } from '@/components/ImportOverwriteDialog';
 import Image from 'next/image';
 import { PasswordChecklist, borde } from '@/components/PasswordForm';
-import Button, { IconButton, buttonClasses } from '@/components/ui/Button';
+import Button, { IconButton } from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import SettingsCard, { FormError } from '@/components/ui/SettingsCard';
 import { useToast } from '@/components/ui/Feedback';
@@ -45,19 +44,16 @@ const ROLE_DESC: Record<string, { resumen: string; puede: string[]; icono: React
 
 const UsersIcon = () => <Ico d={<><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></>} />;
 const KeyIcon = () => <Ico d={<path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>} />;
-const DatabaseIcon = () => <Ico d={<><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></>} />;
-const DownloadIcon = () => <Ico d={<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></>} />;
-const UploadIcon = () => <Ico d={<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></>} />;
 const PlusIcon = () => <Ico d={<><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></>} />;
 
 interface Props {
   users: PublicUser[];
   currentUserId: number;
   updates: UpdateInfo;
-  seccion: 'usuarios' | 'copias' | 'actualizaciones';
+  seccion: 'usuarios' | 'actualizaciones';
 }
 
-/** Pestañas de Configuración solo para administradores: usuarios, copias de Hogar y actualizaciones */
+/** Pestañas de Configuración solo para administradores: usuarios y actualizaciones */
 export default function AdminSecciones({ users: initialUsers, currentUserId, updates, seccion }: Props) {
   const router = useRouter();
   const toast = useToast();
@@ -71,86 +67,6 @@ export default function AdminSecciones({ users: initialUsers, currentUserId, upd
   const [resetPassword, setResetPassword] = useState('');
   const [resetting, setResetting] = useState(false);
   const [resetErr, setResetErr] = useState('');
-
-  // Import / Export (Hogar only — Personal lives in Perfil)
-  const [ioSeccion] = useState<'hogar'>('hogar');
-  const [importing, setImporting] = useState(false);
-  const [ioErr, setIoErr] = useState('');
-  const [pendingImport, setPendingImport] = useState<Record<string, unknown> | null>(null);
-  const [dupInfo, setDupInfo] = useState<{ count: number; breakdown: Record<string, number> } | null>(null);
-
-  async function handleExport() {
-    const res = await fetch(`/api/export/${ioSeccion}`);
-    if (!res.ok) { setIoErr('No se pudieron exportar los datos'); return; }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${ioSeccion}-backup-${new Date().toISOString().split('T')[0]}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast('Datos de Hogar exportados');
-  }
-
-  async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    e.target.value = '';
-    setIoErr('');
-    try {
-      const text = await file.text();
-      const json = JSON.parse(text);
-      if (json.type !== ioSeccion) {
-        setIoErr(`El fichero es de tipo «${json.type}», no de «${ioSeccion}»`);
-        return;
-      }
-      setPendingImport(json);
-    } catch {
-      setIoErr('No se pudo leer el fichero. Comprueba que es una copia JSON de FinanceMe.');
-    }
-  }
-
-  async function checkThenImport(json: Record<string, unknown>) {
-    setImporting(true);
-    setIoErr('');
-    try {
-      const res = await fetch(`/api/import/${ioSeccion}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...json, mode: 'check' }),
-      });
-      const data = await res.json();
-      if (!res.ok) { setIoErr(data.error ?? 'No se pudieron importar los datos'); setImporting(false); return; }
-      if (data.duplicates > 0) {
-        setDupInfo({ count: data.duplicates, breakdown: data.breakdown });
-        setImporting(false);
-      } else {
-        await doImport(json, true);
-      }
-    } catch {
-      setIoErr('No se pudieron importar los datos');
-      setImporting(false);
-    }
-  }
-
-  async function doImport(json: Record<string, unknown>, overwrite: boolean) {
-    setImporting(true);
-    setIoErr('');
-    try {
-      const res = await fetch(`/api/import/${ioSeccion}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...json, mode: 'apply', overwrite }),
-      });
-      const data = await res.json();
-      if (!res.ok) { setIoErr(data.error ?? 'No se pudieron importar los datos'); return; }
-      toast(`Importación completada: ${data.importado} registros`);
-    } catch {
-      setIoErr('No se pudieron importar los datos');
-    } finally {
-      setImporting(false);
-    }
-  }
 
   const [nombre, setNombre] = useState('');
   const [username, setUsername] = useState('');
@@ -331,21 +247,6 @@ export default function AdminSecciones({ users: initialUsers, currentUserId, upd
       </SettingsCard>
       )}
 
-      {seccion === 'copias' && (
-      <SettingsCard title="Copia de seguridad de Hogar" icon={<DatabaseIcon />}
-        description="Exporta o importa los datos de Hogar en JSON. Si al importar hay registros que ya existen, podrás elegir si sobrescribirlos. Tus datos personales se exportan desde Importar y exportar.">
-        <div className="flex flex-col sm:flex-row gap-2">
-          <Button icon={<DownloadIcon />} onClick={handleExport}>Exportar Hogar</Button>
-          <label className={buttonClasses('secondary', 'md', importing ? 'opacity-50 pointer-events-none' : '')}>
-            <UploadIcon />
-            {importing ? 'Importando…' : 'Importar Hogar'}
-            <input type="file" accept=".json" className="sr-only" onChange={handleImport} disabled={importing} />
-          </label>
-        </div>
-        {ioErr && <div className="mt-3"><FormError>{ioErr}</FormError></div>}
-      </SettingsCard>
-      )}
-
       {seccion === 'actualizaciones' && <UpdatesCard initial={updates} />}
 
       {showForm && (
@@ -420,25 +321,6 @@ export default function AdminSecciones({ users: initialUsers, currentUserId, upd
           confirmLabel={confirmState.label}
           onConfirm={async () => { await confirmState.fn(); setConfirmState(null); }}
           onCancel={() => setConfirmState(null)}
-        />
-      )}
-      {pendingImport && !dupInfo && (
-        <ConfirmDialog
-          message="¿Importar datos de Hogar?"
-          detail="Se añadirán los datos del archivo a los que ya hay. Si se detectan registros duplicados, se te preguntará si quieres sobrescribirlos."
-          confirmLabel="Importar"
-          danger={false}
-          onConfirm={() => checkThenImport(pendingImport)}
-          onCancel={() => setPendingImport(null)}
-        />
-      )}
-      {pendingImport && dupInfo && (
-        <ImportOverwriteDialog
-          count={dupInfo.count}
-          breakdown={dupInfo.breakdown}
-          onOverwrite={async () => { const json = pendingImport; setPendingImport(null); setDupInfo(null); await doImport(json, true); }}
-          onSkip={async () => { const json = pendingImport; setPendingImport(null); setDupInfo(null); await doImport(json, false); }}
-          onCancel={() => { setPendingImport(null); setDupInfo(null); }}
         />
       )}
     </div>

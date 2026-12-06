@@ -462,7 +462,7 @@ export default function AhorroView({ scope, vista, canEdit = true }: { scope: Sc
   const anual = vista === 'anual';
   return (
     <div>
-      <div className="mb-3"><BackToModulos href={`/${scope}/modulos`} /></div>
+      <div className="mb-3 lg:hidden"><BackToModulos href={`/${scope}/modulos`} /></div>
       <PageHeader
         title={anual ? 'Ahorro anual' : 'Objetivos'}
         subtitle={anual

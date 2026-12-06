@@ -15,7 +15,7 @@ interface Props {
   ariaLabel?: string;
   /** Hace navegable la cifra principal (p. ej. el Resumen lleva al Mes) */
   href?: string;
-  /** En escritorio, todas las cifras en una franja sin caja (la principal, al final); en móvil sigue la tarjeta */
+  /** «strip» (por defecto): en escritorio, todas las cifras en una franja sin caja (la principal, al final); en móvil sigue la tarjeta */
   variant?: 'card' | 'strip';
 }
 
@@ -26,7 +26,7 @@ const Flecha = () => (
 );
 
 /** Cifra protagonista del periodo con cifras secundarias al lado (debajo en móvil) */
-export default function Summary({ label, value, tone = 'neutral', note, stats = [], ariaLabel, href, variant = 'card' }: Props) {
+export default function Summary({ label, value, tone = 'neutral', note, stats = [], ariaLabel, href, variant = 'strip' }: Props) {
   const principal = (
     <>
       <p className="fm-label-sm">{label}</p>
@@ -49,7 +49,7 @@ export default function Summary({ label, value, tone = 'neutral', note, stats = 
       : <div key={k.label} className="fm-kpi">{contenido}</div>;
   };
   const franja = variant === 'strip' && (
-    <section className="fm-kpis" aria-label={ariaLabel ?? label} style={{ ['--fm-kpis' as string]: stats.length + 1 }}>
+    <section className="fm-kpis" aria-label={ariaLabel ?? label} data-n={stats.length + 1} style={{ ['--fm-kpis' as string]: stats.length + 1 }}>
       {stats.map(s => kpi(s))}
       {kpi({ label, value, tone, sub: note, href, principal: true })}
     </section>

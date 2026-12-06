@@ -115,7 +115,7 @@ const TEMAS: Tema[] = [
     contenido: (
       <>
         <p>En <Link href="/ajustes" className="underline">Configuración</Link> cambias tu foto y tu nombre, tu contraseña y la apariencia (tema y modo claro u oscuro), y puedes exportar o importar tus datos personales en un archivo JSON.</p>
-        <p>Los administradores gestionan además los usuarios, las copias de seguridad de Hogar y las actualizaciones.</p>
+        <p>Los administradores tienen también la copia de seguridad de Hogar en Importar y exportar, y gestionan los usuarios y las actualizaciones.</p>
       </>
     ),
   },

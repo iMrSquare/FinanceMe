@@ -15,7 +15,7 @@ export default async function HogarRegistrosPage() {
 
   return (
     <div>
-      <div className="mb-3"><BackToModulos href="/hogar/modulos" /></div>
+      <div className="mb-3 lg:hidden"><BackToModulos href="/hogar/modulos" /></div>
       <PageHeader
         title="Registros"
         subtitle="Facturas y consumos de luz y agua"

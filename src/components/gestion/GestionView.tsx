@@ -176,7 +176,7 @@ function Lista({ scope, kind, canEdit }: { scope: Scope; kind: Kind; canEdit: bo
 export default function GestionView({ scope, canEdit = true }: { scope: Scope; canEdit?: boolean }) {
   return (
     <div>
-      <Link href={`/${scope}/presupuesto`} className="inline-flex items-center gap-1.5 mb-3 text-sm font-medium min-h-11 hover:underline" style={{ color: 'var(--text-secondary)' }}>
+      <Link href={`/${scope}/presupuesto`} className="inline-flex lg:hidden items-center gap-1.5 mb-3 text-sm font-medium min-h-11 hover:underline" style={{ color: 'var(--text-secondary)' }}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
         Volver a Presupuesto
       </Link>

@@ -57,14 +57,6 @@ function TagsIcon({ className }: { className?: string }) {
   );
 }
 
-function SearchIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
-    </svg>
-  );
-}
-
 function DotsIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -185,7 +177,7 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
     return () => window.removeEventListener(EVENTO_ACTUALIZAR_MENU, onActualizar);
   }, []);
 
-  // ⌘K / Ctrl+K abre el buscador de secciones
+  // ⌘K / Ctrl+K abre el buscador de secciones (sin botón en el menú)
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setBuscadorOpen(true); }
@@ -405,14 +397,6 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
             </div>
           )}
 
-          {collapsed ? (
-            <button type="button" className="fm-side-round !w-10 !h-10" onClick={() => setBuscadorOpen(true)} title="Buscar (⌘K)" aria-label="Buscar una sección"><SearchIcon /></button>
-          ) : (
-            <button type="button" className="fm-side-search" onClick={() => setBuscadorOpen(true)} aria-label="Buscar una sección (⌘K)">
-              <SearchIcon /><span>Buscar</span><kbd>⌘K</kbd>
-            </button>
-          )}
-
           <nav className="flex flex-col gap-3.5 w-full" aria-label="Secciones">
             {grupos.map((g, i) => (
               <div key={i} className="flex flex-col gap-0.5">
@@ -463,7 +447,7 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
               {!collapsed && session && (
                 <span className="min-w-0 flex-1 text-left leading-tight">
                   <span className="block font-medium text-sm truncate" style={{ color: 'var(--text-primary)' }}>{session.nombre}</span>
-                  <span className="block text-xs truncate" style={{ color: 'var(--text-muted)' }}>@{session.username}{session.role === 'admin' ? ' · Administrador' : ''}</span>
+                  <span className="block text-xs truncate" style={{ color: 'var(--text-muted)' }}>@{session.username}</span>
                 </span>
               )}
               {!collapsed && <span className="shrink-0" style={{ color: 'var(--text-muted)' }}><DotsIcon /></span>}
@@ -471,7 +455,7 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
 
             {menuOpen && (
               <div role="menu" className="absolute bottom-full left-0 mb-2 w-full min-w-48 rounded-[var(--radius-card)] overflow-hidden z-50 fm-card fm-surface" style={{ boxShadow: '0 12px 32px rgba(10,16,28,.18)' }}>
-                <button role="menuitem" onClick={handleLogout} className={`${menuLinkCls} cursor-pointer`} style={{ color: 'var(--money-out)' }}><LogoutIcon />Cerrar sesión</button>
+                <button role="menuitem" onClick={handleLogout} className="fm-side-logout"><LogoutIcon />Cerrar sesión</button>
               </div>
             )}
           </div>

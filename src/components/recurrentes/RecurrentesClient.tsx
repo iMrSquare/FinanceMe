@@ -261,7 +261,7 @@ export default function RecurrentesClient({ scope, canEdit = true }: { scope: 'p
 
   return (
     <div>
-      <div className="mb-3"><BackToModulos href={`/${scope}/modulos`} /></div>
+      <div className="mb-3 lg:hidden"><BackToModulos href={`/${scope}/modulos`} /></div>
       <PageHeader
         title="Recurrentes"
         subtitle={scope === 'personal' ? 'Suscripciones y pagos con cobro periódico' : 'Pagos periódicos de la casa'}

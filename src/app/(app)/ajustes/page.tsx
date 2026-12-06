@@ -34,7 +34,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
       </nav>
 
       {seccion === 'perfil' || seccion === 'cuenta' || seccion === 'apariencia' || seccion === 'datos'
-        ? <PerfilSecciones key={seccion} session={session} hogarDisponible={esAdmin || isHogarActivated()} seccion={seccion} />
+        ? <PerfilSecciones key={seccion} session={session} hogarDisponible={esAdmin || isHogarActivated()} copiaHogar={esAdmin} seccion={seccion} />
         : <AdminSecciones key={seccion} users={getAllUsers()} currentUserId={session.id} updates={getUpdateInfo()} seccion={seccion} />}
 
       <AppFooter />

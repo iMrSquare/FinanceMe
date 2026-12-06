@@ -189,7 +189,7 @@ export default function EstadisticasView({ scope, initial }: Props) {
 
   return (
     <div>
-      <Link href={`/${scope}`} className="inline-flex items-center gap-1.5 mb-3 text-sm font-medium min-h-11 hover:underline" style={{ color: 'var(--text-secondary)' }}>
+      <Link href={`/${scope}`} className="inline-flex lg:hidden items-center gap-1.5 mb-3 text-sm font-medium min-h-11 hover:underline" style={{ color: 'var(--text-secondary)' }}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
         Volver a Resumen
       </Link>
@@ -293,7 +293,16 @@ export default function EstadisticasView({ scope, initial }: Props) {
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <section className="fm-kpis fm-kpis-wrap" aria-label="Gasto por categoría">
+                  {cats.map(c => (
+                    <div key={c.categoria} className="fm-kpi">
+                      <p className="fm-kpi-label"><CategoryBadge color={c.color} icono={c.icono} /><span className="truncate">{c.categoria}</span></p>
+                      <p className="fm-kpi-value tabular-nums" style={{ color: 'var(--text-primary)' }}>{fmt(c.total)}</p>
+                      <span className="fm-kpi-sub tabular-nums">~{fmt(c.promedio)}/mes · {totalPeriodo > 0 ? Math.round((c.total / totalPeriodo) * 100) : 0}% del total</span>
+                    </div>
+                  ))}
+                </section>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 lg:hidden">
                   {cats.map(c => (
                     <div key={c.categoria} className="fm-card p-5">
                       <div className="flex items-center gap-2 mb-3">
