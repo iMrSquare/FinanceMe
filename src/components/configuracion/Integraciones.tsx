@@ -1,0 +1,215 @@
+'use client';
+import { useEffect, useState, type FormEvent } from 'react';
+import { LinkIcon, ModulesIcon } from '@/components/icons';
+import Button from '@/components/ui/Button';
+import Modal from '@/components/ui/Modal';
+import SettingsCard, { FormError } from '@/components/ui/SettingsCard';
+import { useToast } from '@/components/ui/Feedback';
+import type { ClaveIntegracion } from '@/lib/integraciones';
+
+type Cliente = 'code' | 'desktop' | 'otra';
+
+const CLIENTES: { id: Cliente; label: string }[] = [
+  { id: 'code', label: 'Claude Code' },
+  { id: 'desktop', label: 'Claude Desktop' },
+  { id: 'otra', label: 'Otra aplicación' },
+];
+
+const fecha = (s: string | null) => (s ? new Date(s.replace(' ', 'T') + 'Z').toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' }) : 'Nunca');
+
+/** Configuración lista para copiar en cada aplicación de IA */
+function configuracion(cliente: Cliente, url: string, clave: string): string {
+  if (cliente === 'code') return `claude mcp add --transport http financeme ${url} --header "Authorization: Bearer ${clave}"`;
+  if (cliente === 'desktop') {
+    const local = /^https:|^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url);
+    return JSON.stringify({
+      mcpServers: {
+        financeme: {
+          command: 'npx',
+          args: ['-y', 'mcp-remote', url, '--header', 'Authorization:${FINANCEME_AUTH}', ...(local ? [] : ['--allow-http'])],
+          env: { FINANCEME_AUTH: `Bearer ${clave}` },
+        },
+      },
+    }, null, 2);
+  }
+  return `URL del servidor MCP:  ${url}\nTransporte:            HTTP (streamable)\nCabecera:              Authorization: Bearer ${clave}`;
+}
+
+function Instrucciones({ url, clave }: { url: string; clave: string }) {
+  const toast = useToast();
+  const [cliente, setCliente] = useState<Cliente>('code');
+  const texto = configuracion(cliente, url, clave);
+
+  async function copiar() {
+    try { await navigator.clipboard.writeText(texto); toast('Copiado'); } catch { toast('No se pudo copiar'); }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="fm-config-tabs !mb-0" role="tablist" aria-label="Aplicación de IA">
+        {CLIENTES.map(c => (
+          <button key={c.id} type="button" role="tab" aria-selected={cliente === c.id} aria-current={cliente === c.id ? 'page' : undefined}
+            className="fm-config-tab" onClick={() => setCliente(c.id)}>{c.label}</button>
+        ))}
+      </div>
+      <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+        {cliente === 'code' && 'Ejecuta este comando en una terminal. Luego, en Claude Code, /mcp muestra si está conectado.'}
+        {cliente === 'desktop' && <>En Claude Desktop, ve a Ajustes › Desarrollador › Editar configuración y añade esto a <code>claude_desktop_config.json</code>. Necesita Node.js instalado. Reinicia Claude Desktop al guardar.</>}
+        {cliente === 'otra' && 'Cualquier aplicación compatible con servidores MCP remotos por HTTP (Cursor, VS Code, LM Studio…) se conecta con estos datos.'}
+      </p>
+      <div className="fm-integ-codigo">
+        <pre>{texto}</pre>
+        <Button size="sm" className="fm-integ-copiar" onClick={copiar}>Copiar</Button>
+      </div>
+    </div>
+  );
+}
+
+/** `url`: dirección del servidor MCP tal como la ve el navegador */
+export default function Integraciones({ url }: { url: string }) {
+  const toast = useToast();
+  const [claves, setClaves] = useState<ClaveIntegracion[] | null>(null);
+  const [creando, setCreando] = useState(false);
+  const [nueva, setNueva] = useState<{ clave: string; info: ClaveIntegracion } | null>(null);
+  const [nombre, setNombre] = useState('');
+  const [escritura, setEscritura] = useState(false);
+  const [error, setError] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  const [revocar, setRevocar] = useState<ClaveIntegracion | null>(null);
+
+  useEffect(() => {
+    fetch('/api/integraciones').then(r => r.json()).then(setClaves).catch(() => setClaves([]));
+  }, []);
+
+  function abrir() {
+    setNombre(''); setEscritura(false); setError(''); setNueva(null); setCreando(true);
+  }
+
+  async function crear(e: FormEvent) {
+    e.preventDefault();
+    setError(''); setEnviando(true);
+    const res = await fetch('/api/integraciones', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre, escritura }) });
+    const data = await res.json();
+    setEnviando(false);
+    if (!res.ok) { setError(data.error ?? 'No se pudo crear la clave'); return; }
+    setNueva(data);
+    setClaves(c => [data.info, ...(c ?? [])]);
+  }
+
+  async function confirmarRevocar() {
+    if (!revocar) return;
+    const res = await fetch(`/api/integraciones/${revocar.id}`, { method: 'DELETE' });
+    if (res.ok) {
+      setClaves(c => (c ?? []).filter(x => x.id !== revocar.id));
+      toast('Clave revocada');
+    } else toast('No se pudo revocar');
+    setRevocar(null);
+  }
+
+  async function copiarClave() {
+    if (!nueva) return;
+    try { await navigator.clipboard.writeText(nueva.clave); toast('Clave copiada'); } catch { toast('No se pudo copiar'); }
+  }
+
+  const esHttp = url.startsWith('http:') && !/^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url);
+
+  return (
+    <>
+      <SettingsCard
+        title="Aplicaciones de IA"
+        description="Conecta Claude u otra IA compatible con MCP para que consulte tus meses, gastos y huchas o apunte movimientos por ti."
+        icon={<ModulesIcon />}
+        actions={<Button size="sm" variant="primary" onClick={abrir}>Nueva clave</Button>}
+      >
+        {claves === null ? (
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Cargando…</p>
+        ) : claves.length === 0 ? (
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Todavía no hay ninguna clave. Crea una por cada aplicación que vayas a conectar; podrás revocarla cuando quieras.</p>
+        ) : (
+          <ul className="fm-integ-lista">
+            {claves.map(c => (
+              <li key={c.id}>
+                <div className="min-w-0">
+                  <p className="font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                    {c.nombre}
+                    <span className={`fm-integ-permiso${c.escritura ? ' fm-integ-permiso-w' : ''}`}>{c.escritura ? 'Consultar y añadir' : 'Solo consultar'}</span>
+                  </p>
+                  <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                    <code>{c.prefijo}…</code> · Creada {fecha(c.created_at)} · Último uso: {fecha(c.last_used_at)}
+                  </p>
+                </div>
+                <Button size="sm" variant="danger" onClick={() => setRevocar(c)}>Revocar</Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SettingsCard>
+
+      <SettingsCard title="Cómo conectarla" description="Elige tu aplicación de IA y copia la configuración. Sustituye la clave por la que hayas creado." icon={<LinkIcon />}>
+        {url && <Instrucciones url={url} clave="fm_TU_CLAVE" />}
+        <div className="fm-integ-nota">
+          <p><strong>Desde tu red o con HTTPS.</strong> La IA tiene que poder llegar a esta dirección. Si solo la usas en casa, funciona desde un ordenador de la misma red.{esHttp && ' Como la app va por HTTP sin cifrar, la clave viaja en claro: úsala solo en tu red de confianza o pon delante un proxy con HTTPS.'}</p>
+          <p><strong>claude.ai y ChatGPT en la web</strong> necesitan la app publicada en internet con HTTPS y un inicio de sesión OAuth, que llegará más adelante.</p>
+        </div>
+      </SettingsCard>
+
+      {creando && (
+        <Modal title={nueva ? 'Clave creada' : 'Nueva clave de integración'} onClose={() => setCreando(false)} width="620px"
+          footer={nueva
+            ? <Button variant="primary" onClick={() => setCreando(false)}>Hecho</Button>
+            : <>
+                <Button variant="ghost" onClick={() => setCreando(false)}>Cancelar</Button>
+                <Button variant="primary" type="submit" form="form-integ" disabled={enviando}>{enviando ? 'Creando…' : 'Crear clave'}</Button>
+              </>}
+        >
+          {nueva ? (
+            <div className="space-y-4">
+              <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+                Cópiala ahora: <strong>no se volverá a mostrar</strong>. Quien la tenga puede {nueva.info.escritura ? 'ver y añadir' : 'ver'} tus datos, así que trátala como una contraseña.
+              </p>
+              <div className="fm-integ-codigo">
+                <pre>{nueva.clave}</pre>
+                <Button size="sm" className="fm-integ-copiar" onClick={copiarClave}>Copiar</Button>
+              </div>
+              <Instrucciones url={url} clave={nueva.clave} />
+            </div>
+          ) : (
+            <form id="form-integ" onSubmit={crear} className="space-y-4">
+              <div>
+                <label htmlFor="integ-nombre" className="fm-label">Nombre</label>
+                <input id="integ-nombre" className="fm-input" required maxLength={60} placeholder="Claude Desktop del portátil" value={nombre} onChange={e => setNombre(e.target.value)} />
+              </div>
+              <fieldset>
+                <legend className="fm-label">Qué puede hacer</legend>
+                <div className="space-y-2">
+                  <label className="fm-integ-opcion">
+                    <input type="radio" name="permiso" checked={!escritura} onChange={() => setEscritura(false)} />
+                    <span><strong>Solo consultar</strong><br /><span style={{ color: 'var(--text-muted)' }}>Lee meses, gastos, huchas y estadísticas. No puede cambiar nada.</span></span>
+                  </label>
+                  <label className="fm-integ-opcion">
+                    <input type="radio" name="permiso" checked={escritura} onChange={() => setEscritura(true)} />
+                    <span><strong>Consultar y añadir</strong><br /><span style={{ color: 'var(--text-muted)' }}>Además apunta gastos, ingresos y movimientos de huchas. No borra ni edita lo que ya hay.</span></span>
+                  </label>
+                </div>
+              </fieldset>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>La clave da acceso a tu parte Personal y al Hogar si lo tienes. En el Hogar solo podrá añadir si tu usuario es editor o administrador.</p>
+              <FormError>{error}</FormError>
+            </form>
+          )}
+        </Modal>
+      )}
+
+      {revocar && (
+        <Modal title="Revocar clave" onClose={() => setRevocar(null)}
+          footer={<>
+            <Button variant="ghost" onClick={() => setRevocar(null)}>Cancelar</Button>
+            <Button variant="danger" onClick={confirmarRevocar}>Revocar</Button>
+          </>}>
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+            «{revocar.nombre}» dejará de funcionar al momento y la aplicación que la use perderá el acceso. No se puede deshacer.
+          </p>
+        </Modal>
+      )}
+    </>
+  );
+}

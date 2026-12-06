@@ -4,6 +4,7 @@ export const SECCIONES_CONFIG = [
   { id: 'cuenta', label: 'Cuenta', admin: false },
   { id: 'apariencia', label: 'Tema', admin: false },
   { id: 'datos', label: 'Importar y exportar', admin: false },
+  { id: 'integraciones', label: 'Integraciones', admin: false },
   { id: 'usuarios', label: 'Usuarios', admin: true },
   { id: 'actualizaciones', label: 'Actualizaciones', admin: true },
 ] as const;

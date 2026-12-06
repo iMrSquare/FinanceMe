@@ -668,6 +668,21 @@ function runMigrations(db: Database.Database) {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_import_reglas_clave ON import_reglas(COALESCE(user_id, 0), clave);
   `);
 
+  // Integraciones: claves con las que una aplicación de IA se conecta al servidor MCP (/api/mcp).
+  // Solo se guarda el hash; la clave se enseña una vez al crearla.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS integracion_claves (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      nombre TEXT NOT NULL,
+      prefijo TEXT NOT NULL,
+      hash TEXT NOT NULL UNIQUE,
+      escritura INTEGER NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      last_used_at DATETIME
+    );
+  `);
+
   // Seed default admin user if no users exist
   const userCount = (db.prepare('SELECT COUNT(*) as n FROM users').get() as { n: number }).n;
   if (userCount === 0) {

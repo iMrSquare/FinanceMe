@@ -598,6 +598,24 @@ select.fm-input {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; color: var(--text-primary); user-select: all; }
 @media (max-width: 380px) { .fm-2fa-codigos { grid-template-columns: 1fr; } }
 
+/* Configuración › Integraciones */
+.fm-integ-lista { display: grid; }
+.fm-integ-lista > li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border-card); }
+.fm-integ-lista > li:first-child { border-top: 0; padding-top: 0; }
+.fm-integ-lista code, .fm-integ-nota code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.fm-integ-permiso { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; vertical-align: 1px;
+  color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.fm-integ-permiso-w { color: var(--accent-mode); background: color-mix(in srgb, var(--accent-mode) 12%, transparent); }
+.fm-integ-codigo { position: relative; border-radius: 12px; border: 1px solid var(--border-card); background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+.fm-integ-codigo pre { margin: 0; padding: 14px 16px; padding-right: 84px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; user-select: all;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5; color: var(--text-primary); }
+.fm-integ-copiar { position: absolute; top: 8px; right: 8px; }
+.fm-integ-nota { margin-top: 16px; display: grid; gap: 8px; font-size: 14px; color: var(--text-secondary); }
+.fm-integ-opcion { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border-card); cursor: pointer; font-size: 14px; color: var(--text-primary); }
+.fm-integ-opcion:has(input:checked) { border-color: var(--accent-mode); background: color-mix(in srgb, var(--accent-mode) 6%, transparent); }
+.fm-integ-opcion input { margin-top: 3px; accent-color: var(--accent-mode); }
+@media (max-width: 640px) { .fm-integ-lista > li { flex-direction: column; align-items: stretch; } }
+
 /* Aviso breve de confirmación */
 .fm-toast {
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 120;
