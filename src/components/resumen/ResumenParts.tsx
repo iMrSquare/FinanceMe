@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
 import Section from '@/components/ui/Section';
 import Button from '@/components/ui/Button';
@@ -242,8 +242,8 @@ export function TopCategorias({ categorias, scope, cargando }: { categorias: Cat
                     <span className="text-[15px] font-semibold tabular-nums shrink-0" style={{ color: 'var(--text-primary)' }}>{formatEUR(c.total)}</span>
                   </span>
                   <span className="flex items-center gap-2 mt-1.5">
-                    <span className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--divider)' }}>
-                      <span className="block h-full rounded-full" style={{ width: `${(c.total / max) * 100}%`, background: c.color }} />
+                    <span className="fm-hatch flex-1">
+                      <span style={{ width: `${(c.total / max) * 100}%`, '--c': c.color } as CSSProperties} />
                     </span>
                     <span className="text-[12px] tabular-nums w-9 text-right" style={{ color: 'var(--text-muted)' }}>{total > 0 ? Math.round((c.total / total) * 100) : 0} %</span>
                   </span>
