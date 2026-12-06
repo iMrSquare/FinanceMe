@@ -310,6 +310,8 @@ export default function RegistroServicioView({ tipo, registros: init, companias:
 
   const cs = typeof document !== 'undefined' ? getComputedStyle(document.documentElement) : null;
   const v = (name: string, def: string) => cs?.getPropertyValue(name).trim() || def;
+  // Solo para las gráficas (canvas, necesitan el color resuelto). El HTML usa la variable CSS
+  // (cfg.color) para que servidor y navegador pinten lo mismo y no haya error de hidratación.
   const acento = v(tipo === 'luz' ? '--color-warning' : '--color-info', '#9a6212');
   const grid = v('--divider', '#eceff3');
   const tick = v('--text-muted', '#5f6b7a');
@@ -393,7 +395,7 @@ export default function RegistroServicioView({ tipo, registros: init, companias:
                 <tr key={r.id}>
                   <td className="font-medium">{r.nombre}</td>
                   <td className="fm-num" style={{ color: 'var(--text-secondary)' }}>{r[cfg.campo] != null ? `${num(r[cfg.campo])} ${cfg.unidad}` : '—'}</td>
-                  <td><ConsumoBar valor={r[cfg.campo]} max={maxConsumo} umbral={cfg.umbral} color={acento} /></td>
+                  <td><ConsumoBar valor={r[cfg.campo]} max={maxConsumo} umbral={cfg.umbral} color={cfg.color} /></td>
                   <td className="whitespace-nowrap text-[14px]" style={{ color: 'var(--text-muted)' }}>
                     {r.fecha_lectura_inicio || r.fecha_lectura_fin ? `${fecha(r.fecha_lectura_inicio)} – ${fecha(r.fecha_lectura_fin)}` : '—'}
                   </td>
@@ -420,7 +422,7 @@ export default function RegistroServicioView({ tipo, registros: init, companias:
               const c = companias.find(x => x.nombre === r.compania);
               const contenido = (
                 <>
-                  <span className="fm-caticon" style={{ ['--fm-c' as string]: c?.color ?? acento }} aria-hidden="true"><cfg.Icon /></span>
+                  <span className="fm-caticon" style={{ ['--fm-c' as string]: c?.color ?? cfg.color }} aria-hidden="true"><cfg.Icon /></span>
                   <span className="fm-list-body">
                     <span className="fm-list-title">{r.nombre}</span>
                     <span className="fm-list-meta">
