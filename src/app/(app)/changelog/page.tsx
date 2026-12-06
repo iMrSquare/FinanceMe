@@ -1,6 +1,7 @@
 import { Sparkles, Wrench, Bug, ChevronDown, type LucideIcon } from 'lucide-react';
 import VersionSeenMarker from '@/components/VersionSeenMarker';
 import PageHeader from '@/components/ui/PageHeader';
+import AppFooter from '@/components/AppFooter';
 
 export const metadata = { title: 'Novedades' };
 
@@ -335,9 +336,7 @@ export default function ChangelogPage() {
         ))}
       </div>
 
-      <footer className="mt-10 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-        FinanceMe &copy; {new Date().getFullYear()} · <a href="https://imrsquare.com" target="_blank" rel="noopener noreferrer" className="hover:underline">imrsquare.com</a>
-      </footer>
+      <AppFooter />
     </div>
   );
 }

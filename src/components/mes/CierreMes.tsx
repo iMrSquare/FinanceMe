@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Segmented from '@/components/ui/Segmented';
@@ -15,6 +15,42 @@ const redondo = (n: number) => Math.round(n * 100) / 100;
 export interface CierreInfo { mes_id: number; mes: number; anio: number; queda: number }
 
 const nombreMes = (mes: number) => NOMBRES[mes - 1];
+
+/** El menú lateral pide abrir el cierre: con un evento si ya se está en el Mes, o con esta marca al llegar */
+export const EVENTO_CERRAR_MES = 'fm:cerrar-mes';
+export const MARCA_CERRAR_MES = 'fm-cerrar-mes';
+/** Pide al menú lateral que vuelva a cargar sus contadores (p. ej. tras cerrar un mes) */
+export const EVENTO_ACTUALIZAR_MENU = 'fm:actualizar-menu';
+
+export function pedirCierreMes(ambito: 'personal' | 'hogar', enElMes: boolean, irAlMes: () => void) {
+  if (enElMes) { window.dispatchEvent(new CustomEvent(EVENTO_CERRAR_MES, { detail: ambito })); return; }
+  sessionStorage.setItem(MARCA_CERRAR_MES, ambito);
+  irAlMes();
+}
+
+/** Es el cierre del mes anterior al actual: el que avisa la tarjeta del menú lateral de escritorio */
+export function esCierreDelMenu(c: CierreInfo | null): boolean {
+  if (!c) return false;
+  const hoy = new Date();
+  const prev = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+  return c.mes === prev.getMonth() + 1 && c.anio === prev.getFullYear();
+}
+
+/** Abre el diálogo de cierre cuando lo pide el menú lateral */
+export function useCierreDesdeMenu(ambito: 'personal' | 'hogar', pendiente: CierreInfo | null, abrir: (c: CierreInfo) => void) {
+  const ref = useRef({ pendiente, abrir });
+  useEffect(() => { ref.current = { pendiente, abrir }; });
+  useEffect(() => {
+    const intentar = () => { const { pendiente: p, abrir: a } = ref.current; if (p && esCierreDelMenu(p)) a(p); };
+    // Al llegar desde otra página: la marca la deja el menú antes de navegar
+    const t = setTimeout(() => {
+      if (sessionStorage.getItem(MARCA_CERRAR_MES) === ambito) { sessionStorage.removeItem(MARCA_CERRAR_MES); intentar(); }
+    }, 0);
+    const onEvento = (e: Event) => { if ((e as CustomEvent).detail === ambito) intentar(); };
+    window.addEventListener(EVENTO_CERRAR_MES, onEvento);
+    return () => { clearTimeout(t); window.removeEventListener(EVENTO_CERRAR_MES, onEvento); };
+  }, [ambito]);
+}
 const siguiente = (c: CierreInfo) => nombreMes(c.mes === 12 ? 1 : c.mes + 1);
 
 /** Aviso en el mes nuevo: el anterior se cerró sin decidir qué hacer con lo que quedó */
@@ -73,6 +109,7 @@ export function CierreModal({ cierre, huchas, onClose, onDone, url }: {
     const res = await fetch(url ?? `/api/meses/${cierre.mes_id}/cierre`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     setSaving(false);
     if (!res?.ok) { setError((await res?.json().catch(() => ({})))?.error ?? 'No se pudo cerrar el mes'); return; }
+    window.dispatchEvent(new Event(EVENTO_ACTUALIZAR_MENU));
     onDone(`${nombreMes(cierre.mes)} cerrado`);
   }
 

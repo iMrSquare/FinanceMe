@@ -87,7 +87,7 @@ function PasoAvatar({ session }: { session: SessionUser }) {
       </div>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={subir} aria-label="Foto de perfil" />
       <p className="text-[13px] mt-3 min-h-5" role="status" style={{ color: error ? 'var(--money-out)' : 'var(--text-muted)' }}>
-        {error || (estado === 'ok' ? 'Foto guardada.' : 'Opcional: puedes hacerlo más tarde en Mi perfil.')}
+        {error || (estado === 'ok' ? 'Foto guardada.' : 'Opcional: puedes hacerlo más tarde en Configuración › Mi perfil.')}
       </p>
     </div>
   );
@@ -97,7 +97,7 @@ function PasoApariencia({ session, hogarDisponible }: { session: SessionUser; ho
   const a = useAppearance(session);
   return (
     <div className="space-y-5">
-      <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Los cambios se aplican al momento. Podrás ajustarlos cuando quieras en Mi perfil › Apariencia.</p>
+      <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Los cambios se aplican al momento. Podrás ajustarlos cuando quieras en Configuración › Apariencia.</p>
       <div>
         <p id="tut-tema" className="fm-label">Tema</p>
         <ThemePicker a={a} labelId="tut-tema" />
@@ -207,7 +207,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
           </span>
           <p className="text-[15px] mt-4 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            Te recomendamos empezar por el Presupuesto. Puedes volver a ver esta guía cuando quieras desde Mi perfil › Tutorial.
+            Te recomendamos empezar por el Presupuesto. Puedes volver a ver esta guía cuando quieras desde Ayuda.
           </p>
         </div>
       ),

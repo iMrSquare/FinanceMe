@@ -13,7 +13,7 @@ import {
   MovimientoFormModal, movimientoVacio, movimientoAForm, totalesAhorro,
   type HuchaOpcion, type MesMovimientoRow, type MovimientoForm,
 } from '@/components/mes/HuchasMes';
-import { CierreAviso, CierreModal, type CierreInfo } from '@/components/mes/CierreMes';
+import { CierreAviso, CierreModal, useCierreDesdeMenu, esCierreDelMenu, type CierreInfo } from '@/components/mes/CierreMes';
 import ImportarExtracto from '@/components/mes/ImportarExtracto';
 import { formatEUR } from '@/lib/format';
 
@@ -64,6 +64,7 @@ export default function HogarMesPageClient({
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<{ msg: string; fn: () => Promise<void> } | null>(null);
   const [cierre, setCierre] = useState<CierreInfo | null>(null);
+  useCierreDesdeMenu('hogar', canEdit ? cierrePendiente : null, setCierre);
   const [importar, setImportar] = useState(false);
 
   /* eslint-disable react-hooks/set-state-in-effect -- sincroniza con los datos del servidor tras router.refresh() */
@@ -284,7 +285,10 @@ export default function HogarMesPageClient({
           saldoAnterior,
         }}
         onImportar={() => setImportar(true)}
-        aviso={canEdit && cierrePendiente ? <CierreAviso cierre={cierrePendiente} onDecidir={() => setCierre(cierrePendiente)} /> : undefined}
+        aviso={canEdit && cierrePendiente ? (
+          // En escritorio ya lo avisa la tarjeta del menú lateral
+          <div className={esCierreDelMenu(cierrePendiente) ? 'lg:hidden' : undefined}><CierreAviso cierre={cierrePendiente} onDecidir={() => setCierre(cierrePendiente)} /></div>
+        ) : undefined}
       />
       {cierre && <CierreModal cierre={cierre} huchas={huchas} onClose={() => setCierre(null)}
         onDone={msg => { setCierre(null); if (cierre.mes_id === mesId) setBloqueado(true); toast(msg); recargarHuchas(); router.refresh(); }} />}

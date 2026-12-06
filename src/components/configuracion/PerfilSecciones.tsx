@@ -8,7 +8,6 @@ import { useTutorial } from '@/components/TutorialProvider';
 import { HelpIcon, LockIcon } from '@/components/icons';
 import AppearanceCard from '@/components/AppearanceCard';
 import PasswordForm from '@/components/PasswordForm';
-import PageHeader from '@/components/ui/PageHeader';
 import Button, { buttonClasses } from '@/components/ui/Button';
 import SettingsCard, { FormError } from '@/components/ui/SettingsCard';
 import { useToast } from '@/components/ui/Feedback';
@@ -35,9 +34,10 @@ const DatabaseIcon = () => (
   </svg>
 );
 
-interface Props { session: SessionUser; hogarDisponible: boolean; }
+interface Props { session: SessionUser; hogarDisponible: boolean; seccion: 'perfil' | 'cuenta' | 'apariencia' | 'datos' }
 
-export default function PerfilClient({ session, hogarDisponible }: Props) {
+/** Pestañas de Configuración que son de cada usuario: perfil, cuenta, apariencia e importar/exportar */
+export default function PerfilSecciones({ session, hogarDisponible, seccion }: Props) {
   const router = useRouter();
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -175,11 +175,8 @@ export default function PerfilClient({ session, hogarDisponible }: Props) {
   const iniciales = nombre.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
   return (
-    <div className="max-w-5xl mx-auto">
-      <PageHeader title="Mi perfil" subtitle="Tus datos, tu contraseña y cómo se ve la aplicación" />
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-        <div className="space-y-5">
+    <div className="max-w-3xl space-y-5">
+      {seccion === 'perfil' && (
           <SettingsCard title="Datos personales">
             <form onSubmit={handleSaveProfile} className="space-y-5">
               <div className="flex items-center gap-4">
@@ -216,18 +213,21 @@ export default function PerfilClient({ session, hogarDisponible }: Props) {
               <Button type="submit" variant="primary" disabled={saving}>{saving ? 'Guardando…' : 'Guardar cambios'}</Button>
             </form>
           </SettingsCard>
+      )}
 
+      {seccion === 'cuenta' && (
+        <>
           <SettingsCard title="Contraseña" description="Usa al menos 8 caracteres con mayúsculas, minúsculas, números y un símbolo." icon={<LockIcon />}>
             <PasswordForm onSuccess={() => toast('Contraseña cambiada')} />
           </SettingsCard>
-        </div>
-
-        <div className="space-y-5">
-          <AppearanceCard session={session} hogarDisponible={hogarDisponible} />
-
           <SettingsCard title="Tutorial" description="Vuelve a ver la guía de bienvenida con el flujo de trabajo recomendado."
             icon={<HelpIcon />} actions={<Button size="sm" onClick={() => tutorial.open()}>Ver tutorial</Button>} />
+        </>
+      )}
 
+      {seccion === 'apariencia' && <AppearanceCard session={session} hogarDisponible={hogarDisponible} />}
+
+      {seccion === 'datos' && (
           <SettingsCard title="Mis datos personales" icon={<DatabaseIcon />}
             description="Exporta o importa tus datos personales en JSON. Si al importar hay registros que ya existen, podrás elegir si sobrescribirlos.">
             <div className="flex flex-col sm:flex-row gap-2">
@@ -240,12 +240,7 @@ export default function PerfilClient({ session, hogarDisponible }: Props) {
             </div>
             {ioErr && <div className="mt-3"><FormError>{ioErr}</FormError></div>}
           </SettingsCard>
-        </div>
-      </div>
-
-      <footer className="mt-10 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-        FinanceMe &copy; {new Date().getFullYear()} · <a href="https://imrsquare.com" target="_blank" rel="noopener noreferrer" className="hover:underline">imrsquare.com</a>
-      </footer>
+      )}
       {pendingImport && !dupInfo && (
         <ConfirmDialog
           message="¿Importar datos personales?"

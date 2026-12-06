@@ -13,7 +13,7 @@ import {
   MovimientoFormModal, movimientoVacio, movimientoAForm, totalesAhorro,
   type HuchaOpcion, type MesMovimientoRow, type MovimientoForm,
 } from '@/components/mes/HuchasMes';
-import { CierreAviso, CierreModal, type CierreInfo } from '@/components/mes/CierreMes';
+import { CierreAviso, CierreModal, useCierreDesdeMenu, esCierreDelMenu, type CierreInfo } from '@/components/mes/CierreMes';
 import ImportarExtracto from '@/components/mes/ImportarExtracto';
 import { formatEUR } from '@/lib/format';
 
@@ -63,6 +63,7 @@ export default function MesPersonalClient({
   const [huchas, setHuchas] = useState<HuchaOpcion[]>(initHuchas);
   const [movForm, setMovForm] = useState<MovimientoForm | null>(null);
   const [cierre, setCierre] = useState<CierreInfo | null>(null);
+  useCierreDesdeMenu('personal', cierrePendiente, setCierre);
   const [importar, setImportar] = useState(false);
 
   /* eslint-disable react-hooks/set-state-in-effect -- sincroniza con los datos del servidor tras router.refresh() */
@@ -272,7 +273,10 @@ export default function MesPersonalClient({
           saldoAnterior, huchasHref: '/personal/modulos/huchas',
         } : undefined}
         onImportar={mesId != null ? () => setImportar(true) : undefined}
-        aviso={cierrePendiente ? <CierreAviso cierre={cierrePendiente} onDecidir={() => setCierre(cierrePendiente)} /> : undefined}
+        aviso={cierrePendiente ? (
+          // En escritorio ya lo avisa la tarjeta del menú lateral
+          <div className={esCierreDelMenu(cierrePendiente) ? 'lg:hidden' : undefined}><CierreAviso cierre={cierrePendiente} onDecidir={() => setCierre(cierrePendiente)} /></div>
+        ) : undefined}
       />
       {cierre && <CierreModal cierre={cierre} huchas={huchas} url={`/api/personal/mes/${cierre.mes_id}/cierre`} onClose={() => setCierre(null)}
         onDone={msg => { setCierre(null); if (cierre.mes_id === mesId) setBloqueado(true); toast(msg); recargarHuchas(); router.refresh(); }} />}

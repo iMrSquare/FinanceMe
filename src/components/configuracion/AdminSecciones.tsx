@@ -7,7 +7,6 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ImportOverwriteDialog } from '@/components/ImportOverwriteDialog';
 import Image from 'next/image';
 import { PasswordChecklist, borde } from '@/components/PasswordForm';
-import PageHeader from '@/components/ui/PageHeader';
 import Button, { IconButton, buttonClasses } from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import SettingsCard, { FormError } from '@/components/ui/SettingsCard';
@@ -55,9 +54,11 @@ interface Props {
   users: PublicUser[];
   currentUserId: number;
   updates: UpdateInfo;
+  seccion: 'usuarios' | 'copias' | 'actualizaciones';
 }
 
-export default function AjustesClient({ users: initialUsers, currentUserId, updates }: Props) {
+/** Pestañas de Configuración solo para administradores: usuarios, copias de Hogar y actualizaciones */
+export default function AdminSecciones({ users: initialUsers, currentUserId, updates, seccion }: Props) {
   const router = useRouter();
   const toast = useToast();
   const [users, setUsers] = useState(initialUsers);
@@ -247,9 +248,8 @@ export default function AjustesClient({ users: initialUsers, currentUserId, upda
   }
 
   return (
-    <div className="max-w-3xl mx-auto space-y-5">
-      <PageHeader title="Configuración" subtitle="Usuarios y copias de seguridad de Hogar" />
-
+    <div className="max-w-3xl space-y-5">
+      {seccion === 'usuarios' && (
       <SettingsCard title="Usuarios" icon={<UsersIcon />} description={`${users.length} ${users.length === 1 ? 'usuario' : 'usuarios'} con acceso a la aplicación.`}
         actions={<Button variant="primary" size="sm" icon={<PlusIcon />} compactOnMobile onClick={() => { setShowForm(true); setCreateErr(''); }}>Nuevo usuario</Button>}>
         {error && <div className="mb-3"><FormError>{error}</FormError></div>}
@@ -329,9 +329,11 @@ export default function AjustesClient({ users: initialUsers, currentUserId, upda
           ))}
         </ul>
       </SettingsCard>
+      )}
 
+      {seccion === 'copias' && (
       <SettingsCard title="Copia de seguridad de Hogar" icon={<DatabaseIcon />}
-        description="Exporta o importa los datos de Hogar en JSON. Si al importar hay registros que ya existen, podrás elegir si sobrescribirlos. Los datos personales se gestionan desde Mi perfil.">
+        description="Exporta o importa los datos de Hogar en JSON. Si al importar hay registros que ya existen, podrás elegir si sobrescribirlos. Tus datos personales se exportan desde Importar y exportar.">
         <div className="flex flex-col sm:flex-row gap-2">
           <Button icon={<DownloadIcon />} onClick={handleExport}>Exportar Hogar</Button>
           <label className={buttonClasses('secondary', 'md', importing ? 'opacity-50 pointer-events-none' : '')}>
@@ -342,8 +344,9 @@ export default function AjustesClient({ users: initialUsers, currentUserId, upda
         </div>
         {ioErr && <div className="mt-3"><FormError>{ioErr}</FormError></div>}
       </SettingsCard>
+      )}
 
-      <UpdatesCard initial={updates} />
+      {seccion === 'actualizaciones' && <UpdatesCard initial={updates} />}
 
       {showForm && (
         <Modal title="Nuevo usuario" onClose={() => setShowForm(false)}>
@@ -410,9 +413,6 @@ export default function AjustesClient({ users: initialUsers, currentUserId, upda
         </Modal>
       )}
 
-      <footer className="pt-5 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-        FinanceMe &copy; {new Date().getFullYear()} · <a href="https://imrsquare.com" target="_blank" rel="noopener noreferrer" className="hover:underline">imrsquare.com</a>
-      </footer>
       {confirmState && (
         <ConfirmDialog
           message={confirmState.msg}

@@ -236,7 +236,7 @@ export default function MesView(p: Props) {
 
       {p.aviso}
       {ahorro ? (
-        <Summary
+        <Summary variant="strip"
           label="Queda en cuenta"
           value={formatEUR(queda, { signo: true })}
           tone={queda > 0.005 ? 'in' : queda < -0.005 ? 'out' : 'neutral'}
@@ -252,7 +252,7 @@ export default function MesView(p: Props) {
           ]}
         />
       ) : (
-        <Summary
+        <Summary variant="strip"
           label="Balance del mes"
           value={formatEUR(balance, { signo: true })}
           tone={balance > 0 ? 'in' : balance < 0 ? 'out' : 'neutral'}

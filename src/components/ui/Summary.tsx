@@ -15,6 +15,8 @@ interface Props {
   ariaLabel?: string;
   /** Hace navegable la cifra principal (p. ej. el Resumen lleva al Mes) */
   href?: string;
+  /** En escritorio, todas las cifras en una franja sin caja (la principal, al final); en móvil sigue la tarjeta */
+  variant?: 'card' | 'strip';
 }
 
 const Flecha = () => (
@@ -24,7 +26,7 @@ const Flecha = () => (
 );
 
 /** Cifra protagonista del periodo con cifras secundarias al lado (debajo en móvil) */
-export default function Summary({ label, value, tone = 'neutral', note, stats = [], ariaLabel, href }: Props) {
+export default function Summary({ label, value, tone = 'neutral', note, stats = [], ariaLabel, href, variant = 'card' }: Props) {
   const principal = (
     <>
       <p className="fm-label-sm">{label}</p>
@@ -33,7 +35,29 @@ export default function Summary({ label, value, tone = 'neutral', note, stats = 
       {href && <Flecha />}
     </>
   );
+  const color = (t?: Tone) => (!t || t === 'neutral' ? { color: 'var(--text-primary)' } : undefined);
+  const kpi = (k: { label: string; value: ReactNode; tone?: Tone; sub?: ReactNode; href?: string; principal?: boolean }) => {
+    const contenido = (
+      <>
+        <p className="fm-kpi-label">{k.label}</p>
+        <p className={`fm-kpi-value ${TONE_CLASS[k.tone ?? 'neutral']}`} style={color(k.tone)}>{k.value}</p>
+        {k.sub && (k.principal ? <p className="fm-kpi-note">{k.sub}</p> : <span className="fm-kpi-sub">{k.sub}</span>)}
+      </>
+    );
+    return k.href
+      ? <Link key={k.label} href={k.href} className="fm-kpi fm-summary-link">{contenido}<Flecha /></Link>
+      : <div key={k.label} className="fm-kpi">{contenido}</div>;
+  };
+  const franja = variant === 'strip' && (
+    <section className="fm-kpis" aria-label={ariaLabel ?? label} style={{ ['--fm-kpis' as string]: stats.length + 1 }}>
+      {stats.map(s => kpi(s))}
+      {kpi({ label, value, tone, sub: note, href, principal: true })}
+    </section>
+  );
+
   return (
+    <>
+    {franja}
     <section className="fm-card fm-summary mb-7" aria-label={ariaLabel ?? label} style={{ ['--fm-stats' as string]: stats.length || 1 }}>
       {href
         ? <Link href={href} className="fm-summary-main fm-summary-link">{principal}</Link>
@@ -56,5 +80,6 @@ export default function Summary({ label, value, tone = 'neutral', note, stats = 
         </div>
       )}
     </section>
+    </>
   );
 }

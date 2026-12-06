@@ -1,12 +1,6 @@
-import { getSession } from '@/lib/auth';
 import { redirect } from 'next/navigation';
-import { isHogarActivated } from '@/lib/db';
-import PerfilClient from './PerfilClient';
 
-export const metadata = { title: 'Mi perfil' };
-
-export default async function PerfilPage() {
-  const session = await getSession();
-  if (!session) redirect('/login');
-  return <PerfilClient session={session} hogarDisponible={session.role === 'admin' || isHogarActivated()} />;
+// Mi perfil ahora es una pestaña de Configuración
+export default function PerfilPage() {
+  redirect('/ajustes?seccion=perfil');
 }
