@@ -66,3 +66,14 @@ export function parseMovimientoBody(b: Record<string, unknown>):
   const comentario = typeof b.comentario === 'string' && b.comentario.trim() ? b.comentario.trim() : null;
   return { ok: true, data: { hucha_id, fecha, importe: tipo === 'retirar' ? -importe : importe, comentario } };
 }
+
+/** Valida una línea de ahorro previsto del Presupuesto */
+export function parsePrevistoBody(b: Record<string, unknown>):
+  { ok: true; data: { hucha_id: number; concepto: string | null; importe: number } } | { ok: false; error: string } {
+  const hucha_id = Number(b.hucha_id);
+  if (!Number.isInteger(hucha_id) || hucha_id <= 0) return { ok: false, error: 'Elige una hucha' };
+  const importe = Number(b.importe);
+  if (!Number.isFinite(importe) || importe <= 0) return { ok: false, error: 'El importe debe ser mayor que 0' };
+  const concepto = typeof b.concepto === 'string' && b.concepto.trim() ? b.concepto.trim() : null;
+  return { ok: true, data: { hucha_id, concepto, importe: Math.round(importe * 100) / 100 } };
+}

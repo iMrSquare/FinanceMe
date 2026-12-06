@@ -26,6 +26,7 @@ export async function GET() {
       ahorro_mes:   db.prepare('SELECT * FROM ahorro_mes ORDER BY ahorro_id, mes').all(),
       huchas:       db.prepare('SELECT * FROM huchas ORDER BY orden, id').all(),
       hucha_movimientos: db.prepare('SELECT * FROM hucha_movimientos ORDER BY id').all(),
+      ahorro_previsto: db.prepare('SELECT * FROM ahorro_previsto ORDER BY orden, id').all(),
       presupuesto_auto: db.prepare('SELECT * FROM presupuesto_auto ORDER BY id').all(),
       hogar_recurrentes: db.prepare('SELECT * FROM hogar_recurrentes ORDER BY id').all(),
     },

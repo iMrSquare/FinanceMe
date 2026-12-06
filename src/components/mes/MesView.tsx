@@ -132,6 +132,7 @@ interface Props {
     onRetirar: () => void;
     onEdit: (m: MesMovimientoRow) => void;
     onDelete: (m: MesMovimientoRow) => void;
+    onToggleHecho: (m: MesMovimientoRow) => void;
   };
 }
 
@@ -228,7 +229,8 @@ export default function MesView(p: Props) {
             { label: 'Ingresos', value: formatEUR(totalIngresos), tone: 'in', sub: `${p.ingresos.length} entrada${p.ingresos.length !== 1 ? 's' : ''}` },
             { label: 'Gastos', value: formatEUR(totalGastos), tone: 'out', sub: `${p.gastos.length} concepto${p.gastos.length !== 1 ? 's' : ''}${p.gastos.length ? ` · ${cobrados} ya ${cobrados !== 1 ? 'han' : 'ha'} venido` : ''}` },
             { label: 'Ahorro neto', value: formatEUR(ahorro.neto, { signo: ahorro.neto !== 0 }), tone: ahorro.neto < 0 ? 'out' : 'saving',
-              sub: ahorro.aportado || ahorro.retirado ? `${formatEUR(ahorro.aportado)} aportado · ${formatEUR(ahorro.retirado)} retirado` : 'Sin movimientos en huchas' },
+              sub: !(ahorro.aportado || ahorro.retirado) ? 'Sin movimientos en huchas'
+                : `${formatEUR(ahorro.aportado)} aportado · ${formatEUR(ahorro.retirado)} retirado${ahorro.nPendientes ? ` · ${formatEUR(ahorro.pendiente)} pendiente` : ''}` },
           ]}
         />
       ) : (
@@ -397,7 +399,7 @@ export default function MesView(p: Props) {
 
       {p.huchas && (
         <HuchasMesSection movimientos={p.huchas.movimientos} hayHuchas={p.huchas.hayHuchas} puedeEditar={puedeEditar}
-          onAportar={p.huchas.onAportar} onRetirar={p.huchas.onRetirar} onEdit={p.huchas.onEdit} onDelete={p.huchas.onDelete} />
+          onAportar={p.huchas.onAportar} onRetirar={p.huchas.onRetirar} onEdit={p.huchas.onEdit} onDelete={p.huchas.onDelete} onToggleHecho={p.huchas.onToggleHecho} />
       )}
 
       {eliminar === 'aviso' && (

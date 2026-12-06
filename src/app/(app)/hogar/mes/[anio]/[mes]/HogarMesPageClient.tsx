@@ -194,6 +194,20 @@ export default function HogarMesPageClient({
     router.refresh();
   }
 
+  // Check «hecha»: se marca al instante y se revierte si el servidor lo rechaza
+  async function toggleHecho(m: MesMovimientoRow) {
+    const hecho = m.hecho ? 0 : 1;
+    setMovimientos(prev => prev.map(x => x.id === m.id ? { ...x, hecho } : x));
+    const res = await fetch(`/api/huchas/movimientos/${m.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hecho: !!hecho }) }).catch(() => null);
+    if (!res?.ok) {
+      setMovimientos(prev => prev.map(x => x.id === m.id ? { ...x, hecho: m.hecho } : x));
+      toast((await res?.json().catch(() => ({})))?.error ?? 'No se pudo guardar', 'error');
+      return;
+    }
+    recargarHuchas();
+    router.refresh();
+  }
+
   const borrarMovimiento = (m: MesMovimientoRow) => setConfirm({
     msg: `¿Eliminar la ${m.importe < 0 ? 'retirada' : 'aportación'} de ${formatEUR(Math.abs(m.importe))} ${m.importe < 0 ? 'de' : 'a'} «${m.hucha_nombre}»?`,
     fn: async () => {
@@ -246,7 +260,7 @@ export default function HogarMesPageClient({
         huchas={{
           movimientos, hayHuchas: huchas.length > 0,
           onAportar: () => abrirMovimiento('aportar'), onRetirar: () => abrirMovimiento('retirar'),
-          onEdit: m => setMovForm(movimientoAForm(m)), onDelete: borrarMovimiento,
+          onEdit: m => setMovForm(movimientoAForm(m)), onDelete: borrarMovimiento, onToggleHecho: toggleHecho,
         }}
       />
       {movForm && <MovimientoFormModal form={movForm} setForm={setMovForm} huchas={huchas} onClose={() => setMovForm(null)} onSave={guardarMovimiento} saving={saving} />}

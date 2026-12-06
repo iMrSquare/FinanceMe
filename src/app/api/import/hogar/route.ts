@@ -23,7 +23,7 @@ function runImport(
   const {
     meses = [], ingresos = [], gastos = [], prestamos = [], categorias = [], fijos = [],
     registro_luz = [], registro_agua = [], ahorro = [], ahorro_mes = [],
-    ahorro_objetivos = [], huchas = [], hucha_movimientos = [], presupuesto_auto = [], hogar_recurrentes = [],
+    ahorro_objetivos = [], huchas = [], hucha_movimientos = [], ahorro_previsto = [], presupuesto_auto = [], hogar_recurrentes = [],
   } = data;
 
   const db = getDb();
@@ -219,9 +219,26 @@ function runImport(
       const mesId = mesIdMap[mv.mes_id as number];
       const huchaId = huchaIdMap[mv.hucha_id as number];
       if (!mesId || !huchaId || !Number.isFinite(Number(mv.importe))) continue;
-      db.prepare('INSERT INTO hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario) VALUES (?, ?, ?, ?, ?)')
-        .run(huchaId, mesId, mv.fecha ?? null, Number(mv.importe), mv.comentario ?? null);
+      db.prepare('INSERT INTO hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario, hecho) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(huchaId, mesId, mv.fecha ?? null, Number(mv.importe), mv.comentario ?? null, mv.hecho === 0 ? 0 : 1);
       importado++;
+    }
+
+    // ── Ahorro previsto del Presupuesto (dedup por hucha + concepto) ─────────
+    for (const ap of ahorro_previsto as Array<Record<string, unknown>>) {
+      const huchaId = huchaIdMap[ap.hucha_id as number];
+      const importe = Number(ap.importe);
+      if (!huchaId || !(importe > 0)) continue;
+      const concepto = typeof ap.concepto === 'string' && ap.concepto.trim() ? ap.concepto.trim() : null;
+      const existing = db.prepare('SELECT id FROM ahorro_previsto WHERE hucha_id = ? AND concepto IS ?').get(huchaId, concepto) as { id: number } | undefined;
+      if (existing) {
+        bump('ahorro_previsto');
+        if (opts.overwrite) { db.prepare('UPDATE ahorro_previsto SET importe = ? WHERE id = ?').run(importe, existing.id); importado++; }
+      } else {
+        const { m } = db.prepare('SELECT COALESCE(MAX(orden), 0) AS m FROM ahorro_previsto').get() as { m: number };
+        db.prepare('INSERT INTO ahorro_previsto (hucha_id, concepto, importe, orden) VALUES (?, ?, ?, ?)').run(huchaId, concepto, importe, m + 1);
+        importado++;
+      }
     }
 
     // ── Presupuesto auto (dedup por tipo) ─────────────────────────────────

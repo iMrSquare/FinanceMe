@@ -1,8 +1,9 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { Fijo, Categoria, PresupuestoAutoConfig, HogarRecurrente } from '@/lib/db';
+import type { AhorroPrevisto, Hucha, Fijo, Categoria, PresupuestoAutoConfig, HogarRecurrente } from '@/lib/db';
 import AutoConfigModal from '@/components/AutoConfigModal';
+import AhorroPrevistoSection from '@/components/presupuesto/AhorroPrevisto';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/ui/Feedback';
 import PresupuestoView, { FijoFormModal, fijoVacio, fijoAForm, type AutoRow, type FijoForm, type FijoRow, type IngresoFijoRow } from '@/components/presupuesto/PresupuestoView';
@@ -11,7 +12,7 @@ import { filasRecurrentes, RecurrenteAjustesModal } from '@/components/recurrent
 
 type AutoTipo = 'recurrentes';
 const AUTO_TITULOS: Record<AutoTipo, string> = { recurrentes: 'Recurrentes' };
-const INFO = 'Los gastos e ingresos fijos de la casa; se copian al crear un Mes. Las filas Modulares vienen de Recurrentes. El ahorro no es un gasto: lo que apartas en tus huchas se apunta en el Mes. Un gasto con vencimiento deja de copiarse cuando pasa esa fecha. Crea antes las categorías y bancos.';
+const INFO = 'Los gastos e ingresos fijos de la casa; se copian al crear un Mes. Las filas Modulares vienen de Recurrentes. El ahorro no es un gasto: en Ahorro previsto indicas cuánto va a cada hucha; al crear el Mes entra como aportación pendiente que marcas al hacerla. Un gasto con vencimiento deja de copiarse cuando pasa esa fecha. Crea antes las categorías y bancos.';
 
 interface Props {
   gastosFijos: Fijo[];
@@ -20,13 +21,15 @@ interface Props {
   catPrestamo: Categoria[];
   autoConfigs: PresupuestoAutoConfig[];
   recurrentes: HogarRecurrente[];
+  huchas: Hucha[];
+  ahorroPrevisto: AhorroPrevisto[];
   canEdit: boolean;
 }
 
 const aFijoRow = (f: Fijo): FijoRow => ({ id: f.id, concepto: f.gasto, comentario: f.comentario, importe: f.importe, categoria: f.categoria, banco: f.banco, cobro: f.cobro, vencimiento: f.vencimiento, registro_tipo: f.registro_tipo });
 
 export default function PresupuestoHogarClient({
-  gastosFijos, ingresosFijos, catGasto, catPrestamo, autoConfigs: initAutoConfigs, recurrentes, canEdit,
+  gastosFijos, ingresosFijos, catGasto, catPrestamo, autoConfigs: initAutoConfigs, recurrentes, huchas, ahorroPrevisto, canEdit,
 }: Props) {
   const router = useRouter();
   const toast = useToast();
@@ -92,6 +95,10 @@ export default function PresupuestoHogarClient({
     <>
       <PresupuestoView
         scope="hogar"
+        ahorro={{
+          total: ahorroPrevisto.reduce((s, l) => s + l.importe, 0),
+          seccion: <AhorroPrevistoSection lineas={ahorroPrevisto} huchas={huchas} canEdit={canEdit} onChanged={() => router.refresh()} />,
+        }}
         canEdit={canEdit}
         info={INFO}
         fijos={gastosFijos.map(aFijoRow)}

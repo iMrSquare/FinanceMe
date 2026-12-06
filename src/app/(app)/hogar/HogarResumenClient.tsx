@@ -72,6 +72,7 @@ export default function HogarResumenClient({
   const totalHuchas = huchas.reduce((s, h) => s + h.saldo, 0);
   const aportadoMes = movimientosMes.filter(m => m.importe > 0).reduce((s, m) => s + m.importe, 0);
   const retiradoMes = movimientosMes.filter(m => m.importe < 0).reduce((s, m) => s - m.importe, 0);
+  const pendienteMes = movimientosMes.filter(m => !m.hecho && m.importe > 0).reduce((s, m) => s + m.importe, 0);
 
   // Pagos del mes: gastos con fecha + recurrentes que se cobran este mes (sin repetir los ya anotados)
   const gastoPagos: Pago[] = mesGastos.filter(g => g.fecha)
@@ -107,7 +108,7 @@ export default function HogarResumenClient({
           { label: 'Presupuesto', value: formatEUR(presupuestoTotal), tone: 'out', sub: `${presupuestoConceptos} conceptos al mes`, href: '/hogar/presupuesto' },
           { label: 'Recurrentes', value: formatEUR(totalMensualRecurrentes(recurrentes)), sub: `${recurrentes.length} activos · al mes`, href: '/hogar/modulos/recurrentes' },
           { label: `Ahorro de ${mesNombre.toLowerCase()}`, value: mesActual ? formatEUR(aportadoMes) : '—', tone: 'saving',
-            sub: !mesActual ? 'Mes sin crear' : retiradoMes > 0 ? `Aportado · ${formatEUR(retiradoMes)} retirado` : 'Aportado a huchas este mes', href: '/hogar/mes' },
+            sub: !mesActual ? 'Mes sin crear' : [pendienteMes > 0 ? `${formatEUR(pendienteMes)} pendiente` : 'Aportado a huchas', retiradoMes > 0 ? `${formatEUR(retiradoMes)} retirado` : ''].filter(Boolean).join(' · '), href: '/hogar/mes' },
           { label: 'Total ahorrado', value: formatEUR(totalHuchas), tone: 'saving',
             sub: `${huchas.length ? `${huchas.length} hucha${huchas.length !== 1 ? 's' : ''}` : 'Sin huchas'} · ${ahorro.objetivo_anual > 0 ? `${Math.round((ahorroAnio / ahorro.objetivo_anual) * 100)} % de la meta ${anioActual}` : `${formatEUR(ahorroAnio)} en ${anioActual}`}`,
             href: '/hogar/modulos/huchas' },

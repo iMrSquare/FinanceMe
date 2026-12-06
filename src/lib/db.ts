@@ -559,6 +559,20 @@ function runMigrations(db: Database.Database) {
     CREATE INDEX IF NOT EXISTS idx_hucha_mov_mes ON hucha_movimientos(mes_id);
     CREATE INDEX IF NOT EXISTS idx_hucha_mov_hucha ON hucha_movimientos(hucha_id);
   `);
+  // v0.2.0: aportaciones previstas. El Presupuesto guarda lo que va a cada hucha al mes; al crear un Mes
+  // entran como movimientos pendientes (hecho = 0), que solo cuentan en el saldo al marcarlos.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ahorro_previsto (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      hucha_id INTEGER NOT NULL REFERENCES huchas(id) ON DELETE CASCADE,
+      concepto TEXT,
+      importe REAL NOT NULL,
+      orden INTEGER NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  try { db.exec('ALTER TABLE hucha_movimientos ADD COLUMN hecho INTEGER NOT NULL DEFAULT 1'); } catch { /* already exists */ }
+
   // Una sola vez: el ahorro apuntado como gasto pasa a ser una aportación a una hucha
   if (!db.prepare("SELECT value FROM app_settings WHERE key = 'ahorro_gastos_a_huchas'").get()) {
     db.transaction(() => {
@@ -810,6 +824,8 @@ export function clearMesData(mesId: number) {
   db.prepare('DELETE FROM gastos WHERE mes_id = ?').run(mesId);
   db.prepare('DELETE FROM prestamos WHERE mes_id = ?').run(mesId);
   db.prepare('DELETE FROM ingresos WHERE mes_id = ?').run(mesId);
+  // Las aportaciones previstas sin hacer vuelven a salir del Presupuesto; las hechas se conservan
+  db.prepare('DELETE FROM hucha_movimientos WHERE mes_id = ? AND hecho = 0').run(mesId);
 }
 
 export function applyFijosToMes(mesId: number, mes: number, anio: number) {
@@ -852,7 +868,11 @@ export function applyFijosToMes(mesId: number, mes: number, anio: number) {
     else insertGasto.run(mesId, l.concepto, l.fecha, l.categoria, l.banco, l.importe, l.comentario);
   }
 
-  // El ahorro ya no es un gasto: las aportaciones a huchas se apuntan aparte en el Mes
+  // El ahorro no es un gasto: lo previsto en el Presupuesto entra como aportación pendiente a cada hucha
+  const insertPrevistaHucha = db.prepare('INSERT INTO hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario, hecho) VALUES (?, ?, NULL, ?, ?, 0)');
+  for (const ap of getAhorroPrevisto()) {
+    if (ap.importe > 0) insertPrevistaHucha.run(ap.hucha_id, mesId, ap.importe, ap.concepto);
+  }
 
   // Registros ya apuntados con cobro en este mes: completan sus líneas (o crean la suya)
   vincularRegistrosPendientesMes(mes, anio);
@@ -885,7 +905,7 @@ export function getBalanceHistory(limit = 6): MesBalance[] {
       COALESCE((SELECT SUM(importe)    FROM hucha_movimientos WHERE mes_id = m.id), 0) AS ahorroNeto,
       COALESCE((SELECT SUM(saldo_inicial) FROM huchas), 0)
         + COALESCE((SELECT SUM(mv.importe) FROM hucha_movimientos mv JOIN meses m2 ON m2.id = mv.mes_id
-                    WHERE m2.anio * 12 + m2.mes <= m.anio * 12 + m.mes), 0) AS saldoHuchas
+                    WHERE mv.hecho = 1 AND m2.anio * 12 + m2.mes <= m.anio * 12 + m.mes), 0) AS saldoHuchas
     FROM meses m
     ORDER BY m.anio DESC, m.mes DESC
     LIMIT ?
@@ -1646,7 +1666,7 @@ export interface Hucha {
   id: number; nombre: string; emoji: string | null;
   saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null;
   orden: number; created_at: string;
-  /** Saldo actual: saldo inicial + aportaciones − retiradas */
+  /** Saldo actual: saldo inicial + aportaciones − retiradas ya hechas (las pendientes no cuentan) */
   saldo: number;
   /** Número de aportaciones y retiradas apuntadas */
   movimientos: number;
@@ -1655,7 +1675,7 @@ interface HuchaDatos { nombre: string; emoji: string | null; saldo_inicial: numb
 
 const SELECT_HUCHA = `
   SELECT h.*,
-    h.saldo_inicial + COALESCE((SELECT SUM(importe) FROM hucha_movimientos WHERE hucha_id = h.id), 0) AS saldo,
+    h.saldo_inicial + COALESCE((SELECT SUM(importe) FROM hucha_movimientos WHERE hucha_id = h.id AND hecho = 1), 0) AS saldo,
     (SELECT COUNT(*) FROM hucha_movimientos WHERE hucha_id = h.id) AS movimientos
   FROM huchas h`;
 
@@ -1687,9 +1707,11 @@ export interface HuchaMovimiento {
   id: number; hucha_id: number; mes_id: number; fecha: string | null;
   /** Positivo: aportación; negativo: retirada */
   importe: number; comentario: string | null; created_at: string;
+  /** 0: prevista desde el Presupuesto y aún sin hacer (no cuenta en el saldo) */
+  hecho: number;
   hucha_nombre: string; hucha_emoji: string | null;
 }
-interface MovimientoDatos { hucha_id: number; fecha: string | null; importe: number; comentario: string | null }
+interface MovimientoDatos { hucha_id: number; fecha: string | null; importe: number; comentario: string | null; hecho?: boolean }
 
 const SELECT_MOV = `
   SELECT mv.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji
@@ -1703,12 +1725,47 @@ export function getMovimiento(id: number): HuchaMovimiento | undefined {
 }
 export function createMovimiento(mesId: number, d: MovimientoDatos): number {
   return Number(getDb().prepare(
-    'INSERT INTO hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario) VALUES (?, ?, ?, ?, ?)'
-  ).run(d.hucha_id, mesId, d.fecha, d.importe, d.comentario).lastInsertRowid);
+    'INSERT INTO hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario, hecho) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(d.hucha_id, mesId, d.fecha, d.importe, d.comentario, d.hecho === false ? 0 : 1).lastInsertRowid);
 }
 export function updateMovimiento(id: number, d: MovimientoDatos): void {
   getDb().prepare('UPDATE hucha_movimientos SET hucha_id = ?, fecha = ?, importe = ?, comentario = ? WHERE id = ?')
     .run(d.hucha_id, d.fecha, d.importe, d.comentario, id);
+}
+export function setMovimientoHecho(id: number, hecho: boolean): void {
+  getDb().prepare('UPDATE hucha_movimientos SET hecho = ? WHERE id = ?').run(hecho ? 1 : 0, id);
+}
+
+// ── Hogar: Ahorro previsto (Presupuesto) ──────────────────────────────────
+
+export interface AhorroPrevisto {
+  id: number; hucha_id: number; concepto: string | null; importe: number; orden: number;
+  hucha_nombre: string; hucha_emoji: string | null;
+}
+interface PrevistoDatos { hucha_id: number; concepto: string | null; importe: number }
+
+const SELECT_PREVISTO = `
+  SELECT ap.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji
+  FROM ahorro_previsto ap JOIN huchas h ON h.id = ap.hucha_id`;
+
+export function getAhorroPrevisto(): AhorroPrevisto[] {
+  return getDb().prepare(`${SELECT_PREVISTO} ORDER BY h.orden, h.id, ap.orden, ap.id`).all() as AhorroPrevisto[];
+}
+export function getAhorroPrevistoLinea(id: number): AhorroPrevisto | undefined {
+  return getDb().prepare(`${SELECT_PREVISTO} WHERE ap.id = ?`).get(id) as AhorroPrevisto | undefined;
+}
+export function createAhorroPrevisto(d: PrevistoDatos): number {
+  const db = getDb();
+  const { m } = db.prepare('SELECT COALESCE(MAX(orden), 0) AS m FROM ahorro_previsto').get() as { m: number };
+  return Number(db.prepare('INSERT INTO ahorro_previsto (hucha_id, concepto, importe, orden) VALUES (?, ?, ?, ?)')
+    .run(d.hucha_id, d.concepto, d.importe, m + 1).lastInsertRowid);
+}
+export function updateAhorroPrevisto(id: number, d: PrevistoDatos): boolean {
+  return getDb().prepare('UPDATE ahorro_previsto SET hucha_id = ?, concepto = ?, importe = ? WHERE id = ?')
+    .run(d.hucha_id, d.concepto, d.importe, id).changes > 0;
+}
+export function deleteAhorroPrevisto(id: number): boolean {
+  return getDb().prepare('DELETE FROM ahorro_previsto WHERE id = ?').run(id).changes > 0;
 }
 export function deleteMovimiento(id: number): void {
   getDb().prepare('DELETE FROM hucha_movimientos WHERE id = ?').run(id);
@@ -1722,14 +1779,15 @@ export function getHuchasPorMes(): HuchaMesTotal[] {
       SUM(CASE WHEN mv.importe > 0 THEN mv.importe ELSE 0 END) AS aportado,
       SUM(CASE WHEN mv.importe < 0 THEN -mv.importe ELSE 0 END) AS retirado
     FROM hucha_movimientos mv JOIN meses m ON m.id = mv.mes_id
+    WHERE mv.hecho = 1
     GROUP BY mv.hucha_id, m.anio, m.mes ORDER BY m.anio, m.mes
   `).all() as HuchaMesTotal[];
 }
 
-/** Aportado − retirado de todas las huchas en los meses de un año */
+/** Aportado − retirado (ya hecho) de todas las huchas en los meses de un año */
 export function getAhorroNetoAnio(anio: number): number {
   const r = getDb().prepare(`
-    SELECT COALESCE(SUM(mv.importe), 0) AS t FROM hucha_movimientos mv JOIN meses m ON m.id = mv.mes_id WHERE m.anio = ?
+    SELECT COALESCE(SUM(mv.importe), 0) AS t FROM hucha_movimientos mv JOIN meses m ON m.id = mv.mes_id WHERE m.anio = ? AND mv.hecho = 1
   `).get(anio) as { t: number };
   return r.t;
 }

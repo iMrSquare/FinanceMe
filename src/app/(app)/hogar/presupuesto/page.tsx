@@ -1,4 +1,4 @@
-import { getFijos, getCategorias, getPresupuestoAutoConfigsHogar, getHogarRecurrentes } from '@/lib/db';
+import { getAhorroPrevisto, getHuchas, getFijos, getCategorias, getPresupuestoAutoConfigsHogar, getHogarRecurrentes } from '@/lib/db';
 import { getSession, canEdit } from '@/lib/auth';
 import PresupuestoHogarClient from './PresupuestoHogarClient';
 
@@ -23,6 +23,8 @@ export default async function HogarPresupuestoPage() {
       catPrestamo={catPrestamo}
       autoConfigs={autoConfigs}
       recurrentes={recurrentes}
+      huchas={getHuchas()}
+      ahorroPrevisto={getAhorroPrevisto()}
       canEdit={editable}
     />
   );

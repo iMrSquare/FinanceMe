@@ -13,6 +13,8 @@ import type { TipoMovimiento } from '@/lib/huchas';
 export interface MesMovimientoRow {
   id: number; hucha_id: number; hucha_nombre: string; hucha_emoji: string | null;
   fecha: string | null; importe: number; comentario: string | null;
+  /** 0: prevista desde el Presupuesto y aún sin hacer */
+  hecho: number;
 }
 export interface HuchaOpcion { id: number; nombre: string; emoji: string | null; saldo: number }
 
@@ -34,14 +36,35 @@ export const movimientoVacio = (tipo: TipoMovimiento, huchas: HuchaOpcion[], mes
 });
 export const movimientoAForm = (m: MesMovimientoRow): MovimientoForm => ({
   id: m.id, tipo: m.importe < 0 ? 'retirar' : 'aportar', hucha_id: String(m.hucha_id), importe: String(Math.abs(m.importe)),
-  fecha: m.fecha?.split('T')[0] ?? '', comentario: m.comentario ?? '', original: { hucha_id: m.hucha_id, importe: m.importe },
+  fecha: m.fecha?.split('T')[0] ?? '', comentario: m.comentario ?? '',
+  // Solo una hecha cuenta ya en el saldo de la hucha
+  original: m.hecho ? { hucha_id: m.hucha_id, importe: m.importe } : undefined,
 });
 
-/** Resumen del ahorro del mes: aportado, retirado y neto */
+/** Resumen del ahorro del mes: aportado, retirado y neto (con lo previsto) y lo que falta por hacer */
 export function totalesAhorro(movs: MesMovimientoRow[]) {
   const aportado = movs.filter(m => m.importe > 0).reduce((s, m) => s + m.importe, 0);
   const retirado = movs.filter(m => m.importe < 0).reduce((s, m) => s - m.importe, 0);
-  return { aportado, retirado, neto: aportado - retirado };
+  const pendientes = movs.filter(m => !m.hecho);
+  return { aportado, retirado, neto: aportado - retirado, pendiente: pendientes.reduce((s, m) => s + m.importe, 0), nPendientes: pendientes.length };
+}
+
+function CheckMark() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>;
+}
+
+/** Check «hecha»: una aportación prevista solo cuenta en el saldo de la hucha al marcarla */
+function HechoCheck({ m, onToggle }: { m: MesMovimientoRow; onToggle?: () => void }) {
+  const hecho = !!m.hecho;
+  const marca = <span className="fm-check-box" data-on={hecho || undefined} aria-hidden="true">{hecho && <CheckMark />}</span>;
+  const tipo = m.importe < 0 ? 'Retirada' : 'Aportación';
+  if (!onToggle) return hecho ? null : <span className="text-[12px]" style={{ color: 'var(--text-muted)' }}>pendiente</span>;
+  return (
+    <button type="button" role="checkbox" aria-checked={hecho} className="fm-check relative z-[1]" onClick={onToggle}
+      aria-label={`${tipo} de ${m.hucha_nombre}: ${hecho ? 'hecha' : 'pendiente'}`} title={hecho ? 'Hecha: cuenta en el saldo de la hucha' : 'Pendiente: marcar cuando la hagas'}>
+      {marca}
+    </button>
+  );
 }
 
 const nombreHucha = (h: { emoji: string | null; nombre: string }) => `${h.emoji ? `${h.emoji} ` : ''}${h.nombre}`;
@@ -114,10 +137,12 @@ const tono = (n: number) => (n < 0 ? 'text-money-out' : 'text-saving');
 const signo = (n: number) => `${n < 0 ? '−' : '+'}${formatEUR(Math.abs(n))}`;
 
 /** Sección «Huchas» del Mes: aportaciones y retiradas */
-export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAportar, onRetirar, onEdit, onDelete }: {
+export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAportar, onRetirar, onEdit, onDelete, onToggleHecho }: {
   movimientos: MesMovimientoRow[]; hayHuchas: boolean; puedeEditar: boolean;
   onAportar: () => void; onRetirar: () => void; onEdit: (m: MesMovimientoRow) => void; onDelete: (m: MesMovimientoRow) => void;
+  onToggleHecho: (m: MesMovimientoRow) => void;
 }) {
+  const toggle = (m: MesMovimientoRow) => (puedeEditar ? () => onToggleHecho(m) : undefined);
   const { neto } = totalesAhorro(movimientos);
   return (
     <Section id="sec-huchas" title="Huchas" count={movimientos.length} total={movimientos.length ? signo(neto) : formatEUR(0)} tone="saving" toneTotal
@@ -148,12 +173,12 @@ export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAporta
               {movimientos.map(m => (
                 <tr key={m.id}>
                   <td>
-                    <span className="font-medium">{nombreHucha({ emoji: m.hucha_emoji, nombre: m.hucha_nombre })}</span>
+                    <span className="flex items-center gap-1.5 font-medium">{nombreHucha({ emoji: m.hucha_emoji, nombre: m.hucha_nombre })}<HechoCheck m={m} onToggle={toggle(m)} /></span>
                     {m.comentario && <span className="block text-[13px] truncate max-w-xs" style={{ color: 'var(--text-muted)' }}>{m.comentario}</span>}
                   </td>
                   <td className="whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{formatFechaCorta(m.fecha)}</td>
-                  <td style={{ color: 'var(--text-secondary)' }}>{m.importe < 0 ? 'Retirada' : 'Aportación'}</td>
-                  <td className={`fm-num ${tono(m.importe)}`}>{signo(m.importe)}</td>
+                  <td style={{ color: 'var(--text-secondary)' }}>{m.importe < 0 ? 'Retirada' : 'Aportación'}{!m.hecho && <span style={{ color: 'var(--text-muted)' }}> prevista</span>}</td>
+                  <td className={`fm-num ${tono(m.importe)}`} style={m.hecho ? undefined : { opacity: 0.6 }}>{signo(m.importe)}</td>
                   {puedeEditar && (
                     <td>
                       <div className="fm-row-actions">
@@ -171,21 +196,26 @@ export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAporta
               const contenido = (
                 <>
                   <span className="fm-list-body">
-                    <span className="fm-list-title">{nombreHucha({ emoji: m.hucha_emoji, nombre: m.hucha_nombre })}</span>
+                    <span className="fm-list-title-row">
+                      <span className="fm-list-title">{nombreHucha({ emoji: m.hucha_emoji, nombre: m.hucha_nombre })}</span>
+                      <HechoCheck m={m} onToggle={toggle(m)} />
+                    </span>
                     <span className="fm-list-meta">
-                      <span>{m.importe < 0 ? 'Retirada' : 'Aportación'}</span>
+                      <span>{m.importe < 0 ? 'Retirada' : 'Aportación'}{m.hecho ? '' : ' prevista'}</span>
                       <span>{formatFechaCorta(m.fecha)}</span>
                       {m.comentario && <span className="truncate">{m.comentario}</span>}
                     </span>
                   </span>
-                  <span className={`fm-list-amount ${tono(m.importe)}`}>{signo(m.importe)}</span>
+                  <span className={`fm-list-amount ${tono(m.importe)}`} style={m.hecho ? undefined : { opacity: 0.6 }}>{signo(m.importe)}</span>
                 </>
               );
+              // El check va dentro de la fila: la edición es un botón que la cubre por detrás
               return (
                 <li key={m.id}>
-                  {puedeEditar
-                    ? <button type="button" className="fm-list-item" onClick={() => onEdit(m)} aria-label={`${m.hucha_nombre}, ${signo(m.importe)}. Editar`}>{contenido}</button>
-                    : <div className="fm-list-item">{contenido}</div>}
+                  <div className="fm-list-item relative">
+                    {puedeEditar && <button type="button" className="fm-list-hit" onClick={() => onEdit(m)} aria-label={`${m.hucha_nombre}, ${signo(m.importe)}. Editar`} />}
+                    {contenido}
+                  </div>
                 </li>
               );
             })}

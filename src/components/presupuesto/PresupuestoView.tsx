@@ -94,6 +94,8 @@ interface Props {
   onEditIngreso: (i: IngresoFijoRow) => void;
   onDeleteIngreso: (i: IngresoFijoRow) => void;
   onGestion?: () => void;
+  /** Hogar: lo previsto para las huchas al mes y su sección (no es un gasto) */
+  ahorro?: { total: number; seccion: ReactNode };
 }
 
 export default function PresupuestoView(p: Props) {
@@ -149,8 +151,14 @@ export default function PresupuestoView(p: Props) {
         note={totalAutos > 0 ? `${formatEUR(totalFijos)} fijos + ${formatEUR(totalAutos)} modulares` : `${p.fijos.length} concepto${p.fijos.length !== 1 ? 's' : ''}`}
         stats={[
           { label: 'Ingresos fijos', value: formatEUR(totalIngresos), tone: 'in', sub: `${p.ingresos.length} entrada${p.ingresos.length !== 1 ? 's' : ''}` },
-          { label: 'Margen', value: formatEUR(margen, { signo: margen < 0 }), tone: margen < 0 ? 'out' : 'neutral', sub: 'tras los gastos fijos' },
-          { label: 'Modulares', value: formatEUR(totalAutos), sub: 'vienen de tus módulos' },
+          ...(p.ahorro ? [
+            { label: 'Ahorro previsto', value: formatEUR(p.ahorro.total), tone: 'saving' as const, sub: 'a tus huchas cada mes' },
+            { label: 'Queda en cuenta', value: formatEUR(margen - p.ahorro.total, { signo: margen - p.ahorro.total < 0 }),
+              tone: margen - p.ahorro.total < 0 ? 'out' as const : 'neutral' as const, sub: 'tras gastos y ahorro' },
+          ] : [
+            { label: 'Margen', value: formatEUR(margen, { signo: margen < 0 }), tone: margen < 0 ? 'out' as const : 'neutral' as const, sub: 'tras los gastos fijos' },
+            { label: 'Modulares', value: formatEUR(totalAutos), sub: 'vienen de tus módulos' },
+          ]),
         ]}
       />
 
@@ -341,6 +349,7 @@ export default function PresupuestoView(p: Props) {
           </>
         )}
       </Section>
+      {p.ahorro?.seccion}
     </div>
   );
 }
