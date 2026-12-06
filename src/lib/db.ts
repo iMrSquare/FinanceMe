@@ -683,6 +683,38 @@ function runMigrations(db: Database.Database) {
     );
   `);
 
+  // OAuth 2.1 para conectar la IA sin clave (claude.ai, ChatGPT…): clientes registrados
+  // dinámicamente, códigos de autorización de un solo uso y conexiones con sus tokens (hash).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS oauth_clientes (
+      client_id TEXT PRIMARY KEY,
+      nombre TEXT NOT NULL,
+      redirect_uris TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS oauth_codigos (
+      hash TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL REFERENCES oauth_clientes(client_id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      redirect_uri TEXT NOT NULL,
+      challenge TEXT NOT NULL,
+      escritura INTEGER NOT NULL,
+      expira INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS oauth_conexiones (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      client_id TEXT NOT NULL REFERENCES oauth_clientes(client_id) ON DELETE CASCADE,
+      escritura INTEGER NOT NULL,
+      access_hash TEXT NOT NULL UNIQUE,
+      access_expira INTEGER NOT NULL,
+      refresh_hash TEXT NOT NULL UNIQUE,
+      refresh_expira INTEGER NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      last_used_at DATETIME
+    );
+  `);
+
   // Seed default admin user if no users exist
   const userCount = (db.prepare('SELECT COUNT(*) as n FROM users').get() as { n: number }).n;
   if (userCount === 0) {

@@ -386,7 +386,7 @@ export function atenderMcp(msg: Peticion, acceso: AccesoIntegracion): Respuesta 
       if (!h) {
         const existe = HERRAMIENTAS.some(x => x.name === nombre);
         return existe
-          ? ok({ isError: true, content: [{ type: 'text', text: 'Esta clave es de solo consulta: no puede añadir datos.' }] })
+          ? ok({ isError: true, content: [{ type: 'text', text: 'Esta conexión es de solo consulta: no puede añadir datos.' }] })
           : err(-32602, `Herramienta desconocida: ${nombre}`);
       }
       const args = (msg.params?.arguments && typeof msg.params.arguments === 'object' ? msg.params.arguments : {}) as Args;

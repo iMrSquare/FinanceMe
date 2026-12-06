@@ -610,6 +610,7 @@ select.fm-input {
 .fm-integ-codigo pre { margin: 0; padding: 14px 16px; padding-right: 84px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; user-select: all;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5; color: var(--text-primary); }
 .fm-integ-copiar { position: absolute; top: 8px; right: 8px; }
+.fm-integ-sub { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin-bottom: 8px; }
 .fm-integ-nota { margin-top: 16px; display: grid; gap: 8px; font-size: 14px; color: var(--text-secondary); }
 .fm-integ-opcion { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border-card); cursor: pointer; font-size: 14px; color: var(--text-primary); }
 .fm-integ-opcion:has(input:checked) { border-color: var(--accent-mode); background: color-mix(in srgb, var(--accent-mode) 6%, transparent); }

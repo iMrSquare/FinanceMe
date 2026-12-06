@@ -10,15 +10,13 @@ import PageHeader from '@/components/ui/PageHeader';
 import PerfilSecciones from '@/components/configuracion/PerfilSecciones';
 import AdminSecciones from '@/components/configuracion/AdminSecciones';
 import Integraciones from '@/components/configuracion/Integraciones';
+import { origenPublico } from '@/lib/oauth';
 
 export const metadata = { title: 'Configuración' };
 
-/** Dirección pública de /api/mcp, respetando un proxy inverso delante */
+/** Dirección pública de /api/mcp, respetando APP_URL o un proxy inverso delante */
 async function urlMcp(): Promise<string> {
-  const h = await headers();
-  const host = h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost:3000';
-  const proto = h.get('x-forwarded-proto')?.split(',')[0].trim() ?? 'http';
-  return `${proto}://${host}/api/mcp`;
+  return `${origenPublico(await headers())}/api/mcp`;
 }
 
 export default async function ConfiguracionPage({ searchParams }: { searchParams: Promise<{ seccion?: string | string[] }> }) {

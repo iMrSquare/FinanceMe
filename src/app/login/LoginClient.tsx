@@ -51,6 +51,12 @@ export default function LoginClient() {
     };
   }, []);
 
+  /** Vuelta tras iniciar sesión: solo a la pantalla de autorizar una aplicación (OAuth) */
+  function destino(inicio: string): string {
+    const volver = new URLSearchParams(window.location.search).get('volver');
+    return volver && volver.startsWith('/oauth/') ? volver : inicio;
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
@@ -65,7 +71,7 @@ export default function LoginClient() {
       try { data = await res.json(); } catch { /* non-JSON response */ }
       if (!res.ok) { setError((data.error as string) ?? 'Error al iniciar sesión'); return; }
       if (data.twoFactor) { setDosPasos(true); setCodigo(''); setConRecuperacion(false); return; }
-      window.location.href = data.mustChangePassword ? '/cambiar-password' : ((data.inicio as string) ?? '/personal');
+      window.location.href = data.mustChangePassword ? '/cambiar-password' : destino((data.inicio as string) ?? '/personal');
     } catch {
       setError('No se pudo conectar con el servidor');
     } finally {
@@ -90,7 +96,7 @@ export default function LoginClient() {
         setError((data.error as string) ?? 'No se pudo verificar el código');
         return;
       }
-      window.location.href = data.mustChangePassword ? '/cambiar-password' : ((data.inicio as string) ?? '/personal');
+      window.location.href = data.mustChangePassword ? '/cambiar-password' : destino((data.inicio as string) ?? '/personal');
     } catch {
       setError('No se pudo conectar con el servidor');
     } finally {

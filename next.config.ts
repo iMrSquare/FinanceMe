@@ -19,6 +19,16 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // Metadatos OAuth para conectar la IA (RFC 9728 y RFC 8414), también con el sufijo de la ruta /api/mcp
+  async rewrites() {
+    return [
+      { source: '/.well-known/oauth-protected-resource', destination: '/api/oauth/metadata/recurso' },
+      { source: '/.well-known/oauth-protected-resource/:path*', destination: '/api/oauth/metadata/recurso' },
+      { source: '/.well-known/oauth-authorization-server', destination: '/api/oauth/metadata/servidor' },
+      { source: '/.well-known/oauth-authorization-server/:path*', destination: '/api/oauth/metadata/servidor' },
+      { source: '/.well-known/openid-configuration', destination: '/api/oauth/metadata/servidor' },
+    ];
+  },
   async redirects() {
     return [
       { source: '/hogar/registros', destination: '/hogar/modulos/registros', permanent: true },

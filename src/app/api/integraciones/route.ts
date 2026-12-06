@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 import { requireSession } from '@/lib/auth';
 import { crearClave, getClaves, MAX_CLAVES } from '@/lib/integraciones';
+import { getConexiones } from '@/lib/oauth';
 
+/** Claves creadas a mano y aplicaciones conectadas con OAuth */
 export async function GET() {
   const auth = await requireSession();
   if (auth instanceof NextResponse) return auth;
-  return NextResponse.json(getClaves(auth.id));
+  return NextResponse.json({ claves: getClaves(auth.id), conexiones: getConexiones(auth.id) });
 }
 
 /** Crea una clave y la devuelve en claro (solo esta vez) */

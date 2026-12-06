@@ -6,10 +6,12 @@ import Modal from '@/components/ui/Modal';
 import SettingsCard, { FormError } from '@/components/ui/SettingsCard';
 import { useToast } from '@/components/ui/Feedback';
 import type { ClaveIntegracion } from '@/lib/integraciones';
+import type { ConexionOAuth } from '@/lib/oauth';
 
-type Cliente = 'code' | 'desktop' | 'otra';
+type Cliente = 'web' | 'code' | 'desktop' | 'otra';
 
 const CLIENTES: { id: Cliente; label: string }[] = [
+  { id: 'web', label: 'claude.ai y ChatGPT' },
   { id: 'code', label: 'Claude Code' },
   { id: 'desktop', label: 'Claude Desktop' },
   { id: 'otra', label: 'Otra aplicación' },
@@ -19,6 +21,7 @@ const fecha = (s: string | null) => (s ? new Date(s.replace(' ', 'T') + 'Z').toL
 
 /** Configuración lista para copiar en cada aplicación de IA */
 function configuracion(cliente: Cliente, url: string, clave: string): string {
+  if (cliente === 'web') return url;
   if (cliente === 'code') return `claude mcp add --transport http financeme ${url} --header "Authorization: Bearer ${clave}"`;
   if (cliente === 'desktop') {
     const local = /^https:|^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url);
@@ -35,9 +38,9 @@ function configuracion(cliente: Cliente, url: string, clave: string): string {
   return `URL del servidor MCP:  ${url}\nTransporte:            HTTP (streamable)\nCabecera:              Authorization: Bearer ${clave}`;
 }
 
-function Instrucciones({ url, clave }: { url: string; clave: string }) {
+function Instrucciones({ url, clave, conWeb = true }: { url: string; clave: string; conWeb?: boolean }) {
   const toast = useToast();
-  const [cliente, setCliente] = useState<Cliente>('code');
+  const [cliente, setCliente] = useState<Cliente>(conWeb ? 'web' : 'code');
   const texto = configuracion(cliente, url, clave);
 
   async function copiar() {
@@ -47,12 +50,13 @@ function Instrucciones({ url, clave }: { url: string; clave: string }) {
   return (
     <div className="space-y-3">
       <div className="fm-config-tabs !mb-0" role="tablist" aria-label="Aplicación de IA">
-        {CLIENTES.map(c => (
+        {CLIENTES.filter(c => conWeb || c.id !== 'web').map(c => (
           <button key={c.id} type="button" role="tab" aria-selected={cliente === c.id} aria-current={cliente === c.id ? 'page' : undefined}
             className="fm-config-tab" onClick={() => setCliente(c.id)}>{c.label}</button>
         ))}
       </div>
       <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+        {cliente === 'web' && <>Sin clave: en claude.ai, ve a Ajustes › Conectores › Añadir conector personalizado y pega esta URL (en ChatGPT, Ajustes › Aplicaciones y conectores › Crear, con el modo desarrollador). Te llevará aquí para iniciar sesión y elegir qué puede hacer. {!url.startsWith('https:') && <strong>Necesita que la app se abra por HTTPS desde internet; ahora mismo usas HTTP.</strong>}</>}
         {cliente === 'code' && 'Ejecuta este comando en una terminal. Luego, en Claude Code, /mcp muestra si está conectado.'}
         {cliente === 'desktop' && <>En Claude Desktop, ve a Ajustes › Desarrollador › Editar configuración y añade esto a <code>claude_desktop_config.json</code>. Necesita Node.js instalado. Reinicia Claude Desktop al guardar.</>}
         {cliente === 'otra' && 'Cualquier aplicación compatible con servidores MCP remotos por HTTP (Cursor, VS Code, LM Studio…) se conecta con estos datos.'}
@@ -69,6 +73,8 @@ function Instrucciones({ url, clave }: { url: string; clave: string }) {
 export default function Integraciones({ url }: { url: string }) {
   const toast = useToast();
   const [claves, setClaves] = useState<ClaveIntegracion[] | null>(null);
+  const [conexiones, setConexiones] = useState<ConexionOAuth[]>([]);
+  const [desconectar, setDesconectar] = useState<ConexionOAuth | null>(null);
   const [creando, setCreando] = useState(false);
   const [nueva, setNueva] = useState<{ clave: string; info: ClaveIntegracion } | null>(null);
   const [nombre, setNombre] = useState('');
@@ -78,7 +84,9 @@ export default function Integraciones({ url }: { url: string }) {
   const [revocar, setRevocar] = useState<ClaveIntegracion | null>(null);
 
   useEffect(() => {
-    fetch('/api/integraciones').then(r => r.json()).then(setClaves).catch(() => setClaves([]));
+    fetch('/api/integraciones').then(r => r.json())
+      .then((d: { claves: ClaveIntegracion[]; conexiones: ConexionOAuth[] }) => { setClaves(d.claves); setConexiones(d.conexiones); })
+      .catch(() => setClaves([]));
   }, []);
 
   function abrir() {
@@ -106,6 +114,16 @@ export default function Integraciones({ url }: { url: string }) {
     setRevocar(null);
   }
 
+  async function confirmarDesconectar() {
+    if (!desconectar) return;
+    const res = await fetch(`/api/integraciones/conexiones/${desconectar.id}`, { method: 'DELETE' });
+    if (res.ok) {
+      setConexiones(c => c.filter(x => x.id !== desconectar.id));
+      toast('Aplicación desconectada');
+    } else toast('No se pudo desconectar');
+    setDesconectar(null);
+  }
+
   async function copiarClave() {
     if (!nueva) return;
     try { await navigator.clipboard.writeText(nueva.clave); toast('Clave copiada'); } catch { toast('No se pudo copiar'); }
@@ -121,10 +139,30 @@ export default function Integraciones({ url }: { url: string }) {
         icon={<ModulesIcon />}
         actions={<Button size="sm" variant="primary" onClick={abrir}>Nueva clave</Button>}
       >
+        {conexiones.length > 0 && (
+          <>
+            <h3 className="fm-integ-sub">Conectadas con inicio de sesión</h3>
+            <ul className="fm-integ-lista mb-5">
+              {conexiones.map(c => (
+                <li key={c.id}>
+                  <div className="min-w-0">
+                    <p className="font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                      {c.nombre}
+                      <span className={`fm-integ-permiso${c.escritura ? ' fm-integ-permiso-w' : ''}`}>{c.escritura ? 'Consultar y añadir' : 'Solo consultar'}</span>
+                    </p>
+                    <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Conectada {fecha(c.created_at)} · Último uso: {fecha(c.last_used_at)}</p>
+                  </div>
+                  <Button size="sm" variant="danger" onClick={() => setDesconectar(c)}>Desconectar</Button>
+                </li>
+              ))}
+            </ul>
+            <h3 className="fm-integ-sub">Claves</h3>
+          </>
+        )}
         {claves === null ? (
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Cargando…</p>
         ) : claves.length === 0 ? (
-          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Todavía no hay ninguna clave. Crea una por cada aplicación que vayas a conectar; podrás revocarla cuando quieras.</p>
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Todavía no hay ninguna clave. Las claves sirven para Claude Code, Claude Desktop y otras aplicaciones; crea una por aplicación y revócala cuando quieras. claude.ai y ChatGPT no necesitan clave.</p>
         ) : (
           <ul className="fm-integ-lista">
             {claves.map(c => (
@@ -145,11 +183,11 @@ export default function Integraciones({ url }: { url: string }) {
         )}
       </SettingsCard>
 
-      <SettingsCard title="Cómo conectarla" description="Elige tu aplicación de IA y copia la configuración. Sustituye la clave por la que hayas creado." icon={<LinkIcon />}>
+      <SettingsCard title="Cómo conectarla" description="Elige tu aplicación de IA. En las que usan clave, sustituye fm_TU_CLAVE por la que hayas creado." icon={<LinkIcon />}>
         {url && <Instrucciones url={url} clave="fm_TU_CLAVE" />}
         <div className="fm-integ-nota">
           <p><strong>Desde tu red o con HTTPS.</strong> La IA tiene que poder llegar a esta dirección. Si solo la usas en casa, funciona desde un ordenador de la misma red.{esHttp && ' Como la app va por HTTP sin cifrar, la clave viaja en claro: úsala solo en tu red de confianza o pon delante un proxy con HTTPS.'}</p>
-          <p><strong>claude.ai y ChatGPT en la web</strong> necesitan la app publicada en internet con HTTPS y un inicio de sesión OAuth, que llegará más adelante.</p>
+          <p><strong>claude.ai y ChatGPT</strong> se conectan desde sus servidores, así que la app tiene que estar publicada en internet con HTTPS (un proxy inverso, Cloudflare Tunnel, Tailscale Funnel…). Si la dirección que se ve aquí no es la pública, define <code>APP_URL</code> en el <code>.env</code>.</p>
         </div>
       </SettingsCard>
 
@@ -171,7 +209,7 @@ export default function Integraciones({ url }: { url: string }) {
                 <pre>{nueva.clave}</pre>
                 <Button size="sm" className="fm-integ-copiar" onClick={copiarClave}>Copiar</Button>
               </div>
-              <Instrucciones url={url} clave={nueva.clave} />
+              <Instrucciones url={url} clave={nueva.clave} conWeb={false} />
             </div>
           ) : (
             <form id="form-integ" onSubmit={crear} className="space-y-4">
@@ -196,6 +234,18 @@ export default function Integraciones({ url }: { url: string }) {
               <FormError>{error}</FormError>
             </form>
           )}
+        </Modal>
+      )}
+
+      {desconectar && (
+        <Modal title="Desconectar aplicación" onClose={() => setDesconectar(null)}
+          footer={<>
+            <Button variant="ghost" onClick={() => setDesconectar(null)}>Cancelar</Button>
+            <Button variant="danger" onClick={confirmarDesconectar}>Desconectar</Button>
+          </>}>
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+            «{desconectar.nombre}» perderá el acceso al momento. Para volver a usarla tendrás que conectarla otra vez desde la aplicación.
+          </p>
         </Modal>
       )}
 
