@@ -263,3 +263,13 @@ export function LinkIcon({ className = base }: P) {
     </svg>
   );
 }
+
+export function UploadIcon({ className = base }: P) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m17 8-5-5-5 5" />
+      <path d="M12 3v12" />
+    </svg>
+  );
+}

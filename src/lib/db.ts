@@ -641,6 +641,22 @@ function runMigrations(db: Database.Database) {
     })();
   }
 
+  // Asistente de importación: lo que se decidió para cada tipo de movimiento del banco
+  // (user_id NULL = Hogar). hucha_id apunta a huchas o a personal_huchas según el ámbito.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS import_reglas (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      clave TEXT NOT NULL,
+      accion TEXT NOT NULL,
+      concepto TEXT,
+      categoria TEXT,
+      hucha_id INTEGER,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_import_reglas_clave ON import_reglas(COALESCE(user_id, 0), clave);
+  `);
+
   // Seed default admin user if no users exist
   const userCount = (db.prepare('SELECT COUNT(*) as n FROM users').get() as { n: number }).n;
   if (userCount === 0) {

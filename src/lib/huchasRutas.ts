@@ -5,8 +5,11 @@ import {
   createMovimiento, getMovimiento, getMovimientosMes, updateMovimiento, deleteMovimiento, setMovimientoHecho,
   getAhorroPrevisto, getAhorroPrevistoLinea, createAhorroPrevisto, updateAhorroPrevisto, deleteAhorroPrevisto,
   getHuchasPorMes, getMeses, getPersonalMeses, isMesBloqueado, mesDelAmbito, cerrarMes,
+  getCategorias, getPersonalCategorias, getPersonalBancos,
   type Ambito,
 } from '@/lib/db';
+import { proponerImportacion, aplicarImportacion, type AccionImport, type LineaImport, type TipoExistente } from '@/lib/importacion';
+import type { MovimientoExtracto } from '@/lib/extractos';
 import { parseHuchaBody, parseMovimientoBody, parsePrevistoBody } from '@/lib/huchas';
 import { formatEUR } from '@/lib/format';
 
@@ -227,6 +230,53 @@ export function rutaCierre(lugar: Lugar) {
       const r = cerrarMes(mesId, hucha, a);
       if ('error' in r) return error(r.error);
       return NextResponse.json({ ok: true });
+    },
+  };
+}
+
+// ── /mes/[id]/importar (asistente de importación de extractos) ─────────────
+const texto = (v: unknown, max = 300) => (typeof v === 'string' ? v : '').slice(0, max);
+const fechaOk = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+export function rutaImportar(lugar: Lugar) {
+  return {
+    async POST(req: Request, { params }: Ctx) {
+      const a = await ambito(lugar, true);
+      if (a instanceof NextResponse) return a;
+      const mesId = Number((await params).id);
+      if (!mesDelAmbito(mesId, a)) return error('Mes no encontrado', 404);
+      if (isMesBloqueado(mesId, a)) return error('El mes está bloqueado');
+      const body = await req.json().catch(() => ({}));
+      if (!Array.isArray(body?.movimientos) && !Array.isArray(body?.lineas)) return error('Faltan los movimientos');
+
+      if (body.paso === 'aplicar') {
+        const lineas: LineaImport[] = (body.lineas as Record<string, unknown>[]).slice(0, 2000).map(l => {
+          const ex = l.existente as { tipo?: unknown; id?: unknown } | null;
+          return {
+            fecha: fechaOk(l.fecha) ? String(l.fecha) : '', importe: Number(l.importe),
+            concepto: texto(l.concepto, 120), concepto_banco: texto(l.concepto_banco), detalle: texto(l.detalle),
+            accion: (['gasto', 'ingreso', 'hucha', 'existente', 'ignorar'].includes(String(l.accion)) ? l.accion : 'ignorar') as AccionImport,
+            categoria: texto(l.categoria, 80) || null,
+            hucha_id: l.hucha_id != null ? Number(l.hucha_id) : null,
+            existente: ex && ['gasto', 'prestamo', 'ingreso', 'movimiento'].includes(String(ex.tipo)) ? { tipo: ex.tipo as TipoExistente, id: Number(ex.id) } : null,
+            recordar: l.recordar === true,
+          };
+        });
+        const r = aplicarImportacion(mesId, a, texto(body.banco, 80) || null, lineas);
+        if ('error' in r) return error(r.error);
+        return NextResponse.json(r);
+      }
+
+      const movs: MovimientoExtracto[] = (body.movimientos as Record<string, unknown>[]).slice(0, 2000)
+        .filter(m => fechaOk(m.fecha) && Number.isFinite(Number(m.importe)))
+        .map(m => ({ fecha: String(m.fecha), importe: Number(m.importe), concepto: texto(m.concepto), detalle: texto(m.detalle) }));
+      const userId = a?.userId;
+      return NextResponse.json({
+        propuestas: proponerImportacion(mesId, a, movs),
+        huchas: getHuchas(a).map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji })),
+        categorias: (userId != null ? getPersonalCategorias(userId) : getCategorias('gasto')).map(c => c.nombre),
+        bancos: (userId != null ? getPersonalBancos(userId) : getCategorias('prestamo')).map(b => b.nombre),
+      });
     },
   };
 }

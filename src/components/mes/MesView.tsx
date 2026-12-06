@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { SortableTh, useTableSort, type SortAccessor } from '@/components/SortableTable';
 import InfoExpand from '@/components/InfoExpand';
-import { CalendarIcon, LockIcon, PencilIcon, ReceiptIcon, TrashIcon, UnlockIcon, BanknoteIcon } from '@/components/icons';
+import { CalendarIcon, LockIcon, PencilIcon, ReceiptIcon, TrashIcon, UnlockIcon, BanknoteIcon, UploadIcon } from '@/components/icons';
 import Button, { IconButton } from '@/components/ui/Button';
 import PageHeader from '@/components/ui/PageHeader';
 import Summary from '@/components/ui/Summary';
@@ -140,6 +140,8 @@ interface Props {
   };
   /** Aviso sobre el resumen (p. ej. el cierre pendiente del mes anterior) */
   aviso?: ReactNode;
+  /** Abre el asistente para importar un extracto del banco */
+  onImportar?: () => void;
 }
 
 /** Frase bajo «Queda en cuenta»: qué ha pasado con el dinero del mes */
@@ -222,6 +224,9 @@ export default function MesView(p: Props) {
           <select id="selector-mes" className="fm-input !w-auto !min-h-11 !py-2 max-w-[170px] font-medium" value={p.mesActual} onChange={e => p.onSelectMes(e.target.value)}>
             {p.meses.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
           </select>
+          {puedeEditar && p.onImportar && (
+            <Button onClick={p.onImportar} compactOnMobile icon={<UploadIcon />} title="Importar un extracto del banco">Importar</Button>
+          )}
           {p.canEdit && (
             <Button onClick={p.onNuevoMes} compactOnMobile className="max-sm:!w-auto max-sm:!px-3"
               icon={<span className="inline-flex items-center gap-0.5" aria-hidden="true"><PlusIcon /><CalendarIcon /></span>}>Nuevo mes</Button>

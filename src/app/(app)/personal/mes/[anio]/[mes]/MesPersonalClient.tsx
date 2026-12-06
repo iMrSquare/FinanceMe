@@ -14,6 +14,7 @@ import {
   type HuchaOpcion, type MesMovimientoRow, type MovimientoForm,
 } from '@/components/mes/HuchasMes';
 import { CierreAviso, CierreModal, type CierreInfo } from '@/components/mes/CierreMes';
+import ImportarExtracto from '@/components/mes/ImportarExtracto';
 import { formatEUR } from '@/lib/format';
 
 interface Props {
@@ -62,6 +63,7 @@ export default function MesPersonalClient({
   const [huchas, setHuchas] = useState<HuchaOpcion[]>(initHuchas);
   const [movForm, setMovForm] = useState<MovimientoForm | null>(null);
   const [cierre, setCierre] = useState<CierreInfo | null>(null);
+  const [importar, setImportar] = useState(false);
 
   /* eslint-disable react-hooks/set-state-in-effect -- sincroniza con los datos del servidor tras router.refresh() */
   useEffect(() => { setGastos(initGastos); }, [initGastos]);
@@ -269,10 +271,13 @@ export default function MesPersonalClient({
           onEdit: m => setMovForm(movimientoAForm(m)), onDelete: borrarMovimiento, onToggleHecho: toggleHecho,
           saldoAnterior, huchasHref: '/personal/modulos/huchas',
         } : undefined}
+        onImportar={mesId != null ? () => setImportar(true) : undefined}
         aviso={cierrePendiente ? <CierreAviso cierre={cierrePendiente} onDecidir={() => setCierre(cierrePendiente)} /> : undefined}
       />
       {cierre && <CierreModal cierre={cierre} huchas={huchas} url={`/api/personal/mes/${cierre.mes_id}/cierre`} onClose={() => setCierre(null)}
         onDone={msg => { setCierre(null); if (cierre.mes_id === mesId) setBloqueado(true); toast(msg); recargarHuchas(); router.refresh(); }} />}
+      {importar && mesId != null && <ImportarExtracto url={`/api/personal/mes/${mesId}/importar`} mes={mes} anio={anio} onClose={() => setImportar(false)}
+        onDone={msg => { setImportar(false); toast(msg); recargarHuchas(); router.refresh(); }} />}
       {movForm && <MovimientoFormModal form={movForm} setForm={setMovForm} huchas={huchas} onClose={() => setMovForm(null)} onSave={guardarMovimiento} saving={saving} />}
       {gastoForm && <GastoFormModal form={gastoForm} setForm={setGastoForm} categorias={categorias} bancos={bancos} onClose={() => setGastoForm(null)} onSave={guardarGasto} saving={saving} />}
       {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}

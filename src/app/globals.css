@@ -485,6 +485,31 @@ button.fm-check:focus-visible { outline: 2px solid var(--accent-mode); outline-o
 .fm-check-box[data-on] { background: color-mix(in srgb, var(--money-in) 14%, transparent); border-color: color-mix(in srgb, var(--money-in) 45%, transparent); }
 .fm-check-box svg { width: 10px; height: 10px; }
 
+/* Asistente de importación de extractos */
+.fm-import-drop {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; cursor: pointer;
+  border: 1.5px dashed var(--btn-border); border-radius: var(--radius-control); background: var(--bg-card);
+  font-size: 15px; font-weight: 500; color: var(--text-primary); transition: background-color .15s ease, border-color .15s ease;
+}
+.fm-import-drop:hover { background: var(--btn-hover); border-color: var(--accent-mode); }
+.fm-import-drop:focus-within { outline: 2px solid var(--accent-mode); outline-offset: 2px; }
+.fm-import-drop svg { width: 16px; height: 16px; }
+.fm-import-lista { list-style: none; margin: 0; padding: 0; max-height: min(58vh, 560px); overflow-y: auto; border: 1px solid var(--border-card); border-radius: var(--radius-control); }
+.fm-import-fila { display: grid; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--divider); }
+.fm-import-fila:last-child { border-bottom: 0; }
+.fm-import-fila[data-accion="ignorar"] .fm-import-mov { opacity: .5; }
+.fm-import-fila[data-accion="existente"] { background: color-mix(in srgb, var(--money-in) 5%, transparent); }
+.fm-import-mov { display: grid; grid-template-columns: 52px 92px minmax(0, 1fr); align-items: baseline; gap: 8px; }
+.fm-import-mov > :nth-child(2) { text-align: right; }
+.fm-import-decision { display: grid; grid-template-columns: 1fr; gap: 6px; align-items: center; }
+@media (min-width: 640px) {
+  .fm-import-decision { grid-template-columns: 180px minmax(0, 1fr) minmax(0, 200px) auto; margin-left: 160px; }
+  .fm-import-decision > p { grid-column: span 2; }
+  .fm-import-recordar { grid-column: 4; }
+}
+.fm-import-recordar { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); white-space: nowrap; cursor: pointer; }
+.fm-import-recordar input { width: 16px; height: 16px; accent-color: var(--accent-mode); }
+
 /* Meses en que se cobra un recurrente */
 .fm-mes-chip {
   min-height: 36px; border-radius: var(--radius-control); border: 1px solid var(--btn-border); background: var(--bg-card);
