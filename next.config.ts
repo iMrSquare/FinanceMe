@@ -4,6 +4,9 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   serverExternalPackages: ['better-sqlite3'],
   allowedDevOrigins: ['10.9.94.15'],
+  experimental: {
+    agentUpgrade: 'security',
+  },
   async headers() {
     return [
       {
