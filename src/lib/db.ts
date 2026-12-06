@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import { mensualNecesario } from './ahorroObjetivos';
 import { descripcionCuotaAhorro, objetivoMensualAhorro, type ModoAhorro } from './ahorro';
 import { formatEUR } from './format';
-import { lineasRecurrentesMes } from './recurrentes';
+import { lineasRecurrentesMes, REGISTRO_LABEL, type RegistroTipo } from './recurrentes';
 import { sugerirIcono } from './categoryIcons';
 import type { SessionUser } from './auth-edge';
 
@@ -507,6 +507,19 @@ function runMigrations(db: Database.Database) {
     "ALTER TABLE ahorro ADD COLUMN modo TEXT NOT NULL DEFAULT 'anual'",
   ]) { try { db.exec(sql); } catch { /* already exists */ } }
 
+  // v0.1.6: vínculo entre Registros (luz/agua) y gastos del Mes de Hogar.
+  // fijos/hogar_recurrentes.registro_tipo marca qué línea del Presupuesto completa el registro;
+  // en gastos, registro_tipo + registro_id enlazan la línea con su registro e importe_previsto
+  // guarda la estimación del Presupuesto (NULL si la línea la creó el propio registro).
+  for (const sql of [
+    'ALTER TABLE fijos ADD COLUMN registro_tipo TEXT',
+    'ALTER TABLE hogar_recurrentes ADD COLUMN registro_tipo TEXT',
+    'ALTER TABLE gastos ADD COLUMN registro_tipo TEXT',
+    'ALTER TABLE gastos ADD COLUMN registro_id INTEGER',
+    'ALTER TABLE gastos ADD COLUMN importe_previsto REAL',
+  ]) { try { db.exec(sql); } catch { /* already exists */ } }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_gastos_registro ON gastos(registro_tipo, registro_id)');
+
   // Seed default admin user if no users exist
   const userCount = (db.prepare('SELECT COUNT(*) as n FROM users').get() as { n: number }).n;
   if (userCount === 0) {
@@ -548,6 +561,12 @@ export interface Gasto {
   comentario: string | null;
   /** 1 si el cargo ya ha llegado */
   cobrado: number;
+  /** 'luz' | 'agua' si la línea la completa un Registro */
+  registro_tipo: RegistroTipo | null;
+  /** Registro vinculado; NULL mientras la línea espera el importe real */
+  registro_id: number | null;
+  /** Importe estimado por el Presupuesto antes de vincular el registro */
+  importe_previsto: number | null;
 }
 
 export interface Prestamo {
@@ -579,7 +598,11 @@ export interface RegistroAgua {
   fecha_lectura_fin: string | null;
   fecha_cobro: string | null;
   compania: string | null;
+  vinculo: VinculoRegistro | null;
 }
+
+/** Línea del Mes a la que está vinculado un registro */
+export interface VinculoRegistro { gasto_id: number; mes: number; anio: number; }
 
 export interface RegistroLuz {
   id: number;
@@ -592,6 +615,7 @@ export interface RegistroLuz {
   fecha_cobro: string | null;
   precio_kwh: number | null;
   compania: string | null;
+  vinculo: VinculoRegistro | null;
 }
 
 export interface Fijo {
@@ -604,6 +628,8 @@ export interface Fijo {
   cobro: string | null;
   vencimiento: string | null;
   comentario: string | null;
+  /** 'luz' | 'agua' si el importe real lo pone un Registro */
+  registro_tipo: RegistroTipo | null;
 }
 
 export interface RegistroServicio {
@@ -706,15 +732,15 @@ export function getFijos(tipo: 'gasto' | 'prestamo' | 'ingreso'): Fijo[] {
   return db.prepare('SELECT * FROM fijos WHERE tipo = ? ORDER BY id ASC').all(tipo) as Fijo[];
 }
 
-export function createFijo(tipo: 'gasto' | 'prestamo' | 'ingreso', gasto: string, categoria: string | null, banco: string | null, importe: number, comentario: string | null, cobro: string | null, vencimiento: string | null): Fijo {
+export function createFijo(tipo: 'gasto' | 'prestamo' | 'ingreso', gasto: string, categoria: string | null, banco: string | null, importe: number, comentario: string | null, cobro: string | null, vencimiento: string | null, registroTipo: RegistroTipo | null = null): Fijo {
   const db = getDb();
-  const result = db.prepare('INSERT INTO fijos (tipo, gasto, categoria, banco, importe, comentario, cobro, vencimiento) VALUES (?,?,?,?,?,?,?,?)').run(tipo, gasto, categoria, banco, importe, comentario, cobro, vencimiento);
+  const result = db.prepare('INSERT INTO fijos (tipo, gasto, categoria, banco, importe, comentario, cobro, vencimiento, registro_tipo) VALUES (?,?,?,?,?,?,?,?,?)').run(tipo, gasto, categoria, banco, importe, comentario, cobro, vencimiento, tipo === 'gasto' ? registroTipo : null);
   return db.prepare('SELECT * FROM fijos WHERE id = ?').get(result.lastInsertRowid) as Fijo;
 }
 
-export function updateFijo(id: number, gasto: string, categoria: string | null, banco: string | null, importe: number, comentario: string | null, cobro: string | null, vencimiento: string | null) {
+export function updateFijo(id: number, gasto: string, categoria: string | null, banco: string | null, importe: number, comentario: string | null, cobro: string | null, vencimiento: string | null, registroTipo: RegistroTipo | null = null) {
   const db = getDb();
-  db.prepare('UPDATE fijos SET gasto=?, categoria=?, banco=?, importe=?, comentario=?, cobro=?, vencimiento=? WHERE id=?').run(gasto, categoria, banco, importe, comentario, cobro, vencimiento, id);
+  db.prepare("UPDATE fijos SET gasto=?, categoria=?, banco=?, importe=?, comentario=?, cobro=?, vencimiento=?, registro_tipo=CASE WHEN tipo='gasto' THEN ? END WHERE id=?").run(gasto, categoria, banco, importe, comentario, cobro, vencimiento, registroTipo, id);
 }
 
 export function deleteFijo(id: number) {
@@ -756,11 +782,14 @@ export function applyFijosToMes(mesId: number, mes: number, anio: number) {
   }
 
   const insertGasto = db.prepare('INSERT INTO gastos (mes_id, gasto, fecha, categoria, banco, importe, comentario) VALUES (?,?,?,?,?,?,?)');
+  // Línea prevista que completará un Registro: guarda la estimación en importe_previsto
+  const insertPrevista = db.prepare('INSERT INTO gastos (mes_id, gasto, fecha, categoria, banco, importe, comentario, registro_tipo, importe_previsto) VALUES (?,?,?,?,?,?,?,?,?)');
   const insertIngreso = db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario) VALUES (?,?,?,?)');
 
   for (const f of gastosFijos) {
     if (isVencido(f)) continue;
-    insertGasto.run(mesId, f.gasto, cobroFecha(f.cobro), f.categoria, f.banco, f.importe, f.comentario);
+    if (f.registro_tipo) insertPrevista.run(mesId, f.gasto, cobroFecha(f.cobro), f.categoria, f.banco, f.importe, f.comentario, f.registro_tipo, f.importe);
+    else insertGasto.run(mesId, f.gasto, cobroFecha(f.cobro), f.categoria, f.banco, f.importe, f.comentario);
   }
   for (const f of ingresosFijos) {
     if (isVencido(f)) continue;
@@ -771,7 +800,8 @@ export function applyFijosToMes(mesId: number, mes: number, anio: number) {
 
   const recurrentesCfg = autoConfigs.find(c => c.tipo === 'recurrentes') ?? { banco: null, categoria: null };
   for (const l of lineasRecurrentesMes(getHogarRecurrentes(), recurrentesCfg, anio, mes)) {
-    insertGasto.run(mesId, l.concepto, l.fecha, l.categoria, l.banco, l.importe, l.comentario);
+    if (l.registro_tipo) insertPrevista.run(mesId, l.concepto, l.fecha, l.categoria, l.banco, l.importe, l.comentario, l.registro_tipo, l.importe);
+    else insertGasto.run(mesId, l.concepto, l.fecha, l.categoria, l.banco, l.importe, l.comentario);
   }
 
   const ahorroAnual = getAhorro(anio);
@@ -786,6 +816,9 @@ export function applyFijosToMes(mesId: number, mes: number, anio: number) {
     const cfg = autoConfigs.find(c => c.tipo === 'objetivos');
     insertGasto.run(mesId, 'Objetivos', null, cfg?.categoria ?? null, cfg?.banco ?? null, objetivosMensual, 'Aportación mensual necesaria para los objetivos de ahorro en progreso');
   }
+
+  // Registros ya apuntados con cobro en este mes: completan sus líneas (o crean la suya)
+  vincularRegistrosPendientesMes(mes, anio);
 }
 
 export interface MesBalance {
@@ -962,12 +995,194 @@ export function getPersonalEstadisticas(userId: number, filtro: EstadisticasFilt
 
 export function getRegistroLuz(): RegistroLuz[] {
   const db = getDb();
-  return db.prepare('SELECT * FROM registro_luz ORDER BY anio DESC, fecha_lectura_inicio ASC NULLS LAST, id ASC').all() as RegistroLuz[];
+  return conVinculo('luz', db.prepare('SELECT * FROM registro_luz ORDER BY anio DESC, fecha_lectura_inicio ASC NULLS LAST, id ASC').all() as Omit<RegistroLuz, 'vinculo'>[]);
 }
 
 export function getRegistroAgua(): RegistroAgua[] {
   const db = getDb();
-  return db.prepare('SELECT * FROM registro_agua ORDER BY anio DESC, fecha_lectura_inicio ASC NULLS LAST, id ASC').all() as RegistroAgua[];
+  return conVinculo('agua', db.prepare('SELECT * FROM registro_agua ORDER BY anio DESC, fecha_lectura_inicio ASC NULLS LAST, id ASC').all() as Omit<RegistroAgua, 'vinculo'>[]);
+}
+
+// ── Hogar: vínculo Registros ↔ gastos del Mes ──────────────────────────────
+// El Presupuesto pone la previsión (línea marcada con registro_tipo y sin registro_id) y el
+// Registro la completa con el importe real. Si en el mes no hay línea prevista, se crea una.
+
+const TABLA_REGISTRO: Record<RegistroTipo, string> = { luz: 'registro_luz', agua: 'registro_agua' };
+
+interface RegistroBase { id: number; nombre: string; anio: number; importe: number; fecha_cobro: string | null; }
+
+function conVinculo<T extends { id: number }>(tipo: RegistroTipo, rows: T[]): (T & { vinculo: VinculoRegistro | null })[] {
+  const vinculos = getDb().prepare(
+    'SELECT g.id AS gasto_id, g.registro_id, m.mes, m.anio FROM gastos g JOIN meses m ON m.id = g.mes_id WHERE g.registro_tipo = ? AND g.registro_id IS NOT NULL'
+  ).all(tipo) as (VinculoRegistro & { registro_id: number })[];
+  const porRegistro = new Map(vinculos.map(v => [v.registro_id, { gasto_id: v.gasto_id, mes: v.mes, anio: v.anio }]));
+  return rows.map(r => ({ ...r, vinculo: porRegistro.get(r.id) ?? null }));
+}
+
+function getRegistroBase(tipo: RegistroTipo, id: number): RegistroBase | undefined {
+  return getDb().prepare(`SELECT id, nombre, anio, importe, fecha_cobro FROM ${TABLA_REGISTRO[tipo]} WHERE id = ?`).get(id) as RegistroBase | undefined;
+}
+
+function getGastoVinculado(tipo: RegistroTipo, registroId: number): (Gasto & { mes: number; anio: number; bloqueado: number }) | undefined {
+  return getDb().prepare(
+    'SELECT g.*, m.mes, m.anio, m.bloqueado FROM gastos g JOIN meses m ON m.id = g.mes_id WHERE g.registro_tipo = ? AND g.registro_id = ? ORDER BY g.id LIMIT 1'
+  ).get(tipo, registroId) as (Gasto & { mes: number; anio: number; bloqueado: number }) | undefined;
+}
+
+/** Mes (1-12) y año de la fecha de cobro de un registro */
+function mesDeCobro(fecha: string | null): { mes: number; anio: number } | null {
+  const m = fecha?.match(/^(\d{4})-(\d{2})/);
+  if (!m) return null;
+  const mes = Number(m[2]);
+  return mes >= 1 && mes <= 12 ? { mes, anio: Number(m[1]) } : null;
+}
+
+/** Suelta un gasto de su registro: vuelve al importe previsto o, si lo creó el registro, se borra */
+function soltarGasto(g: Pick<Gasto, 'id' | 'importe_previsto'>): void {
+  const db = getDb();
+  if (g.importe_previsto == null) db.prepare('DELETE FROM gastos WHERE id = ?').run(g.id);
+  else db.prepare('UPDATE gastos SET registro_id = NULL, importe = importe_previsto WHERE id = ?').run(g.id);
+}
+
+/** Categoría y banco para una línea nueva: los de la línea prevista del Presupuesto o la última vinculada */
+function categoriaBancoRegistro(tipo: RegistroTipo): { categoria: string | null; banco: string | null } {
+  const db = getDb();
+  const fuente = (db.prepare("SELECT categoria, banco FROM fijos WHERE tipo = 'gasto' AND registro_tipo = ? ORDER BY id LIMIT 1").get(tipo)
+    ?? db.prepare('SELECT categoria, banco FROM hogar_recurrentes WHERE registro_tipo = ? ORDER BY id LIMIT 1').get(tipo)
+    ?? db.prepare('SELECT categoria, banco FROM gastos WHERE registro_tipo = ? ORDER BY id DESC LIMIT 1').get(tipo)) as { categoria: string | null; banco: string | null } | undefined;
+  return { categoria: fuente?.categoria ?? null, banco: fuente?.banco ?? null };
+}
+
+export type EstadoVinculo =
+  /** bloqueado: el Mes estaba bloqueado; se desbloqueó para actualizarlo y se volvió a bloquear */
+  | { estado: 'vinculado'; mes: number; anio: number; gasto_id: number; creado: boolean; bloqueado: boolean }
+  | { estado: 'sin_fecha' }
+  | { estado: 'sin_mes'; mes: number; anio: number };
+
+/**
+ * Un registro manda sobre su línea del Mes aunque el Mes esté bloqueado: lo desbloquea,
+ * hace el cambio y lo vuelve a bloquear (todo dentro de la misma transacción).
+ * Devuelve true si el Mes estaba bloqueado.
+ */
+function enMesDesbloqueado(mesId: number, fn: () => void): boolean {
+  const db = getDb();
+  const bloqueado = isMesBloqueado(mesId);
+  if (bloqueado) db.prepare('UPDATE meses SET bloqueado = 0 WHERE id = ?').run(mesId);
+  try { fn(); } finally {
+    if (bloqueado) db.prepare('UPDATE meses SET bloqueado = 1 WHERE id = ?').run(mesId);
+  }
+  return bloqueado;
+}
+
+/**
+ * Lleva el registro a su línea del Mes según su fecha de cobro: actualiza la línea vinculada,
+ * completa la línea prevista del Presupuesto o crea una nueva. Si el Mes está bloqueado,
+ * se desbloquea solo para el cambio y se vuelve a bloquear.
+ */
+export function sincronizarRegistro(tipo: RegistroTipo, registroId: number): EstadoVinculo {
+  const db = getDb();
+  return db.transaction((): EstadoVinculo => {
+    const reg = getRegistroBase(tipo, registroId);
+    const destino = reg ? mesDeCobro(reg.fecha_cobro) : null;
+    const actual = getGastoVinculado(tipo, registroId);
+
+    if (actual) {
+      const mismoMes = destino && actual.mes === destino.mes && actual.anio === destino.anio;
+      if (reg && mismoMes) {
+        const bloqueado = enMesDesbloqueado(actual.mes_id, () => {
+          db.prepare('UPDATE gastos SET importe = ?, fecha = ? WHERE id = ?').run(reg.importe ?? 0, reg.fecha_cobro, actual.id);
+        });
+        return { estado: 'vinculado', mes: actual.mes, anio: actual.anio, gasto_id: actual.id, creado: false, bloqueado };
+      }
+      enMesDesbloqueado(actual.mes_id, () => soltarGasto(actual));
+    }
+    if (!reg || !destino) return { estado: 'sin_fecha' };
+
+    const mesObj = getMes(destino.mes, destino.anio);
+    if (!mesObj) return { estado: 'sin_mes', ...destino };
+
+    let gastoId = 0;
+    let creado = false;
+    const bloqueado = enMesDesbloqueado(mesObj.id, () => {
+      const prevista = db.prepare(
+        'SELECT id FROM gastos WHERE mes_id = ? AND registro_tipo = ? AND registro_id IS NULL ORDER BY fecha ASC, id ASC LIMIT 1'
+      ).get(mesObj.id, tipo) as { id: number } | undefined;
+      if (prevista) {
+        db.prepare('UPDATE gastos SET registro_id = ?, importe = ?, fecha = COALESCE(?, fecha) WHERE id = ?')
+          .run(registroId, reg.importe ?? 0, reg.fecha_cobro, prevista.id);
+        gastoId = prevista.id;
+        return;
+      }
+      const { categoria, banco } = categoriaBancoRegistro(tipo);
+      const r = db.prepare(
+        'INSERT INTO gastos (mes_id, gasto, fecha, categoria, banco, importe, comentario, registro_tipo, registro_id) VALUES (?,?,?,?,?,?,?,?,?)'
+      ).run(mesObj.id, `${REGISTRO_LABEL[tipo]} · ${reg.nombre}`, reg.fecha_cobro, categoria, banco, reg.importe ?? 0, null, tipo, registroId);
+      gastoId = Number(r.lastInsertRowid);
+      creado = true;
+    });
+    return { estado: 'vinculado', ...destino, gasto_id: gastoId, creado, bloqueado };
+  })();
+}
+
+/**
+ * Antes de borrar un registro: su línea vuelve a la previsión (o se borra si la creó él).
+ * Devuelve el Mes si estaba bloqueado (se desbloqueó para el cambio y se volvió a bloquear).
+ */
+export function desvincularRegistro(tipo: RegistroTipo, registroId: number): { mes: number; anio: number } | null {
+  const actual = getGastoVinculado(tipo, registroId);
+  if (!actual) return null;
+  const bloqueado = getDb().transaction(() => enMesDesbloqueado(actual.mes_id, () => soltarGasto(actual)))();
+  return bloqueado ? { mes: actual.mes, anio: actual.anio } : null;
+}
+
+/** Vincula a mano un registro con un gasto ya existente del Mes (para lo apuntado dos veces) */
+export function vincularRegistroConGasto(tipo: RegistroTipo, registroId: number, gastoId: number): EstadoVinculo | { estado: 'error'; error: string } {
+  const db = getDb();
+  return db.transaction(() => {
+    const reg = getRegistroBase(tipo, registroId);
+    const gasto = db.prepare('SELECT g.*, m.mes, m.anio FROM gastos g JOIN meses m ON m.id = g.mes_id WHERE g.id = ?')
+      .get(gastoId) as (Gasto & { mes: number; anio: number }) | undefined;
+    if (!reg || !gasto) return { estado: 'error' as const, error: 'No encontrado' };
+    if (gasto.registro_id != null && !(gasto.registro_tipo === tipo && gasto.registro_id === registroId)) {
+      return { estado: 'error' as const, error: 'Ese gasto ya está vinculado a otro registro' };
+    }
+    const actual = getGastoVinculado(tipo, registroId);
+    if (actual && actual.id !== gastoId) enMesDesbloqueado(actual.mes_id, () => soltarGasto(actual));
+    // Un gasto apuntado a mano conserva su importe como previsión: si se desvincula, vuelve a él
+    const bloqueado = enMesDesbloqueado(gasto.mes_id, () => {
+      db.prepare('UPDATE gastos SET registro_tipo = ?, registro_id = ?, importe = ?, importe_previsto = COALESCE(importe_previsto, importe) WHERE id = ?')
+        .run(tipo, registroId, reg.importe ?? 0, gastoId);
+    });
+    return { estado: 'vinculado' as const, mes: gasto.mes, anio: gasto.anio, gasto_id: gastoId, creado: false, bloqueado };
+  })();
+}
+
+/** Gastos del mes de cobro de un registro, para elegir con cuál vincularlo */
+export function getGastosCandidatosRegistro(tipo: RegistroTipo, registroId: number): { mes: number; anio: number; gastos: Gasto[] } | null {
+  const reg = getRegistroBase(tipo, registroId);
+  const destino = reg ? mesDeCobro(reg.fecha_cobro) : null;
+  if (!destino) return null;
+  const mesObj = getMes(destino.mes, destino.anio);
+  const gastos = mesObj
+    ? (getDb().prepare('SELECT * FROM gastos WHERE mes_id = ? AND (registro_id IS NULL OR (registro_tipo = ? AND registro_id = ?)) ORDER BY fecha ASC, id ASC')
+      .all(mesObj.id, tipo, registroId) as Gasto[])
+    : [];
+  return { ...destino, gastos };
+}
+
+/** Al crear (o rehacer) un Mes: los registros con cobro en él que aún no tienen línea se vinculan */
+function vincularRegistrosPendientesMes(mes: number, anio: number): void {
+  const db = getDb();
+  const prefijo = `${anio}-${String(mes).padStart(2, '0')}`;
+  for (const tipo of ['luz', 'agua'] as const) {
+    const ids = db.prepare(
+      `SELECT r.id FROM ${TABLA_REGISTRO[tipo]} r
+       WHERE substr(r.fecha_cobro, 1, 7) = ?
+         AND NOT EXISTS (SELECT 1 FROM gastos g WHERE g.registro_tipo = ? AND g.registro_id = r.id)
+       ORDER BY r.fecha_cobro, r.id`
+    ).all(prefijo, tipo) as { id: number }[];
+    for (const { id } of ids) sincronizarRegistro(tipo, id);
+  }
 }
 
 // ── Users ──────────────────────────────────────────────────────────────────
@@ -1257,6 +1472,8 @@ export interface HogarRecurrente {
   id: number; nombre: string; importe: number;
   cobro: string | null; periodicidad: 'mensual' | 'bimensual' | 'trimestral' | 'anual'; meses: string | null; comentario: string | null;
   categoria: string | null; banco: string | null;
+  /** 'luz' | 'agua' si el importe real lo pone un Registro */
+  registro_tipo: RegistroTipo | null;
   created_at: string;
 }
 export type HogarRecurrenteInput = Omit<HogarRecurrente, 'id' | 'created_at'>;
@@ -1266,13 +1483,13 @@ export function getHogarRecurrentes(): HogarRecurrente[] {
 }
 export function createHogarRecurrente(data: HogarRecurrenteInput): void {
   getDb().prepare(
-    'INSERT INTO hogar_recurrentes (nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco);
+    'INSERT INTO hogar_recurrentes (nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco, registro_tipo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco, data.registro_tipo ?? null);
 }
 export function updateHogarRecurrente(id: number, data: HogarRecurrenteInput): void {
   getDb().prepare(
-    'UPDATE hogar_recurrentes SET nombre = ?, importe = ?, cobro = ?, periodicidad = ?, meses = ?, comentario = ?, categoria = ?, banco = ? WHERE id = ?'
-  ).run(data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco, id);
+    'UPDATE hogar_recurrentes SET nombre = ?, importe = ?, cobro = ?, periodicidad = ?, meses = ?, comentario = ?, categoria = ?, banco = ?, registro_tipo = ? WHERE id = ?'
+  ).run(data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco, data.registro_tipo ?? null, id);
 }
 export function deleteHogarRecurrente(id: number): void {
   getDb().prepare('DELETE FROM hogar_recurrentes WHERE id = ?').run(id);

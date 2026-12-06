@@ -28,7 +28,7 @@ interface Props {
   canEdit: boolean;
 }
 
-const aFijoRow = (f: Fijo): FijoRow => ({ id: f.id, concepto: f.gasto, comentario: f.comentario, importe: f.importe, categoria: f.categoria, banco: f.banco, cobro: f.cobro, vencimiento: f.vencimiento });
+const aFijoRow = (f: Fijo): FijoRow => ({ id: f.id, concepto: f.gasto, comentario: f.comentario, importe: f.importe, categoria: f.categoria, banco: f.banco, cobro: f.cobro, vencimiento: f.vencimiento, registro_tipo: f.registro_tipo });
 
 export default function PresupuestoHogarClient({
   gastosFijos, ingresosFijos, catGasto, catPrestamo, objetivosAhorro, ahorro, autoConfigs: initAutoConfigs, recurrentes, canEdit,
@@ -85,6 +85,7 @@ export default function PresupuestoHogarClient({
     const ok = await guardar('gasto', fijoForm.id, {
       gasto: fijoForm.concepto.trim(), importe: Number(fijoForm.importe) || 0, categoria: fijoForm.categoria || null, banco: fijoForm.banco || null,
       cobro: fijoForm.cobro || null, vencimiento: fijoForm.vencimiento || null, comentario: fijoForm.comentario || null,
+      registro_tipo: fijoForm.registro_tipo || null,
     });
     if (ok) { setFijoForm(null); toast('Gasto fijo guardado'); }
   }
@@ -130,7 +131,7 @@ export default function PresupuestoHogarClient({
         onGestion={canEdit ? () => router.push('/hogar/gestion') : undefined}
       />
 
-      {fijoForm && <FijoFormModal form={fijoForm} setForm={setFijoForm} categorias={catGasto} bancos={catPrestamo} onClose={() => setFijoForm(null)} onSave={guardarFijo} saving={saving} />}
+      {fijoForm && <FijoFormModal form={fijoForm} setForm={setFijoForm} categorias={catGasto} bancos={catPrestamo} onClose={() => setFijoForm(null)} onSave={guardarFijo} saving={saving} conRegistro />}
       {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha={false} onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
       {editingAuto && (
         <AutoConfigModal

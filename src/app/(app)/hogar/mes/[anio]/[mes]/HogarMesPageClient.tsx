@@ -25,7 +25,8 @@ interface Props {
 const INFO = 'Aquí se apuntan los gastos e ingresos de la casa en el mes. Al crearlo se puede importar el Presupuesto. Marca el check de cada gasto cuando ya haya venido. El candado bloquea el mes; los meses pasados se bloquean solos. Para eliminar un mes, desbloquéalo antes: se pide tu contraseña.';
 const plural = (n: number, s: string) => `${n} ${s}${n !== 1 ? 's' : ''}`;
 
-const aGastoRow = (g: Gasto): MesGastoRow => ({ id: g.id, concepto: g.gasto, comentario: g.comentario, fecha: g.fecha, importe: g.importe, categoria: g.categoria, banco: g.banco, cobrado: g.cobrado });
+const aGastoRow = (g: Gasto): MesGastoRow => ({ id: g.id, concepto: g.gasto, comentario: g.comentario, fecha: g.fecha, importe: g.importe, categoria: g.categoria, banco: g.banco, cobrado: g.cobrado,
+  registro_tipo: g.registro_tipo, registro_vinculado: g.registro_id != null, importe_previsto: g.importe_previsto });
 const aIngresoRow = (i: Ingreso): MesIngresoRow => ({ id: i.id, concepto: i.inquilino, comentario: i.comentario, importe: i.aportacion });
 
 export default function HogarMesPageClient({

@@ -11,6 +11,8 @@ export interface RecurrenteLike {
   comentario?: string | null;
   categoria?: string | null;
   banco?: string | null;
+  /** 'luz' o 'agua' si el importe real lo pone un Registro (solo Hogar) */
+  registro_tipo?: RegistroTipo | null;
 }
 
 export interface RecurrentesConfig {
@@ -27,6 +29,8 @@ export interface LineaMes {
   categoria: string | null;
   banco: string | null;
   comentario: string | null;
+  /** 'luz' o 'agua': la línea queda a la espera del importe real del Registro */
+  registro_tipo?: RegistroTipo | null;
 }
 
 export const PERIODICIDAD_LABEL: Record<string, string> = { mensual: 'Mensual', bimensual: 'Bimensual', trimestral: 'Trimestral', anual: 'Anual' };
@@ -42,36 +46,26 @@ export function totalMensualRecurrentes(items: RecurrenteLike[]): number {
   return items.reduce((s, r) => s + monthlyEquivalent(r), 0);
 }
 
+/** Recurrentes que se completan con un Registro: van siempre en su propia línea, nunca dentro del total */
+export const vaAparte = (r: RecurrenteLike) => !!r.registro_tipo;
+
 /** Importe que los recurrentes aportan al Presupuesto mensual según la configuración */
 export function importeVirtualRecurrentes(items: RecurrenteLike[], cfg: RecurrentesConfig): number {
   const real = totalMensualRecurrentes(items);
   if (real <= 0) return 0;
   if (cfg.desglose) return real;
-  return (cfg.redondeo ?? 1) ? roundUp5(real) : real;
+  const resto = totalMensualRecurrentes(items.filter(r => !vaAparte(r)));
+  const aparte = real - resto;
+  return ((cfg.redondeo ?? 1) && resto > 0 ? roundUp5(resto) : resto) + aparte;
 }
 
-/** Líneas que se crean en un Mes (mes 1-12) a partir de los recurrentes */
-export function lineasRecurrentesMes(items: RecurrenteLike[], cfg: RecurrentesConfig, anio: number, mes: number, conceptoTotal = 'Recurrentes'): LineaMes[] {
-  const base = { categoria: cfg.categoria ?? null, banco: cfg.banco ?? null };
-
-  if (!cfg.desglose) {
-    const real = totalMensualRecurrentes(items);
-    if (real <= 0) return [];
-    const redondea = (cfg.redondeo ?? 1) === 1;
-    return [{
-      ...base,
-      concepto: conceptoTotal,
-      importe: redondea ? roundUp5(real) : real,
-      fecha: null,
-      comentario: redondea ? `Total recurrentes redondeado (real: ${real.toFixed(2)} €)` : 'Total recurrentes (sin redondeo)',
-    }];
-  }
-
+/** Una línea por recurrente para el mes indicado (mes 1-12) */
+function lineasDesglosadas(items: RecurrenteLike[], cfg: RecurrentesConfig, anio: number, mes: number): LineaMes[] {
   const lineas: LineaMes[] = [];
   for (const r of items) {
     if (r.importe <= 0) continue;
     // Desglosado: cada recurrente usa su categoría y banco; si no tiene, los de la fila automática
-    const base = { categoria: r.categoria || cfg.categoria || null, banco: r.banco || cfg.banco || null };
+    const base = { categoria: r.categoria || cfg.categoria || null, banco: r.banco || cfg.banco || null, registro_tipo: r.registro_tipo ?? null };
     const mensual = r.periodicidad === 'mensual';
     // Meses excluidos: no se añade en los que no están marcados
     const marcados = mesesMarcados(r.meses);
@@ -91,6 +85,27 @@ export function lineasRecurrentesMes(items: RecurrenteLike[], cfg: RecurrentesCo
     lineas.push({ ...base, concepto: r.nombre, importe: r.importe, fecha, comentario: r.comentario ?? null });
   }
   return lineas;
+}
+
+/** Líneas que se crean en un Mes (mes 1-12) a partir de los recurrentes */
+export function lineasRecurrentesMes(items: RecurrenteLike[], cfg: RecurrentesConfig, anio: number, mes: number, conceptoTotal = 'Recurrentes'): LineaMes[] {
+  if (cfg.desglose) return lineasDesglosadas(items, cfg, anio, mes);
+
+  // Modo total: una sola línea con el resto; los que completa un Registro van aparte
+  const lineas: LineaMes[] = [];
+  const resto = items.filter(r => !vaAparte(r));
+  const real = totalMensualRecurrentes(resto);
+  if (real > 0) {
+    const redondea = (cfg.redondeo ?? 1) === 1;
+    lineas.push({
+      categoria: cfg.categoria ?? null, banco: cfg.banco ?? null,
+      concepto: conceptoTotal,
+      importe: redondea ? roundUp5(real) : real,
+      fecha: null,
+      comentario: redondea ? `Total recurrentes redondeado (real: ${real.toFixed(2)} €)` : 'Total recurrentes (sin redondeo)',
+    });
+  }
+  return [...lineas, ...lineasDesglosadas(items.filter(vaAparte), cfg, anio, mes)];
 }
 
 const PERIODICIDADES = ['mensual', 'bimensual', 'trimestral', 'anual'] as const;
@@ -121,5 +136,15 @@ export function parseRecurrenteBody(body: Record<string, unknown>) {
     comentario: typeof body.comentario === 'string' && body.comentario ? body.comentario : null,
     categoria: typeof body.categoria === 'string' && body.categoria ? body.categoria : null,
     banco: typeof body.banco === 'string' && body.banco ? body.banco : null,
+    registro_tipo: parseRegistroTipo(body.registro_tipo),
   };
+}
+
+export const REGISTRO_TIPOS = ['luz', 'agua'] as const;
+export type RegistroTipo = typeof REGISTRO_TIPOS[number];
+export const REGISTRO_LABEL: Record<RegistroTipo, string> = { luz: 'Luz', agua: 'Agua' };
+
+/** 'luz' | 'agua' | null a partir de un valor recibido */
+export function parseRegistroTipo(v: unknown): RegistroTipo | null {
+  return REGISTRO_TIPOS.find(t => t === v) ?? null;
 }

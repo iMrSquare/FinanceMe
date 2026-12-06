@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { sugerirIcono } from '@/lib/categoryIcons';
 import { getDb } from '@/lib/db';
 import { modoAhorro } from '@/lib/ahorro';
+import { parseRegistroTipo } from '@/lib/recurrentes';
 import { getSession, canEdit } from '@/lib/auth';
 
 // Lanzada al final de una pasada en modo "check" para forzar que better-sqlite3
@@ -50,13 +51,13 @@ function runImport(
       if (existing) {
         bump('fijos');
         if (opts.overwrite) {
-          db.prepare('UPDATE fijos SET categoria = ?, banco = ?, importe = ?, comentario = ?, cobro = ?, vencimiento = ? WHERE id = ?')
-            .run(f.categoria ?? null, f.banco ?? null, f.importe, f.comentario ?? null, f.cobro ?? null, f.vencimiento ?? null, existing.id);
+          db.prepare('UPDATE fijos SET categoria = ?, banco = ?, importe = ?, comentario = ?, cobro = ?, vencimiento = ?, registro_tipo = ? WHERE id = ?')
+            .run(f.categoria ?? null, f.banco ?? null, f.importe, f.comentario ?? null, f.cobro ?? null, f.vencimiento ?? null, parseRegistroTipo(f.registro_tipo), existing.id);
           importado++;
         }
       } else {
-        db.prepare('INSERT INTO fijos (tipo, gasto, categoria, banco, importe, comentario, cobro, vencimiento) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-          .run(f.tipo, f.gasto, f.categoria ?? null, f.banco ?? null, f.importe, f.comentario ?? null, f.cobro ?? null, f.vencimiento ?? null);
+        db.prepare('INSERT INTO fijos (tipo, gasto, categoria, banco, importe, comentario, cobro, vencimiento, registro_tipo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(f.tipo, f.gasto, f.categoria ?? null, f.banco ?? null, f.importe, f.comentario ?? null, f.cobro ?? null, f.vencimiento ?? null, parseRegistroTipo(f.registro_tipo));
         importado++;
       }
     }
@@ -64,6 +65,8 @@ function runImport(
     // ── Meses: dedup por mes+anio. Si existe y no se sobrescribe, se deja
     // intacto (no se tocan sus ingresos/gastos/prestamos) ────────────────
     const mesIdMap: Record<number, number> = {};
+    const vinculosPendientes: { gastoId: number; tipo: 'luz' | 'agua'; registroId: number }[] = [];
+    const registroIdMap: Record<'luz' | 'agua', Record<number, number>> = { luz: {}, agua: {} };
     const duplicateMonthIds = new Set<number>();
     for (const m of meses as Array<Record<string, unknown>>) {
       const existing = db.prepare('SELECT id FROM meses WHERE mes = ? AND anio = ?').get(m.mes, m.anio) as { id: number } | undefined;
@@ -99,7 +102,11 @@ function runImport(
       if (duplicateMonthIds.has(g.mes_id as number)) continue;
       const newMesId = mesIdMap[g.mes_id as number];
       if (!newMesId) continue;
-      db.prepare('INSERT INTO gastos (mes_id, gasto, fecha, categoria, banco, importe, comentario, cobrado) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(newMesId, g.gasto, g.fecha ?? null, g.categoria ?? null, g.banco ?? null, g.importe, g.comentario ?? null, g.cobrado ? 1 : 0);
+      const registroTipo = parseRegistroTipo(g.registro_tipo);
+      const res = db.prepare('INSERT INTO gastos (mes_id, gasto, fecha, categoria, banco, importe, comentario, cobrado, registro_tipo, importe_previsto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(newMesId, g.gasto, g.fecha ?? null, g.categoria ?? null, g.banco ?? null, g.importe, g.comentario ?? null, g.cobrado ? 1 : 0, registroTipo, g.importe_previsto ?? null);
+      // El id del registro cambia al importarlo: se enlaza al final
+      if (registroTipo && g.registro_id != null) vinculosPendientes.push({ gastoId: Number(res.lastInsertRowid), tipo: registroTipo, registroId: Number(g.registro_id) });
       importado++;
     }
     for (const p of prestamos as Array<Record<string, unknown>>) {
@@ -114,6 +121,7 @@ function runImport(
     for (const r of registro_luz as Array<Record<string, unknown>>) {
       const existing = db.prepare('SELECT id FROM registro_luz WHERE anio = ? AND nombre = ?').get(r.anio, r.nombre) as { id: number } | undefined;
       if (existing) {
+        registroIdMap.luz[r.id as number] = existing.id;
         bump('registro_luz');
         if (opts.overwrite) {
           db.prepare('UPDATE registro_luz SET importe = ?, kwh = ?, fecha_lectura_inicio = ?, fecha_lectura_fin = ?, fecha_cobro = ?, precio_kwh = ?, compania = ? WHERE id = ?')
@@ -121,14 +129,15 @@ function runImport(
           importado++;
         }
       } else {
-        db.prepare('INSERT INTO registro_luz (anio, nombre, importe, kwh, fecha_lectura_inicio, fecha_lectura_fin, fecha_cobro, precio_kwh, compania) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .run(r.anio, r.nombre, r.importe, r.kwh ?? null, r.fecha_lectura_inicio ?? null, r.fecha_lectura_fin ?? null, r.fecha_cobro ?? null, r.precio_kwh ?? null, r.compania ?? null);
+        registroIdMap.luz[r.id as number] = Number(db.prepare('INSERT INTO registro_luz (anio, nombre, importe, kwh, fecha_lectura_inicio, fecha_lectura_fin, fecha_cobro, precio_kwh, compania) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(r.anio, r.nombre, r.importe, r.kwh ?? null, r.fecha_lectura_inicio ?? null, r.fecha_lectura_fin ?? null, r.fecha_cobro ?? null, r.precio_kwh ?? null, r.compania ?? null).lastInsertRowid);
         importado++;
       }
     }
     for (const r of registro_agua as Array<Record<string, unknown>>) {
       const existing = db.prepare('SELECT id FROM registro_agua WHERE anio = ? AND nombre = ?').get(r.anio, r.nombre) as { id: number } | undefined;
       if (existing) {
+        registroIdMap.agua[r.id as number] = existing.id;
         bump('registro_agua');
         if (opts.overwrite) {
           db.prepare('UPDATE registro_agua SET importe = ?, m3 = ?, fecha_lectura_inicio = ?, fecha_lectura_fin = ?, fecha_cobro = ?, compania = ? WHERE id = ?')
@@ -136,10 +145,18 @@ function runImport(
           importado++;
         }
       } else {
-        db.prepare('INSERT INTO registro_agua (anio, nombre, importe, m3, fecha_lectura_inicio, fecha_lectura_fin, fecha_cobro, compania) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-          .run(r.anio, r.nombre, r.importe, r.m3 ?? null, r.fecha_lectura_inicio ?? null, r.fecha_lectura_fin ?? null, r.fecha_cobro ?? null, r.compania ?? null);
+        registroIdMap.agua[r.id as number] = Number(db.prepare('INSERT INTO registro_agua (anio, nombre, importe, m3, fecha_lectura_inicio, fecha_lectura_fin, fecha_cobro, compania) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(r.anio, r.nombre, r.importe, r.m3 ?? null, r.fecha_lectura_inicio ?? null, r.fecha_lectura_fin ?? null, r.fecha_cobro ?? null, r.compania ?? null).lastInsertRowid);
         importado++;
       }
+    }
+
+    // ── Vínculos gasto ↔ registro, con los ids ya importados. Un registro
+    // solo lleva una línea: si ya tiene otra, la importada queda como previsión
+    for (const v of vinculosPendientes) {
+      const nuevoId = registroIdMap[v.tipo][v.registroId];
+      const ocupado = nuevoId != null && db.prepare('SELECT 1 FROM gastos WHERE registro_tipo = ? AND registro_id = ?').get(v.tipo, nuevoId);
+      if (nuevoId != null && !ocupado) db.prepare('UPDATE gastos SET registro_id = ? WHERE id = ?').run(nuevoId, v.gastoId);
     }
 
     // ── Ahorro (dedup por anio) + mapeo de ids para ahorro_mes ───────────
@@ -204,13 +221,13 @@ function runImport(
       if (existing) {
         bump('hogar_recurrentes');
         if (opts.overwrite) {
-          db.prepare('UPDATE hogar_recurrentes SET importe = ?, cobro = ?, periodicidad = ?, meses = ?, comentario = ?, categoria = ?, banco = ? WHERE id = ?')
-            .run(r.importe ?? 0, r.cobro ?? null, r.periodicidad ?? 'mensual', r.meses ?? null, r.comentario ?? null, r.categoria ?? null, r.banco ?? null, existing.id);
+          db.prepare('UPDATE hogar_recurrentes SET importe = ?, cobro = ?, periodicidad = ?, meses = ?, comentario = ?, categoria = ?, banco = ?, registro_tipo = ? WHERE id = ?')
+            .run(r.importe ?? 0, r.cobro ?? null, r.periodicidad ?? 'mensual', r.meses ?? null, r.comentario ?? null, r.categoria ?? null, r.banco ?? null, parseRegistroTipo(r.registro_tipo), existing.id);
           importado++;
         }
       } else {
-        db.prepare('INSERT INTO hogar_recurrentes (nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-          .run(r.nombre, r.importe ?? 0, r.cobro ?? null, r.periodicidad ?? 'mensual', r.meses ?? null, r.comentario ?? null, r.categoria ?? null, r.banco ?? null);
+        db.prepare('INSERT INTO hogar_recurrentes (nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco, registro_tipo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(r.nombre, r.importe ?? 0, r.cobro ?? null, r.periodicidad ?? 'mensual', r.meses ?? null, r.comentario ?? null, r.categoria ?? null, r.banco ?? null, parseRegistroTipo(r.registro_tipo));
         importado++;
       }
     }

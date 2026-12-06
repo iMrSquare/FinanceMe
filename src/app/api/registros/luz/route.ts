@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getDb, getRegistroLuz } from '@/lib/db';
+import { getDb, sincronizarRegistro, getRegistroLuz } from '@/lib/db';
 import { requireEditor, requireSession } from '@/lib/auth';
 
 export async function GET() {
@@ -17,5 +17,6 @@ export async function POST(req: Request) {
   const result = db.prepare(
     'INSERT INTO registro_luz (anio, nombre, importe, kwh, fecha_lectura_inicio, fecha_lectura_fin, fecha_cobro, precio_kwh, compania) VALUES (?,?,?,?,?,?,?,?,?)'
   ).run(anio, nombre, importe ?? 0, kwh ?? null, fecha_lectura_inicio ?? null, fecha_lectura_fin ?? null, fecha_cobro ?? null, precio_kwh ?? null, compania ?? null);
-  return NextResponse.json({ id: result.lastInsertRowid }, { status: 201 });
+  const id = Number(result.lastInsertRowid);
+  return NextResponse.json({ id, vinculo: sincronizarRegistro('luz', id) }, { status: 201 });
 }

@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { Categoria } from '@/lib/db';
-import { BoltIcon, DropletIcon, PencilIcon, SettingsIcon, TrashIcon } from '@/components/icons';
+import Link from 'next/link';
+import type { Categoria, EstadoVinculo, Gasto, VinculoRegistro } from '@/lib/db';
+import { BoltIcon, DropletIcon, LinkIcon, PencilIcon, SettingsIcon, TrashIcon } from '@/components/icons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import Button, { IconButton } from '@/components/ui/Button';
 import Section from '@/components/ui/Section';
@@ -11,7 +12,7 @@ import Modal from '@/components/ui/Modal';
 import { EmptyState, useToast } from '@/components/ui/Feedback';
 import { PALETA } from '@/components/gestion/GestionView';
 import { useThemeVersion } from '@/lib/useThemeVersion';
-import { formatEUR } from '@/lib/format';
+import { formatEUR, formatFechaCorta } from '@/lib/format';
 import { Line, Bar } from 'react-chartjs-2';
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, BarElement, Tooltip, Filler } from 'chart.js';
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, BarElement, Tooltip, Filler);
@@ -22,6 +23,8 @@ export interface RegistroServicio {
   id: number; anio: number; nombre: string; importe: number;
   kwh?: number | null; m3?: number | null; precio_kwh?: number | null;
   fecha_lectura_inicio: string | null; fecha_lectura_fin: string | null; fecha_cobro: string | null; compania: string | null;
+  /** Línea del Mes de Hogar que lleva el importe de este registro */
+  vinculo?: VinculoRegistro | null;
 }
 
 const CFG = {
@@ -41,6 +44,92 @@ const fecha = (iso: string | null) => {
   const d = new Date(iso.split('T')[0] + 'T00:00:00');
   return isNaN(d.getTime()) ? '—' : d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: '2-digit' });
 };
+
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const nombreMes = (mes: number, anio: number) => `${MESES[mes - 1]} de ${anio}`;
+const hrefMes = (v: { mes: number; anio: number }) => `/hogar/mes/${v.anio}/${v.mes}`;
+
+/** Mensaje tras guardar: qué ha pasado con la línea del Mes */
+function mensajeVinculo(v: EstadoVinculo | undefined): { msg: string } {
+  if (!v) return { msg: 'Registro guardado' };
+  switch (v.estado) {
+    case 'vinculado': {
+      const base = v.creado ? `Registro guardado y añadido al Mes de ${nombreMes(v.mes, v.anio)}` : `Registro guardado · importe actualizado en el Mes de ${nombreMes(v.mes, v.anio)}`;
+      return { msg: v.bloqueado ? `${base} (estaba bloqueado: se desbloqueó para el cambio y sigue bloqueado)` : base };
+    }
+    case 'sin_mes': return { msg: `Registro guardado. Pasará al Mes de ${nombreMes(v.mes, v.anio)} cuando lo crees` };
+    case 'sin_fecha': return { msg: 'Registro guardado. Sin fecha de cobro no pasa al Mes' };
+  }
+}
+
+/** Columna «Mes»: a qué línea del Mes va el importe del registro */
+function MesVinculo({ r }: { r: RegistroServicio }) {
+  if (r.vinculo) {
+    return <Link href={hrefMes(r.vinculo)} className="font-medium underline whitespace-nowrap" style={{ color: 'var(--accent-mode)' }}>{nombreMes(r.vinculo.mes, r.vinculo.anio).replace(' de ', ' ')}</Link>;
+  }
+  return <span className="whitespace-nowrap" style={{ color: 'var(--text-muted)' }} title={r.fecha_cobro ? 'Se vinculará al crear ese Mes' : 'Añade la fecha de cobro para llevarlo al Mes'}>
+    {r.fecha_cobro ? 'Pendiente' : '—'}
+  </span>;
+}
+
+// ── Vincular a mano con un gasto ya apuntado en el Mes ──────────────────────
+function VincularModal({ tipo, registro, onClose, onDone }: { tipo: Tipo; registro: RegistroServicio; onClose: () => void; onDone: (v: EstadoVinculo) => void }) {
+  const [data, setData] = useState<{ mes: number; anio: number; gastos: Gasto[] } | null>(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    fetch(`/api/registros/vincular?tipo=${tipo}&id=${registro.id}`)
+      .then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error); setData(d); })
+      .catch((e: Error) => setError(e.message || 'No se pudieron cargar los gastos'));
+  }, [tipo, registro.id]);
+
+  async function vincular(gastoId: number | null) {
+    setSaving(true);
+    const res = await fetch('/api/registros/vincular', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tipo, id: registro.id, gasto_id: gastoId }),
+    }).catch(() => null);
+    setSaving(false);
+    const d = await res?.json().catch(() => ({}));
+    if (!res?.ok) { setError(d?.error ?? 'No se pudo vincular'); return; }
+    onDone(d as EstadoVinculo);
+  }
+
+  // Los de importe parecido al del registro, primero
+  const gastos = data ? [...data.gastos].sort((a, b) => Math.abs(a.importe - registro.importe) - Math.abs(b.importe - registro.importe)) : [];
+  return (
+    <Modal title={`Vincular «${registro.nombre}» con un gasto`} onClose={onClose} width="520px"
+      footer={<Button onClick={onClose}>Cerrar</Button>}>
+      <p className="text-sm -mt-2 mb-3" style={{ color: 'var(--text-muted)' }}>
+        {data ? <>Gastos del Mes de {nombreMes(data.mes, data.anio)}. </> : null}
+        El elegido pasa a llevar el importe del registro ({formatEUR(registro.importe)}); si luego lo desvinculas, vuelve a su importe.
+      </p>
+      {error && <p role="alert" className="text-sm font-medium text-money-out mb-3">{error}</p>}
+      {!data && !error && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Cargando…</p>}
+      {data && gastos.length === 0 && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Ese Mes no existe todavía o no tiene gastos libres.</p>}
+      {gastos.length > 0 && (
+        <ul className="flex flex-col gap-1.5 max-h-80 overflow-y-auto">
+          {gastos.map(g => {
+            const actual = registro.vinculo?.gasto_id === g.id;
+            return (
+              <li key={g.id}>
+                <button type="button" disabled={saving || actual} onClick={() => vincular(g.id)}
+                  className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-left text-sm"
+                  style={{ border: '1px solid var(--border-card)', background: actual ? 'color-mix(in srgb, var(--accent-mode) 8%, transparent)' : undefined }}>
+                  <span className="min-w-0">
+                    <span className="block font-medium truncate">{g.gasto}{actual ? ' · vinculado' : ''}</span>
+                    <span className="block text-[13px]" style={{ color: 'var(--text-muted)' }}>{[formatFechaCorta(g.fecha), g.categoria].filter(Boolean).join(' · ')}</span>
+                  </span>
+                  <span className="fm-num whitespace-nowrap">{formatEUR(g.importe)}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Modal>
+  );
+}
 
 function PlusIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
@@ -64,7 +153,7 @@ function ConsumoBar({ valor, max, umbral, color }: { valor: number | null | unde
 }
 
 // ── Formulario de registro ──────────────────────────────────────────────────
-function RegistroModal({ tipo, item, companias, onClose, onSaved }: { tipo: Tipo; item: RegistroServicio | null; companias: Categoria[]; onClose: () => void; onSaved: () => void }) {
+function RegistroModal({ tipo, item, companias, onClose, onSaved }: { tipo: Tipo; item: RegistroServicio | null; companias: Categoria[]; onClose: () => void; onSaved: (v?: EstadoVinculo) => void }) {
   const cfg = CFG[tipo];
   const [saving, setSaving] = useState(false);
   async function guardar(e: React.FormEvent<HTMLFormElement>) {
@@ -78,10 +167,11 @@ function RegistroModal({ tipo, item, companias, onClose, onSaved }: { tipo: Tipo
       fecha_cobro: fd.get('fecha_cobro') || null, compania: fd.get('compania') || null,
       ...(cfg.precio ? { precio_kwh: n('precio_kwh') } : {}),
     };
-    await fetch(item ? `/api/registros/${tipo}/${item.id}` : `/api/registros/${tipo}`, {
+    const res = await fetch(item ? `/api/registros/${tipo}/${item.id}` : `/api/registros/${tipo}`, {
       method: item ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    });
-    onSaved();
+    }).catch(() => null);
+    const d = await res?.json().catch(() => null);
+    onSaved(d?.vinculo);
   }
   const campo = (name: string, label: string, props: React.InputHTMLAttributes<HTMLInputElement>) => (
     <div><label htmlFor={`r-${name}`} className="fm-label">{label}</label><input id={`r-${name}`} name={name} className="fm-input" {...props} /></div>
@@ -99,7 +189,7 @@ function RegistroModal({ tipo, item, companias, onClose, onSaved }: { tipo: Tipo
         {campo(cfg.campo, `Consumo (${cfg.unidad})`, { type: 'number', step: '0.01', inputMode: 'decimal', defaultValue: item?.[cfg.campo] ?? '' })}
         {campo('fecha_lectura_inicio', 'Lectura desde', { type: 'date', defaultValue: item?.fecha_lectura_inicio?.split('T')[0] ?? '' })}
         {campo('fecha_lectura_fin', 'Lectura hasta', { type: 'date', defaultValue: item?.fecha_lectura_fin?.split('T')[0] ?? '' })}
-        {campo('fecha_cobro', 'Fecha de cobro', { type: 'date', defaultValue: item?.fecha_cobro?.split('T')[0] ?? '' })}
+        {campo('fecha_cobro', 'Fecha de cobro', { type: 'date', defaultValue: item?.fecha_cobro?.split('T')[0] ?? '', 'aria-describedby': 'r-cobro-ayuda' })}
         {cfg.precio
           ? campo('precio_kwh', 'Precio €/kWh', { type: 'number', step: '0.0001', inputMode: 'decimal', defaultValue: item?.precio_kwh ?? '' })
           : <span />}
@@ -110,6 +200,9 @@ function RegistroModal({ tipo, item, companias, onClose, onSaved }: { tipo: Tipo
             {companias.map(c => <option key={c.id} value={c.nombre}>{c.nombre}</option>)}
           </select>
         </div>
+        <p id="r-cobro-ayuda" className="col-span-2 text-[13px]" style={{ color: 'var(--text-muted)' }}>
+          Con fecha de cobro, el importe pasa al Mes de esa fecha: sustituye la previsión de {cfg.titulo.toLowerCase()} del Presupuesto o, si no la hay, se añade como gasto.
+        </p>
       </form>
     </Modal>
   );
@@ -198,7 +291,7 @@ export default function RegistroServicioView({ tipo, registros: init, companias:
   const [registros, setRegistros] = useState(init);
   const [companias, setCompanias] = useState(initCompanias);
   const [anioSel, setAnioSel] = useState<number | null>(null);
-  const [modal, setModal] = useState<{ tipo: 'form'; item: RegistroServicio | null } | { tipo: 'companias' } | null>(null);
+  const [modal, setModal] = useState<{ tipo: 'form'; item: RegistroServicio | null } | { tipo: 'companias' } | { tipo: 'vincular'; item: RegistroServicio } | null>(null);
   const [borrar, setBorrar] = useState<RegistroServicio | null>(null);
 
   /* eslint-disable react-hooks/set-state-in-effect -- sincroniza con los datos del servidor tras router.refresh() */
@@ -221,11 +314,14 @@ export default function RegistroServicioView({ tipo, registros: init, companias:
   const tick = v('--text-muted', '#5f6b7a');
 
   async function eliminar(r: RegistroServicio) {
-    await fetch(`/api/registros/${tipo}/${r.id}`, { method: 'DELETE' });
+    await fetch(`/api/registros/${tipo}/${r.id}`, { method: 'DELETE' }).catch(() => null);
     setRegistros(prev => prev.filter(x => x.id !== r.id));
     setBorrar(null);
-    toast('Registro eliminado');
+    toast(r.vinculo ? 'Registro eliminado · su gasto del Mes vuelve a la previsión' : 'Registro eliminado');
+    router.refresh();
   }
+
+  const avisar = (v?: EstadoVinculo) => toast(mensajeVinculo(v).msg);
 
   return (
     <Section id={`sec-${tipo}`} title={cfg.titulo} count={filas.length} total={formatEUR(total)} tone="neutral" color={cfg.color}
@@ -287,7 +383,8 @@ export default function RegistroServicioView({ tipo, registros: init, companias:
                 {cfg.precio && <th className="fm-num">€/kWh</th>}
                 <th>Compañía</th>
                 <th className="fm-num">Importe</th>
-                {canEdit && <th style={{ width: 96 }} aria-label="Acciones" />}
+                <th>Mes</th>
+                {canEdit && <th style={{ width: 132 }} aria-label="Acciones" />}
               </tr>
             </thead>
             <tbody>
@@ -303,9 +400,11 @@ export default function RegistroServicioView({ tipo, registros: init, companias:
                   {cfg.precio && <td className="fm-num" style={{ color: 'var(--text-secondary)' }}>{r.precio_kwh != null ? r.precio_kwh.toLocaleString('es-ES', { minimumFractionDigits: 3, maximumFractionDigits: 4 }) : '—'}</td>}
                   <td><CompaniaChip tipo={tipo} nombre={r.compania} companias={companias} /></td>
                   <td className="fm-num font-medium">{formatEUR(r.importe)}</td>
+                  <td className="text-[14px]"><MesVinculo r={r} /></td>
                   {canEdit && (
                     <td>
                       <div className="fm-row-actions">
+                        {r.fecha_cobro && <IconButton label={`Vincular ${r.nombre} con un gasto del Mes`} onClick={() => setModal({ tipo: 'vincular', item: r })}><LinkIcon /></IconButton>}
                         <IconButton label={`Editar ${r.nombre}`} onClick={() => setModal({ tipo: 'form', item: r })}><PencilIcon /></IconButton>
                         <IconButton label={`Eliminar ${r.nombre}`} onClick={() => setBorrar(r)} className="hover:!text-money-out"><TrashIcon /></IconButton>
                       </div>
@@ -327,6 +426,7 @@ export default function RegistroServicioView({ tipo, registros: init, companias:
                       {r[cfg.campo] != null && <span>{num(r[cfg.campo])} {cfg.unidad}</span>}
                       {r.fecha_cobro && <span>{fecha(r.fecha_cobro)}</span>}
                       {r.compania && <span>{r.compania}</span>}
+                      <span>{r.vinculo ? `En el Mes de ${nombreMes(r.vinculo.mes, r.vinculo.anio)}` : r.fecha_cobro ? 'Pendiente de Mes' : 'Sin fecha de cobro'}</span>
                     </span>
                   </span>
                   <span className="fm-list-amount">{formatEUR(r.importe)}</span>
@@ -346,12 +446,18 @@ export default function RegistroServicioView({ tipo, registros: init, companias:
 
       {modal?.tipo === 'form' && (
         <RegistroModal tipo={tipo} item={modal.item} companias={companias} onClose={() => setModal(null)}
-          onSaved={() => { setModal(null); toast('Registro guardado'); router.refresh(); }} />
+          onSaved={v => { setModal(null); avisar(v); router.refresh(); }} />
+      )}
+      {modal?.tipo === 'vincular' && (
+        <VincularModal tipo={tipo} registro={modal.item} onClose={() => setModal(null)}
+          onDone={v => { setModal(null); avisar(v); router.refresh(); }} />
       )}
       {modal?.tipo === 'companias' && (
         <CompaniasModal tipo={tipo} companias={companias} onClose={() => setModal(null)} onChanged={c => { setCompanias(c); router.refresh(); }} />
       )}
-      {borrar && <ConfirmDialog message={`¿Eliminar el registro «${borrar.nombre}»?`} onConfirm={() => eliminar(borrar)} onCancel={() => setBorrar(null)} />}
+      {borrar && <ConfirmDialog message={borrar.vinculo
+        ? `¿Eliminar el registro «${borrar.nombre}»? Su gasto del Mes volverá al importe previsto (o se quitará si lo creó el registro).`
+        : `¿Eliminar el registro «${borrar.nombre}»?`} onConfirm={() => eliminar(borrar)} onCancel={() => setBorrar(null)} />}
     </Section>
   );
 }

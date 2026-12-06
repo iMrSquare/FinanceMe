@@ -14,13 +14,16 @@ import { BankChip, CategoryBadge } from '@/components/ui/Chips';
 import { EmptyState, SkeletonRows } from '@/components/ui/Feedback';
 import { formatEUR } from '@/lib/format';
 import type { Opcion } from '@/components/mes/MesView';
+import RegistroBadge, { RegistroTipoSelect } from '@/components/registros/RegistroBadge';
+import type { RegistroTipo } from '@/lib/recurrentes';
 
-export interface FijoRow { id: number; concepto: string; comentario: string | null; importe: number; categoria: string | null; banco: string | null; cobro: string | null; vencimiento: string | null }
+export interface FijoRow { id: number; concepto: string; comentario: string | null; importe: number; categoria: string | null; banco: string | null; cobro: string | null; vencimiento: string | null; registro_tipo?: RegistroTipo | null }
 export interface AutoRow {
   key: string; tipo: string; concepto: string; subtitulo: string; importe: number; categoria: string | null; banco: string | null;
   /** Recurrente desglosado: se edita individualmente (categoría y banco) */
   recurrenteId?: number;
   cobroTexto?: string;
+  registro_tipo?: RegistroTipo | null;
 }
 export interface IngresoFijoRow { id: number; concepto: string; comentario: string | null; importe: number }
 
@@ -203,7 +206,7 @@ export default function PresupuestoView(p: Props) {
                       <span className="flex items-center gap-3">
                         <CategoryBadge color={cat(f.categoria)?.color} icono={cat(f.categoria)?.icono} />
                         <span className="min-w-0">
-                          <span className="block font-medium">{f.concepto}</span>
+                          <span className="block font-medium">{f.concepto}{f.registro_tipo && <> <RegistroBadge tipo={f.registro_tipo} pendiente /></>}</span>
                           {f.comentario && <span className="block text-[13px] truncate max-w-xs" style={{ color: 'var(--text-muted)' }}>{f.comentario}</span>}
                         </span>
                       </span>
@@ -222,7 +225,7 @@ export default function PresupuestoView(p: Props) {
                       <span className="flex items-center gap-3">
                         <CategoryBadge color={cat(a.categoria)?.color} icono={cat(a.categoria)?.icono ?? 'Repeat'} />
                         <span className="min-w-0">
-                          <span className="font-medium">{a.concepto}</span> <AutoBadge />
+                          <span className="font-medium">{a.concepto}</span> <AutoBadge />{a.registro_tipo && <> <RegistroBadge tipo={a.registro_tipo} pendiente /></>}
                           <span className="block text-[13px]" style={{ color: 'var(--text-muted)' }}>{a.subtitulo}</span>
                         </span>
                       </span>
@@ -255,6 +258,7 @@ export default function PresupuestoView(p: Props) {
                     <span className="fm-list-body">
                       <span className="fm-list-title">{f.concepto}</span>
                       <span className="fm-list-meta">
+                        {f.registro_tipo && <RegistroBadge tipo={f.registro_tipo} pendiente />}
                         <span>{dia ? `Día ${dia}` : 'Sin día'}</span>
                         {f.categoria && <span>{f.categoria}</span>}
                         {f.banco && <BankChip nombre={f.banco} color={banco(f.banco)?.color} />}
@@ -273,6 +277,7 @@ export default function PresupuestoView(p: Props) {
                       <span className="fm-list-title">{a.concepto}</span>
                       <span className="fm-list-meta">
                         <AutoBadge />
+                        {a.registro_tipo && <RegistroBadge tipo={a.registro_tipo} pendiente />}
                         {a.cobroTexto && <span>{a.cobroTexto}</span>}
                         {a.categoria && <span>{a.categoria}</span>}
                         {a.banco && <BankChip nombre={a.banco} color={banco(a.banco)?.color} />}
@@ -341,15 +346,18 @@ export default function PresupuestoView(p: Props) {
 }
 
 // ── Formulario de gasto fijo ────────────────────────────────────────────────
-export interface FijoForm { id?: number; concepto: string; importe: string; categoria: string; banco: string; cobro: string; vencimiento: string; comentario: string }
+export interface FijoForm { id?: number; concepto: string; importe: string; categoria: string; banco: string; cobro: string; vencimiento: string; comentario: string; registro_tipo?: '' | RegistroTipo }
 export const fijoVacio = (): FijoForm => ({ concepto: '', importe: '', categoria: '', banco: '', cobro: '', vencimiento: '', comentario: '' });
 export const fijoAForm = (f: FijoRow): FijoForm => ({
   id: f.id, concepto: f.concepto, importe: String(f.importe), categoria: f.categoria ?? '', banco: f.banco ?? '',
   cobro: diaCobro(f.cobro)?.toString() ?? '', vencimiento: f.vencimiento?.split('T')[0] ?? '', comentario: f.comentario ?? '',
+  registro_tipo: f.registro_tipo ?? '',
 });
 
-export function FijoFormModal({ form, setForm, categorias, bancos, onClose, onSave, saving }: {
+export function FijoFormModal({ form, setForm, categorias, bancos, onClose, onSave, saving, conRegistro = false }: {
   form: FijoForm; setForm: (f: FijoForm) => void; categorias: Opcion[]; bancos: Opcion[]; onClose: () => void; onSave: () => void; saving: boolean;
+  /** Hogar: permite marcar que el importe real lo pone un Registro de luz o agua */
+  conRegistro?: boolean;
 }) {
   const set = (k: keyof FijoForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
   const valido = form.concepto.trim() && form.importe !== '';
@@ -380,6 +388,7 @@ export function FijoFormModal({ form, setForm, categorias, bancos, onClose, onSa
             </select>
           ))}
         </div>
+        {conRegistro && <RegistroTipoSelect id="pf-registro" value={form.registro_tipo ?? ''} onChange={v => setForm({ ...form, registro_tipo: v })} />}
         {campo('pf-venc', 'Vencimiento (opcional)', <input id="pf-venc" className="fm-input" type="date" value={form.vencimiento} onChange={set('vencimiento')} />)}
         {campo('pf-coment', 'Comentario', <input id="pf-coment" className="fm-input" value={form.comentario} onChange={set('comentario')} placeholder="Opcional" />)}
         <button type="submit" hidden />

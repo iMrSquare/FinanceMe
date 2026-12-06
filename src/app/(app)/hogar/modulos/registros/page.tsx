@@ -21,7 +21,8 @@ export default async function HogarRegistrosPage() {
         subtitle="Facturas y consumos de luz y agua"
         info={
           <InfoExpand title="¿Qué son los Registros?">
-            <p>Apunta las facturas o lecturas de luz y agua para ver cómo evolucionan. No cuentan en el Presupuesto ni en el Mes.</p>
+            <p>Apunta las facturas o lecturas de luz y agua para ver cómo evolucionan.</p>
+            <p className="mt-2">Con fecha de cobro, el importe pasa solo al Mes de esa fecha: si en el Presupuesto o en Recurrentes marcaste un gasto como «Se completa con el registro de luz/agua», su previsión se cambia por el importe real; si no, se añade como gasto. Así no lo apuntas dos veces.</p>
           </InfoExpand>
         }
       />

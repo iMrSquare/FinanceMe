@@ -13,8 +13,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const body = await req.json();
   const { gasto, fecha, categoria, banco, importe, comentario } = body;
   const db = getDb();
+  // Una línea vinculada a un Registro toma el importe de él: aquí no se cambia
   db.prepare(
-    'UPDATE gastos SET gasto=?, fecha=?, categoria=?, banco=?, importe=?, comentario=? WHERE id=?'
+    'UPDATE gastos SET gasto=?, fecha=?, categoria=?, banco=?, importe=CASE WHEN registro_id IS NULL THEN ? ELSE importe END, comentario=? WHERE id=?'
   ).run(gasto, fecha ?? null, categoria ?? null, banco ?? null, importe ?? 0, comentario ?? null, id);
   return NextResponse.json({ ok: true });
 }

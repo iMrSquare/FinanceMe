@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import RegistroBadge, { RegistroTipoSelect } from '@/components/registros/RegistroBadge';
+import type { RegistroTipo } from '@/lib/recurrentes';
 import { BackToModulos } from '@/components/modulos/ModulosHub';
 import { SortableTh, useTableSort, type SortAccessor } from '@/components/SortableTable';
 import { nextBillingDate } from '@/lib/billing';
@@ -36,6 +38,8 @@ export interface Recurrente {
   comentario: string | null;
   categoria: string | null;
   banco: string | null;
+  /** Solo Hogar: 'luz' | 'agua' si el importe real lo pone un Registro */
+  registro_tipo?: RegistroTipo | null;
 }
 
 interface Opcion { nombre: string; color?: string; icono?: string | null }
@@ -59,11 +63,11 @@ const ORDEN = [
   { key: 'periodicidad', asc: true, label: 'Periodicidad' },
 ];
 
-interface RecForm { id?: number; nombre: string; importe: string; cobro: string; periodicidad: Periodicidad; meses: number[]; comentario: string; categoria: string; banco: string }
-const emptyForm = (): RecForm => ({ nombre: '', importe: '', cobro: '', periodicidad: 'mensual', meses: TODOS_LOS_MESES, comentario: '', categoria: '', banco: '' });
+interface RecForm { id?: number; nombre: string; importe: string; cobro: string; periodicidad: Periodicidad; meses: number[]; comentario: string; categoria: string; banco: string; registro_tipo: '' | RegistroTipo }
+const emptyForm = (): RecForm => ({ nombre: '', importe: '', cobro: '', periodicidad: 'mensual', meses: TODOS_LOS_MESES, comentario: '', categoria: '', banco: '', registro_tipo: '' });
 const toForm = (r: Recurrente): RecForm => ({
   id: r.id, nombre: r.nombre, importe: String(r.importe), cobro: r.cobro ?? '', periodicidad: r.periodicidad,
-  meses: r.meses ? r.meses.split(',').map(Number) : TODOS_LOS_MESES, comentario: r.comentario ?? '', categoria: r.categoria ?? '', banco: r.banco ?? '',
+  meses: r.meses ? r.meses.split(',').map(Number) : TODOS_LOS_MESES, comentario: r.comentario ?? '', categoria: r.categoria ?? '', banco: r.banco ?? '', registro_tipo: r.registro_tipo ?? '',
 });
 
 /** «Sin ago, dic» o «Solo ene, jul»; vacío si se cobra todos los meses */
@@ -95,12 +99,16 @@ function PeriodoBadge({ p }: { p: Periodicidad }) {
   );
 }
 
-function RecurrenteModal({ form, setForm, onClose, onSave, saving, placeholder, categorias, bancos, conCategoriaBanco }: {
+function RecurrenteModal({ form, setForm, onClose, onSave, saving, placeholder, categorias, bancos, conCategoriaBanco: conCatBancoModo, conRegistro }: {
   form: RecForm; setForm: (f: RecForm) => void; onClose: () => void; onSave: () => void; saving: boolean; placeholder: string;
   categorias: Opcion[]; bancos: Opcion[];
   /** En «Total mensual» la categoría y el banco los pone la fila del Presupuesto */
   conCategoriaBanco: boolean;
+  /** Hogar: permite marcar que el importe real lo pone un Registro de luz o agua */
+  conRegistro: boolean;
 }) {
+  // Los que completa un Registro van siempre en su propia línea: necesitan su categoría y banco
+  const conCategoriaBanco = conCatBancoModo || !!form.registro_tipo;
   const set = (k: keyof RecForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
   const conMeses = admiteExclusionMeses(form.periodicidad);
   const valido = form.nombre.trim() && form.importe !== '' && (!conMeses || form.meses.length > 0);
@@ -156,6 +164,7 @@ function RecurrenteModal({ form, setForm, onClose, onSave, saving, placeholder, 
             </p>
           </fieldset>
         )}
+        {conRegistro && <RegistroTipoSelect id="rec-registro" value={form.registro_tipo} onChange={v => setForm({ ...form, registro_tipo: v })} />}
         {conCategoriaBanco && <div className="grid grid-cols-2 gap-3 mb-3.5">
           <div>
             <label htmlFor="rec-categoria" className="fm-label">Categoría</label>
@@ -229,7 +238,7 @@ export default function RecurrentesClient({ scope, canEdit = true }: { scope: 'p
   async function guardar() {
     if (!modal) return;
     setSaving(true);
-    const body = { ...modal, importe: Number(modal.importe), cobro: modal.cobro || null, meses: modal.meses, comentario: modal.comentario || null, categoria: modal.categoria || null, banco: modal.banco || null };
+    const body = { ...modal, importe: Number(modal.importe), cobro: modal.cobro || null, meses: modal.meses, comentario: modal.comentario || null, categoria: modal.categoria || null, banco: modal.banco || null, registro_tipo: modal.registro_tipo || null };
     const res = await fetch(modal.id ? `${apiBase}/${modal.id}` : apiBase, {
       method: modal.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
@@ -331,7 +340,7 @@ export default function RecurrentesClient({ scope, canEdit = true }: { scope: 'p
                       <span className="flex items-center gap-3">
                         <CategoryBadge color={cat(r.categoria)?.color ?? 'var(--accent-mode)'} icono={cat(r.categoria)?.icono ?? 'Repeat'} />
                         <span className="min-w-0">
-                          <span className="block font-medium">{r.nombre}</span>
+                          <span className="block font-medium">{r.nombre}{r.registro_tipo && <> <RegistroBadge tipo={r.registro_tipo} pendiente /></>}</span>
                           {r.comentario && <span className="block text-[13px] truncate max-w-xs" style={{ color: 'var(--text-muted)' }}>{r.comentario}</span>}
                         </span>
                       </span>
@@ -364,6 +373,7 @@ export default function RecurrentesClient({ scope, canEdit = true }: { scope: 'p
                     <span className="fm-list-body">
                       <span className="fm-list-title">{r.nombre}</span>
                       <span className="fm-list-meta">
+                        {r.registro_tipo && <RegistroBadge tipo={r.registro_tipo} pendiente />}
                         {r.periodicidad !== 'mensual' && <span>{PERIODICIDAD_LABEL[r.periodicidad]}</span>}
                         {textoMeses(r) && <span>{textoMeses(r)}</span>}
                         <span>{r.periodicidad === 'mensual' ? cobroTexto(r) ?? 'Sin fecha' : `Próximo: ${fmtProximo(r)}`}</span>
@@ -388,7 +398,7 @@ export default function RecurrentesClient({ scope, canEdit = true }: { scope: 'p
       </Section>
 
       {modal && <RecurrenteModal form={modal} setForm={setModal} onClose={() => setModal(null)} onSave={guardar} saving={saving}
-        placeholder={scope === 'personal' ? 'Ej: Netflix' : 'Ej: Seguro del hogar'} categorias={categorias} bancos={bancos} conCategoriaBanco={conCatBanco} />}
+        placeholder={scope === 'personal' ? 'Ej: Netflix' : 'Ej: Seguro del hogar'} categorias={categorias} bancos={bancos} conCategoriaBanco={conCatBanco} conRegistro={scope === 'hogar'} />}
       {borrar && <ConfirmDialog message={`¿Eliminar «${borrar.nombre}»?`} onConfirm={() => eliminar(borrar)} onCancel={() => setBorrar(null)} />}
     </div>
   );

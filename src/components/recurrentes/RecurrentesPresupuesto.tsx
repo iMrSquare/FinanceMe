@@ -3,7 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import type { AutoRow } from '@/components/presupuesto/PresupuestoView';
 import { diaCobro } from '@/components/presupuesto/PresupuestoView';
-import { importeVirtualRecurrentes, totalMensualRecurrentes, PERIODICIDAD_LABEL, type RecurrenteLike, type RecurrentesConfig } from '@/lib/recurrentes';
+import { importeVirtualRecurrentes, totalMensualRecurrentes, roundUp5, vaAparte, PERIODICIDAD_LABEL, type RecurrenteLike, type RecurrentesConfig } from '@/lib/recurrentes';
 import { monthlyEquivalent, nextBillingDate } from '@/lib/billing';
 import { formatEUR } from '@/lib/format';
 import Button from '@/components/ui/Button';
@@ -26,20 +26,27 @@ export function cobroTexto(r: Pick<Recurrente, 'cobro' | 'periodicidad' | 'meses
 export function filasRecurrentes(items: Recurrente[], cfg: RecurrentesConfig & { desglose?: number }, tipo: string): AutoRow[] {
   const virtual = importeVirtualRecurrentes(items, cfg);
   if (virtual <= 0) return [];
-  if (!cfg.desglose) {
-    const real = totalMensualRecurrentes(items);
-    return [{
-      key: 'rec', tipo, concepto: 'Recurrentes', importe: virtual, categoria: cfg.categoria, banco: cfg.banco,
-      subtitulo: cfg.redondeo ? `${formatEUR(real)} al mes, redondeado al múltiplo de 5 €` : `${formatEUR(real)} al mes`,
-    }];
-  }
-  return items.filter(r => r.importe > 0).map(r => ({
+  const fila = (r: Recurrente): AutoRow => ({
     key: `rec-${r.id}`, tipo, recurrenteId: r.id, concepto: r.nombre,
     importe: monthlyEquivalent(r),
     categoria: r.categoria || cfg.categoria, banco: r.banco || cfg.banco,
     cobroTexto: cobroTexto(r),
+    registro_tipo: r.registro_tipo ?? null,
     subtitulo: r.periodicidad === 'mensual' ? 'Recurrente mensual' : `${PERIODICIDAD_LABEL[r.periodicidad]} de ${formatEUR(r.importe)}, prorrateado`,
-  }));
+  });
+  const activos = items.filter(r => r.importe > 0);
+  if (cfg.desglose) return activos.map(fila);
+  // Modo total: los que completa un Registro van en su propia fila, como en el Mes
+  const resto = activos.filter(r => !vaAparte(r));
+  const real = totalMensualRecurrentes(resto);
+  const filas: AutoRow[] = [];
+  if (real > 0) {
+    filas.push({
+      key: 'rec', tipo, concepto: 'Recurrentes', importe: cfg.redondeo ? roundUp5(real) : real, categoria: cfg.categoria, banco: cfg.banco,
+      subtitulo: cfg.redondeo ? `${formatEUR(real)} al mes, redondeado al múltiplo de 5 €` : `${formatEUR(real)} al mes`,
+    });
+  }
+  return [...filas, ...activos.filter(vaAparte).map(fila)];
 }
 
 /** Cambia la categoría y el banco de un recurrente desde el Presupuesto (modo desglosado) */

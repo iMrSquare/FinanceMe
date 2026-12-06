@@ -15,11 +15,33 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { BankChip, CategoryBadge } from '@/components/ui/Chips';
 import { EmptyState } from '@/components/ui/Feedback';
 import { formatEUR, formatFechaCorta } from '@/lib/format';
+import Link from 'next/link';
+import RegistroBadge from '@/components/registros/RegistroBadge';
+import { REGISTRO_LABEL, type RegistroTipo } from '@/lib/recurrentes';
 
 export const MESES_NOMBRES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
-export interface MesGastoRow { id: number; concepto: string; comentario: string | null; fecha: string | null; importe: number; categoria: string | null; banco: string | null; cobrado?: number | boolean }
+export interface MesGastoRow { id: number; concepto: string; comentario: string | null; fecha: string | null; importe: number; categoria: string | null; banco: string | null; cobrado?: number | boolean;
+  /** Hogar: línea que completa un Registro de luz o agua */
+  registro_tipo?: RegistroTipo | null;
+  /** true si ya tiene el importe real del registro; false si aún es la previsión */
+  registro_vinculado?: boolean;
+  importe_previsto?: number | null;
+}
 export interface MesIngresoRow { id: number; concepto: string; comentario: string | null; fecha?: string | null; importe: number }
+
+/** Distintivo de la línea vinculada a un Registro y, si cambió, el importe previsto */
+function RegistroInfo({ g }: { g: MesGastoRow }) {
+  if (!g.registro_tipo) return null;
+  const previsto = g.registro_vinculado && g.importe_previsto != null && Math.abs(g.importe_previsto - g.importe) >= 0.005
+    ? g.importe_previsto : null;
+  return (
+    <>
+      <RegistroBadge tipo={g.registro_tipo} pendiente={!g.registro_vinculado} />
+      {previsto != null && <span className="text-[12px] whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>previsto {formatEUR(previsto)}</span>}
+    </>
+  );
+}
 export interface Opcion { nombre: string; color: string; icono?: string | null }
 
 type GastoKey = 'concepto' | 'fecha' | 'importe' | 'categoria' | 'banco';
@@ -208,7 +230,7 @@ export default function MesView(p: Props) {
                       <span className="flex items-center gap-3">
                         <CategoryBadge color={cat(g.categoria)?.color} icono={cat(g.categoria)?.icono} />
                         <span className="min-w-0">
-                          <span className="flex items-center gap-1.5 font-medium">{g.concepto}<CobradoCheck concepto={g.concepto} cobrado={!!g.cobrado} onToggle={toggleCobrado(g)} /></span>
+                          <span className="flex items-center gap-1.5 font-medium flex-wrap">{g.concepto}<CobradoCheck concepto={g.concepto} cobrado={!!g.cobrado} onToggle={toggleCobrado(g)} /><RegistroInfo g={g} /></span>
                           {g.comentario && <span className="block text-[13px] truncate max-w-xs" style={{ color: 'var(--text-muted)' }}>{g.comentario}</span>}
                         </span>
                       </span>
@@ -241,6 +263,7 @@ export default function MesView(p: Props) {
                         <CobradoCheck concepto={g.concepto} cobrado={!!g.cobrado} onToggle={toggleCobrado(g)} />
                       </span>
                       <span className="fm-list-meta">
+                        {g.registro_tipo && <RegistroInfo g={g} />}
                         <span>{formatFechaCorta(g.fecha)}</span>
                         {g.categoria && <span>{g.categoria}</span>}
                         {g.banco && <BankChip nombre={g.banco} color={banco(g.banco)?.color} />}
@@ -383,12 +406,15 @@ export function SinMeses({ canEdit, texto, onCrear, children }: { canEdit: boole
 }
 
 // ── Formularios ─────────────────────────────────────────────────────────────
-export interface GastoForm { id?: number; concepto: string; importe: string; fecha: string; categoria: string; banco: string; comentario: string }
+export interface GastoForm { id?: number; concepto: string; importe: string; fecha: string; categoria: string; banco: string; comentario: string;
+  /** El importe lo pone un Registro: no se edita aquí */
+  registro?: { tipo: RegistroTipo; href: string } | null }
 export interface IngresoForm { id?: number; concepto: string; importe: string; fecha: string; comentario: string }
 
 const hoyISO = () => new Date().toISOString().split('T')[0];
 export const gastoVacio = (): GastoForm => ({ concepto: '', importe: '', fecha: hoyISO(), categoria: '', banco: '', comentario: '' });
-export const gastoAForm = (g: MesGastoRow): GastoForm => ({ id: g.id, concepto: g.concepto, importe: String(g.importe), fecha: g.fecha?.split('T')[0] ?? '', categoria: g.categoria ?? '', banco: g.banco ?? '', comentario: g.comentario ?? '' });
+export const gastoAForm = (g: MesGastoRow): GastoForm => ({ id: g.id, concepto: g.concepto, importe: String(g.importe), fecha: g.fecha?.split('T')[0] ?? '', categoria: g.categoria ?? '', banco: g.banco ?? '', comentario: g.comentario ?? '',
+  registro: g.registro_tipo && g.registro_vinculado ? { tipo: g.registro_tipo, href: `/hogar/modulos/registros#sec-${g.registro_tipo}` } : null });
 export const ingresoVacio = (): IngresoForm => ({ concepto: '', importe: '', fecha: '', comentario: '' });
 export const ingresoAForm = (i: MesIngresoRow): IngresoForm => ({ id: i.id, concepto: i.concepto, importe: String(i.importe), fecha: i.fecha?.split('T')[0] ?? '', comentario: i.comentario ?? '' });
 
@@ -410,7 +436,8 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
       <form onSubmit={e => { e.preventDefault(); if (valido) onSave(); }}>
         <Campo id="g-concepto" label="Concepto"><input id="g-concepto" className="fm-input" value={form.concepto} onChange={set('concepto')} placeholder="Ej: Supermercado" /></Campo>
         <div className="grid grid-cols-2 gap-3">
-          <Campo id="g-importe" label="Importe (€)"><input id="g-importe" className="fm-input" type="number" step="0.01" min="0" inputMode="decimal" value={form.importe} onChange={set('importe')} placeholder="0,00" /></Campo>
+          <Campo id="g-importe" label="Importe (€)"><input id="g-importe" className="fm-input" type="number" step="0.01" min="0" inputMode="decimal" value={form.importe} onChange={set('importe')} placeholder="0,00"
+            readOnly={!!form.registro} aria-describedby={form.registro ? 'g-importe-registro' : undefined} /></Campo>
           <Campo id="g-fecha" label="Fecha"><input id="g-fecha" className="fm-input" type="date" value={form.fecha} onChange={set('fecha')} /></Campo>
         </div>
         <div className="grid grid-cols-2 gap-3">
@@ -428,6 +455,13 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
           </Campo>
         </div>
         <Campo id="g-coment" label="Comentario"><input id="g-coment" className="fm-input" value={form.comentario} onChange={set('comentario')} placeholder="Opcional" /></Campo>
+        {form.registro && (
+          <p id="g-importe-registro" className="text-[13px] flex items-center gap-2 flex-wrap" style={{ color: 'var(--text-muted)' }}>
+            <RegistroBadge tipo={form.registro.tipo} />
+            <span>El importe viene del registro de {REGISTRO_LABEL[form.registro.tipo].toLowerCase()}; cámbialo en{' '}
+              <Link href={form.registro.href} className="font-medium underline" style={{ color: 'var(--accent-mode)' }}>Registros</Link>.</span>
+          </p>
+        )}
         <button type="submit" hidden />
       </form>
     </Modal>
