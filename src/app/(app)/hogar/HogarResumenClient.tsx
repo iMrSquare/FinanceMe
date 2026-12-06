@@ -61,7 +61,8 @@ export default function HogarResumenClient({
   const ingresosMes = actual?.totalIngresos ?? 0;
   const gastosMes = (actual?.totalGastos ?? 0) + (actual?.totalPrestamos ?? 0);
   // Lo que queda en cuenta: el ahorro neto del mes sale de la cuenta, pero no es un gasto
-  const balance = ingresosMes - gastosMes - (actual?.ahorroNeto ?? 0);
+  // (más lo que se dejó en cuenta al cerrar el mes anterior)
+  const balance = (actual?.saldoAnterior ?? 0) + ingresosMes - gastosMes - (actual?.ahorroNeto ?? 0);
 
   // Presupuesto mensual: fijos + recurrentes (el ahorro no es un gasto)
   const recCfg = autoConfigs.find(c => c.tipo === 'recurrentes') ?? { banco: null, categoria: null, redondeo: 1, desglose: 0 };

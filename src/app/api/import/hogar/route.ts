@@ -79,12 +79,13 @@ function runImport(
           db.prepare('DELETE FROM prestamos WHERE mes_id = ?').run(existing.id);
           db.prepare('DELETE FROM hucha_movimientos WHERE mes_id = ?').run(existing.id);
           if (m.bloqueado != null) db.prepare('UPDATE meses SET bloqueado = ? WHERE id = ?').run(m.bloqueado, existing.id);
+          if (m.cierre != null) db.prepare('UPDATE meses SET cierre = ? WHERE id = ?').run(m.cierre ? 1 : 0, existing.id);
           importado++;
         } else {
           duplicateMonthIds.add(m.id as number);
         }
       } else {
-        const res = db.prepare('INSERT INTO meses (nombre, mes, anio, bloqueado) VALUES (?, ?, ?, ?)').run(m.nombre, m.mes, m.anio, m.bloqueado ?? 0);
+        const res = db.prepare('INSERT INTO meses (nombre, mes, anio, bloqueado, cierre) VALUES (?, ?, ?, ?, ?)').run(m.nombre, m.mes, m.anio, m.bloqueado ?? 0, m.cierre ? 1 : 0);
         mesIdMap[m.id as number] = Number(res.lastInsertRowid);
         importado++;
       }

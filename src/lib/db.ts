@@ -581,6 +581,15 @@ function runMigrations(db: Database.Database) {
     })();
   }
 
+  // Cierre del mes: 1 cuando ya se decidió qué hacer con lo que queda en cuenta
+  try { db.exec('ALTER TABLE meses ADD COLUMN cierre INTEGER NOT NULL DEFAULT 0'); } catch { /* already exists */ }
+  // El «Saldo del mes anterior» cuenta desde el último mes vencido al estrenarlo: los meses
+  // anteriores se quedan como estaban y no se pregunta por ellos
+  if (!db.prepare("SELECT value FROM app_settings WHERE key = 'cierre_desde'").get()) {
+    const hoy = new Date();
+    db.prepare("INSERT INTO app_settings (key, value) VALUES ('cierre_desde', ?)").run(String(hoy.getFullYear() * 12 + hoy.getMonth() - 1));
+  }
+
   // Seed default admin user if no users exist
   const userCount = (db.prepare('SELECT COUNT(*) as n FROM users').get() as { n: number }).n;
   if (userCount === 0) {
@@ -601,6 +610,8 @@ export interface Mes {
   bloqueado: number;
   /** 1 si ya se aplicó (o no procede) el bloqueo automático del mes vencido */
   autobloqueado: number;
+  /** 1 si ya se decidió qué hacer con lo que quedó en cuenta al cerrar el mes */
+  cierre: number;
 }
 
 export interface Ingreso {
@@ -749,7 +760,97 @@ export function getOrCreateMes(mes: number, anio: number): Mes {
 }
 
 export function setMesBloqueado(mesId: number, bloqueado: boolean): void {
-  getDb().prepare('UPDATE meses SET bloqueado = ?, autobloqueado = 1 WHERE id = ?').run(bloqueado ? 1 : 0, mesId);
+  // Desbloquear a mano reabre el cierre: al volver a bloquearlo se decide otra vez con lo que quede
+  getDb().prepare(`UPDATE meses SET bloqueado = ?, autobloqueado = 1${bloqueado ? '' : ', cierre = 0'} WHERE id = ?`).run(bloqueado ? 1 : 0, mesId);
+}
+
+// ── Hogar: cierre del mes y «Saldo del mes anterior» ──────────────────────
+
+export interface CuentaMes {
+  mes_id: number; mes: number; anio: number; nombre: string; bloqueado: boolean;
+  /** Lo que se dejó en cuenta al cerrar el mes anterior (0 si no se decidió o no aplica) */
+  saldoAnterior: number;
+  /** Saldo anterior + ingresos − gastos − ahorro neto */
+  queda: number;
+  /** Ya se decidió qué hacer con lo que queda */
+  cerrado: boolean;
+  /** El mes es posterior al estreno del cierre: se pregunta por él */
+  aplica: boolean;
+}
+
+const claveMes = (mes: number, anio: number) => anio * 12 + (mes - 1);
+
+/** Cuenta de cada mes, en orden: el saldo arrastrado encadena los meses cerrados */
+export function getCuentaMeses(): Map<number, CuentaMes> {
+  const db = getDb();
+  const desde = Number((db.prepare("SELECT value FROM app_settings WHERE key = 'cierre_desde'").get() as { value: string } | undefined)?.value ?? 0);
+  const rows = db.prepare(`
+    SELECT m.id, m.mes, m.anio, m.nombre, m.bloqueado, m.cierre,
+      COALESCE((SELECT SUM(aportacion) FROM ingresos WHERE mes_id = m.id), 0)
+      - COALESCE((SELECT SUM(importe) FROM gastos WHERE mes_id = m.id), 0)
+      - COALESCE((SELECT SUM(importe) FROM hucha_movimientos WHERE mes_id = m.id), 0) AS neto
+    FROM meses m ORDER BY m.anio, m.mes
+  `).all() as Array<{ id: number; mes: number; anio: number; nombre: string; bloqueado: number; cierre: number; neto: number }>;
+  const out = new Map<number, CuentaMes>();
+  let prev: (CuentaMes & { clave: number }) | null = null;
+  for (const r of rows) {
+    const clave = claveMes(r.mes, r.anio);
+    const aplica = clave >= desde;
+    const saldoAnterior: number = aplica && prev && prev.clave === clave - 1 && prev.aplica && prev.cerrado ? prev.queda : 0;
+    const c: CuentaMes = { mes_id: r.id, mes: r.mes, anio: r.anio, nombre: r.nombre, bloqueado: !!r.bloqueado,
+      saldoAnterior, queda: Math.round((saldoAnterior + r.neto) * 100) / 100, cerrado: !!r.cierre, aplica };
+    out.set(r.id, c);
+    prev = { ...c, clave };
+  }
+  return out;
+}
+
+/**
+ * Mes anterior bloqueado sin decidir qué hacer con lo que quedó en cuenta.
+ * Si no quedó nada, se da por cerrado sin preguntar.
+ */
+export function getCierrePendiente(mes: number, anio: number): CuentaMes | null {
+  const clave = claveMes(mes, anio) - 1;
+  const prev = [...getCuentaMeses().values()].find(c => claveMes(c.mes, c.anio) === clave);
+  if (!prev || !prev.aplica || prev.cerrado || !prev.bloqueado) return null;
+  if (Math.abs(prev.queda) < 0.005) {
+    getDb().prepare('UPDATE meses SET cierre = 1 WHERE id = ?').run(prev.mes_id);
+    return null;
+  }
+  return prev;
+}
+
+/**
+ * Cierra el mes: opcionalmente manda parte del sobrante a una hucha (o retira de una
+ * para cubrir el déficit) y lo que quede pasa al mes siguiente. También lo bloquea.
+ */
+export function cerrarMes(mesId: number, hucha: { hucha_id: number; importe: number } | null): { ok: true } | { error: string } {
+  const db = getDb();
+  return db.transaction(() => {
+    const c = getCuentaMeses().get(mesId);
+    if (!c) return { error: 'Mes no encontrado' };
+    if (hucha) {
+      const h = getHucha(hucha.hucha_id);
+      if (!h) return { error: 'Hucha no encontrada' };
+      const importe = Math.round(hucha.importe * 100) / 100;
+      if (!(importe > 0)) return { error: 'El importe debe ser mayor que 0' };
+      if (c.queda > 0 && importe > c.queda + 0.005) return { error: `Solo quedan ${c.queda.toFixed(2).replace('.', ',')} € en cuenta` };
+      if (c.queda < 0 && importe > -c.queda + 0.005) return { error: 'No hace falta retirar más que el déficit' };
+      if (c.queda < 0 && importe > h.saldo + 0.005) return { error: `«${h.nombre}» solo tiene ${h.saldo.toFixed(2).replace('.', ',')} €` };
+      if (Math.abs(c.queda) < 0.005) return { error: 'No queda nada en cuenta' };
+      const { mes: mesHoy, anio: anioHoy } = getMesActual();
+      const esActual = c.mes === mesHoy && c.anio === anioHoy;
+      const ultimo = new Date(c.anio, c.mes, 0).getDate();
+      const dia = esActual ? new Date().getDate() : ultimo;
+      const fecha = `${c.anio}-${String(c.mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+      createMovimiento(mesId, {
+        hucha_id: h.id, fecha, importe: c.queda > 0 ? importe : -importe,
+        comentario: c.queda > 0 ? 'Sobrante del mes' : 'Para cubrir el déficit del mes',
+      });
+    }
+    db.prepare('UPDATE meses SET cierre = 1, bloqueado = 1, autobloqueado = 1 WHERE id = ?').run(mesId);
+    return { ok: true as const };
+  })();
 }
 
 export function isMesBloqueado(mesId: number): boolean {
@@ -892,6 +993,8 @@ export interface MesBalance {
   saldoHuchas: number;
   /** Ingresos − gastos − préstamos (sin contar el ahorro) */
   balance: number;
+  /** Lo que se dejó en cuenta al cerrar el mes anterior */
+  saldoAnterior: number;
 }
 
 export function getBalanceHistory(limit = 6): MesBalance[] {
@@ -910,7 +1013,8 @@ export function getBalanceHistory(limit = 6): MesBalance[] {
     ORDER BY m.anio DESC, m.mes DESC
     LIMIT ?
   `).all(limit) as Array<{ id: number; nombre: string; mes: number; anio: number; totalIngresos: number; totalGastos: number; totalPrestamos: number; ahorroNeto: number; saldoHuchas: number }>;
-  return rows.map(r => ({ ...r, balance: r.totalIngresos - r.totalGastos - r.totalPrestamos })).reverse();
+  const cuenta = getCuentaMeses();
+  return rows.map(r => ({ ...r, balance: r.totalIngresos - r.totalGastos - r.totalPrestamos, saldoAnterior: cuenta.get(r.id)?.saldoAnterior ?? 0 })).reverse();
 }
 
 export interface GastoCatTotal {

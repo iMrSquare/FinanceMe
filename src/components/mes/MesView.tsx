@@ -133,7 +133,11 @@ interface Props {
     onEdit: (m: MesMovimientoRow) => void;
     onDelete: (m: MesMovimientoRow) => void;
     onToggleHecho: (m: MesMovimientoRow) => void;
+    /** Lo que se dejó en cuenta al cerrar el mes anterior (con signo) */
+    saldoAnterior?: number;
   };
+  /** Aviso sobre el resumen (p. ej. el cierre pendiente del mes anterior) */
+  aviso?: ReactNode;
 }
 
 /** Frase bajo «Queda en cuenta»: qué ha pasado con el dinero del mes */
@@ -182,7 +186,11 @@ export default function MesView(p: Props) {
   const balance = totalIngresos - totalGastos;
   const margen = totalIngresos > 0 ? Math.round((balance / totalIngresos) * 100) : null;
   const ahorro = p.huchas ? totalesAhorro(p.huchas.movimientos) : null;
-  const queda = balance - (ahorro?.neto ?? 0);
+  const saldoAnterior = p.huchas?.saldoAnterior ?? 0;
+  const quedaMes = balance - (ahorro?.neto ?? 0);
+  const queda = saldoAnterior + quedaMes;
+  const conAnterior = Math.abs(saldoAnterior) >= 0.005;
+  const nota = ahorro ? notaAhorro(balance, ahorro.aportado, ahorro.retirado, quedaMes) : '';
 
   return (
     <div>
@@ -219,13 +227,16 @@ export default function MesView(p: Props) {
         </>}
       />
 
+      {p.aviso}
       {ahorro ? (
         <Summary
           label="Queda en cuenta"
           value={formatEUR(queda, { signo: true })}
           tone={queda > 0.005 ? 'in' : queda < -0.005 ? 'out' : 'neutral'}
-          note={notaAhorro(balance, ahorro.aportado, ahorro.retirado, queda)}
+          note={conAnterior ? `${nota}; ${saldoAnterior > 0 ? 'más' : 'menos'} ${formatEUR(Math.abs(saldoAnterior))} del mes anterior` : nota}
           stats={[
+            ...(conAnterior ? [{ label: 'Saldo del mes anterior', value: formatEUR(saldoAnterior, { signo: true }), tone: (saldoAnterior < 0 ? 'out' : 'in') as 'out' | 'in',
+              sub: saldoAnterior > 0 ? 'Lo que se dejó en cuenta' : 'Déficit sin cubrir' }] : []),
             { label: 'Ingresos', value: formatEUR(totalIngresos), tone: 'in', sub: `${p.ingresos.length} entrada${p.ingresos.length !== 1 ? 's' : ''}` },
             { label: 'Gastos', value: formatEUR(totalGastos), tone: 'out', sub: `${p.gastos.length} concepto${p.gastos.length !== 1 ? 's' : ''}${p.gastos.length ? ` · ${cobrados} ya ${cobrados !== 1 ? 'han' : 'ha'} venido` : ''}` },
             { label: 'Ahorro neto', value: formatEUR(ahorro.neto, { signo: ahorro.neto !== 0 }), tone: ahorro.neto < 0 ? 'out' : 'saving',

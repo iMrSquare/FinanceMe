@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { getMeses, getMes, getGastos, getIngresos, getCategorias, getNombreMes, getHuchas, getMovimientosMes } from '@/lib/db';
+import { getMeses, getMes, getGastos, getIngresos, getCategorias, getNombreMes, getHuchas, getMovimientosMes, getCuentaMeses, getCierrePendiente } from '@/lib/db';
 import { seedDatabase } from '@/lib/seed';
 import { getSession, canEdit } from '@/lib/auth';
 import HogarMesPageClient from './HogarMesPageClient';
@@ -37,6 +37,8 @@ export default async function HogarMesDetallePage({ params }: Props) {
   const categoriasGasto = getCategorias('gasto');
   const categoriasBanco = getCategorias('prestamo');
   const nombre = getNombreMes(mes, anio);
+  const cuenta = mesObj ? getCuentaMeses().get(mesObj.id) : undefined;
+  const pendiente = mesObj ? getCierrePendiente(mes, anio) : null;
 
   return (
     <HogarMesPageClient
@@ -50,6 +52,9 @@ export default async function HogarMesDetallePage({ params }: Props) {
       categoriasBanco={categoriasBanco}
       meses={meses}
       nombre={nombre}
+      saldoAnterior={cuenta?.saldoAnterior ?? 0}
+      cierreAplica={!!cuenta?.aplica}
+      cierrePendiente={pendiente ? { mes_id: pendiente.mes_id, mes: pendiente.mes, anio: pendiente.anio, queda: pendiente.queda } : null}
       canEdit={canEdit(session?.role ?? 'visor')}
     />
   );
