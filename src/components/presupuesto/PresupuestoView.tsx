@@ -299,6 +299,8 @@ export default function PresupuestoView(p: Props) {
         )}
       </Section>
 
+      {/* En pantallas anchas, Ingresos fijos y Ahorro previsto lado a lado, mitad y mitad (como Ingresos y Huchas en el Mes) */}
+      <div className={p.ahorro?.seccion ? 'min-[1400px]:grid min-[1400px]:grid-cols-2 min-[1400px]:gap-6' : undefined}>
       <Section id="sec-ingresos-fijos" title="Ingresos fijos" count={p.ingresos.length} total={formatEUR(totalIngresos)} tone="in" toneTotal
         actions={p.canEdit ? <Button size="sm" variant="add" icon={<PlusIcon />} onClick={p.onAddIngreso} compactOnMobile>Añadir</Button> : undefined}>
         {p.loading ? <SkeletonRows rows={2} /> : p.ingresos.length === 0 ? (
@@ -349,6 +351,7 @@ export default function PresupuestoView(p: Props) {
         )}
       </Section>
       {p.ahorro?.seccion}
+      </div>
     </div>
   );
 }

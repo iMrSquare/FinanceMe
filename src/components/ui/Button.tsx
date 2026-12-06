@@ -8,7 +8,7 @@ type Size = 'md' | 'sm';
 const BASE = 'inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap rounded-[var(--radius-control)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-mode)] [&_svg]:w-4 [&_svg]:h-4 [&_svg]:shrink-0';
 const SIZES: Record<Size, string> = { md: 'min-h-11 px-4 text-[15px]', sm: 'min-h-9 px-3 text-sm' };
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-accent-mode text-on-accent hover:brightness-[.93]',
+  primary: 'bg-accent-mode text-on-accent hover:brightness-[.85] hover:shadow-[0_4px_12px_-4px_color-mix(in_srgb,var(--accent-mode)_60%,transparent)]',
   secondary: 'border border-[var(--btn-border)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--btn-hover)]',
   ghost: 'text-[var(--text-secondary)] hover:bg-[var(--btn-hover)] hover:text-[var(--text-primary)]',
   danger: 'border border-[var(--btn-border)] bg-[var(--bg-card)] text-money-out hover:bg-[color-mix(in_srgb,var(--money-out)_8%,transparent)]',

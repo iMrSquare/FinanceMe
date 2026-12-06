@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import {
   BankIcon, BellIcon, BoltIcon, CalendarIcon, GridIcon, HelpIcon, HomeIcon, LockIcon, PiggyIcon,
-  ReceiptIcon, RepeatIcon, SettingsIcon, TargetIcon, UploadIcon,
+  ReceiptIcon, RepeatIcon, SettingsIcon, ShieldIcon, TargetIcon, UploadIcon,
 } from '@/components/icons';
 
 const ChartIcon = ({ className }: { className?: string }) => (
@@ -289,16 +289,51 @@ export const GRUPOS: Grupo[] = [
       {
         id: 'configuracion',
         titulo: 'Configuración',
-        resumen: 'Tu perfil, tu contraseña, la apariencia y tus copias de seguridad.',
+        resumen: 'Tu perfil, tu cuenta, el tema y tus copias de seguridad.',
         icono: SettingsIcon,
         bloques: [
           {
             lista: [
-              '**Mi perfil**: tu foto, tu nombre y tu usuario.',
-              '**Mi cuenta**: cambia tu contraseña y vuelve a ver el tutorial de bienvenida.',
-              '**Apariencia**: el tema, el modo claro, oscuro o el del sistema, el color de acento y qué espacio se abre al iniciar sesión.',
+              '**Perfil**: tu foto, tu nombre y tu usuario.',
+              '**Cuenta**: cambia tu contraseña, y activa la verificación en dos pasos.',
+              '**Tema**: el tema, el modo claro, oscuro o el del sistema, el color de acento y qué espacio se abre al iniciar sesión.',
               '**Importar y exportar**: descarga tus datos personales en un archivo JSON o recupéralos. Los administradores también tienen aquí la copia de seguridad de Hogar.',
               '**Usuarios** y **Actualizaciones** (solo administradores): crea y gestiona usuarios y mantén la aplicación al día.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'dos-pasos',
+        titulo: 'Verificación en dos pasos',
+        resumen: 'Protege tu cuenta con un código de tu móvil además de la contraseña.',
+        icono: ShieldIcon,
+        bloques: [
+          {
+            parrafos: ['Con la verificación en dos pasos (2FA), al iniciar sesión te pediremos tu contraseña y después un código de 6 cifras que cambia cada 30 segundos. Necesitas una aplicación de autenticación, como Google Authenticator, Microsoft Authenticator, 1Password o Authy.'],
+          },
+          {
+            titulo: 'Cómo activarla',
+            pasos: [
+              'Ve a **Configuración › Cuenta** y pulsa **Activar** en la tarjeta **Verificación en dos pasos**.',
+              'Escanea el código QR con tu aplicación, o escribe la clave a mano si no puedes escanearlo.',
+              'Escribe el código de 6 cifras que te muestra la aplicación y pulsa **Activar**.',
+              'Guarda los **10 códigos de recuperación** en un sitio seguro: no se volverán a mostrar.',
+            ],
+          },
+          {
+            titulo: 'Si pierdes el móvil',
+            lista: [
+              'En el inicio de sesión, pulsa **Usar un código de recuperación** y escribe uno de tus códigos. Cada código solo sirve una vez.',
+              'Desde **Configuración › Cuenta** puedes generar 10 códigos nuevos; los anteriores dejan de valer.',
+              'Si tampoco tienes los códigos, pide a un administrador que te quite la verificación desde **Configuración › Usuarios**.',
+            ],
+          },
+          {
+            titulo: 'Para administradores',
+            lista: [
+              'En **Configuración › Usuarios**, el botón del escudo de cada usuario permite **obligarle** a usar la verificación en dos pasos.',
+              'Si es obligatoria y aún no la tiene, la próxima vez que entre tendrá que configurarla antes de seguir, y no podrá desactivarla.',
             ],
           },
         ],

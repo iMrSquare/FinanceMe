@@ -87,3 +87,39 @@ export async function requireEditor(): Promise<SessionUser | NextResponse> {
   if (!canEdit(session.role)) return NextResponse.json({ error: 'Sin permisos' }, { status: 403 });
   return session;
 }
+
+// ── Segundo paso del inicio de sesión ──
+// Tras la contraseña, si el usuario tiene la verificación en dos pasos, solo recibe esta cookie
+// de 5 minutos; la sesión de verdad se crea al validar el código.
+
+export const DOS_PASOS_COOKIE = 'fm-2fa';
+
+export const DOS_PASOS_COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: process.env.HTTPS === 'true',
+  sameSite: 'strict' as const,
+  path: '/api/auth/2fa',
+  maxAge: 60 * 5,
+};
+
+export async function crearTokenDosPasos(userId: number): Promise<string> {
+  const { SignJWT } = await import('jose');
+  const { JWT_SECRET } = await import('./auth-edge');
+  return new SignJWT({ sub: String(userId), purpose: '2fa' })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime('5m')
+    .sign(JWT_SECRET);
+}
+
+export async function leerTokenDosPasos(token: string | undefined): Promise<number | null> {
+  if (!token) return null;
+  try {
+    const { jwtVerify } = await import('jose');
+    const { JWT_SECRET } = await import('./auth-edge');
+    const { payload } = await jwtVerify(token, JWT_SECRET);
+    return payload.purpose === '2fa' ? Number(payload.sub) : null;
+  } catch {
+    return null;
+  }
+}

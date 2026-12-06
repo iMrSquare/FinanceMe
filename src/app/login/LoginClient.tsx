@@ -9,6 +9,7 @@ const UserIcon = () => <svg {...svg} className="fm-login-icon"><circle cx="12" c
 const LockIcon = () => <svg {...svg} className="fm-login-icon"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>;
 const EyeIcon = () => <svg {...svg} width="18" height="18"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>;
 const EyeOffIcon = () => <svg {...svg} width="18" height="18"><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.8 9.8 0 0 0 5.4-1.6" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /><path d="m2 2 20 20" /></svg>;
+const ShieldIcon = () => <svg {...svg} className="fm-login-icon"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" /><path d="m9 12 2 2 4-4" /></svg>;
 const LogInIcon = () => <svg {...svg}><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /><polyline points="10 17 15 12 10 7" /><line x1="15" y1="12" x2="3" y2="12" /></svg>;
 const GitHubIcon = () => (
   <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
@@ -22,6 +23,10 @@ export default function LoginClient() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [verPassword, setVerPassword] = useState(false);
+  // Segundo paso: código de la app de autenticación o de recuperación
+  const [dosPasos, setDosPasos] = useState(false);
+  const [codigo, setCodigo] = useState('');
+  const [conRecuperacion, setConRecuperacion] = useState(false);
 
   useLayoutEffect(() => {
     // Capture whatever the app/server had set on <html> (theme, dark class, custom
@@ -59,12 +64,45 @@ export default function LoginClient() {
       let data: Record<string, unknown> = {};
       try { data = await res.json(); } catch { /* non-JSON response */ }
       if (!res.ok) { setError((data.error as string) ?? 'Error al iniciar sesión'); return; }
+      if (data.twoFactor) { setDosPasos(true); setCodigo(''); setConRecuperacion(false); return; }
       window.location.href = data.mustChangePassword ? '/cambiar-password' : ((data.inicio as string) ?? '/personal');
     } catch {
       setError('No se pudo conectar con el servidor');
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleCodigo(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/2fa/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: codigo }),
+      });
+      let data: Record<string, unknown> = {};
+      try { data = await res.json(); } catch { /* non-JSON response */ }
+      if (!res.ok) {
+        if (data.caducado) { setDosPasos(false); setPassword(''); }
+        setError((data.error as string) ?? 'No se pudo verificar el código');
+        return;
+      }
+      window.location.href = data.mustChangePassword ? '/cambiar-password' : ((data.inicio as string) ?? '/personal');
+    } catch {
+      setError('No se pudo conectar con el servidor');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function volver() {
+    setDosPasos(false);
+    setPassword('');
+    setCodigo('');
+    setError('');
   }
 
   return (
@@ -81,6 +119,53 @@ export default function LoginClient() {
         </header>
 
         <div className="fm-login-card">
+          {dosPasos ? (
+          <form onSubmit={handleCodigo} autoComplete="off" className="space-y-4">
+            <p className="text-center text-[15px] mb-6" style={{ color: 'var(--text-secondary)' }}>
+              {conRecuperacion
+                ? 'Escribe uno de tus códigos de recuperación. Cada código solo sirve una vez.'
+                : 'Escribe el código de 6 cifras de tu aplicación de autenticación.'}
+            </p>
+            <div>
+              <label htmlFor="codigo" className="fm-label">{conRecuperacion ? 'Código de recuperación' : 'Código de verificación'}</label>
+              <div className="fm-login-field">
+                <ShieldIcon />
+                <input
+                  key={conRecuperacion ? 'rec' : 'totp'}
+                  id="codigo"
+                  name="codigo"
+                  type="text"
+                  inputMode={conRecuperacion ? 'text' : 'numeric'}
+                  autoComplete="one-time-code"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  autoFocus
+                  maxLength={conRecuperacion ? 11 : 6}
+                  pattern={conRecuperacion ? undefined : '[0-9]{6}'}
+                  placeholder={conRecuperacion ? 'xxxxx-xxxxx' : '123456'}
+                  value={codigo}
+                  onChange={e => setCodigo(conRecuperacion ? e.target.value.toLowerCase() : e.target.value.replace(/\D/g, ''))}
+                  required
+                  className="fm-input tabular-nums tracking-[0.2em]"
+                />
+              </div>
+            </div>
+
+            {error && <p role="alert" className="text-sm font-medium text-money-out">{error}</p>}
+
+            <Button type="submit" variant="primary" disabled={loading} className="fm-login-submit w-full !mt-6" icon={loading ? undefined : <LogInIcon />}>
+              {loading ? 'Comprobando…' : 'Verificar'}
+            </Button>
+
+            <div className="flex items-center justify-between gap-3 pt-1 text-[13px]">
+              <button type="button" onClick={volver} className="fm-login-link">Volver</button>
+              <button type="button" onClick={() => { setConRecuperacion(v => !v); setCodigo(''); setError(''); }} className="fm-login-link">
+                {conRecuperacion ? 'Usar el código de la app' : 'Usar un código de recuperación'}
+              </button>
+            </div>
+          </form>
+          ) : (<>
           <p className="text-center text-[15px] mb-6" style={{ color: 'var(--text-secondary)' }}>Inicia sesión para gestionar tus finanzas</p>
 
           <form onSubmit={handleSubmit} action="/api/auth/login" method="post" autoComplete="on" className="space-y-4">
@@ -133,6 +218,7 @@ export default function LoginClient() {
               {loading ? 'Entrando…' : 'Iniciar sesión'}
             </Button>
           </form>
+          </>)}
         </div>
 
         <footer className="mt-8 flex items-center justify-center gap-3 text-[13px]" style={{ color: 'var(--text-muted)' }}>

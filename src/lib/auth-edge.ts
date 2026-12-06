@@ -47,6 +47,8 @@ export async function createToken(user: SessionUser): Promise<string> {
 export async function verifyToken(token: string): Promise<SessionUser | null> {
   try {
     const { payload } = await jwtVerify(token, JWT_SECRET);
+    // Los tokens con propósito (p. ej. el del segundo paso del 2FA) no son sesiones
+    if (payload.purpose) return null;
     return {
       id: Number(payload.sub),
       username: payload.username as string,

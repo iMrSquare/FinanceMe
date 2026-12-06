@@ -439,6 +439,17 @@ function runMigrations(db: Database.Database) {
   // v0.1.3: modo (Personal u Hogar) con el que se abre la aplicación al iniciar sesión
   try { db.exec("ALTER TABLE users ADD COLUMN modo_inicio TEXT NOT NULL DEFAULT 'personal'"); } catch { /* ya existe */ }
 
+  // Verificación en dos pasos (TOTP): clave activa, clave pendiente de confirmar, si está activada,
+  // si el administrador la obliga, hashes de los códigos de recuperación y último paso usado (evita reutilizar un código)
+  for (const sql of [
+    'ALTER TABLE users ADD COLUMN totp_secret TEXT',
+    'ALTER TABLE users ADD COLUMN totp_pending TEXT',
+    'ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN totp_required INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN totp_recovery TEXT',
+    'ALTER TABLE users ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT 0',
+  ]) { try { db.exec(sql); } catch { /* ya existe */ } }
+
   // Migration: add banco column to personal_gastos_mes
   try { db.exec('ALTER TABLE personal_gastos_mes ADD COLUMN banco TEXT'); } catch {}
 
@@ -1452,6 +1463,13 @@ export interface DbUser {
   accent_personal: string | null;
   accent_hogar: string | null;
   modo_inicio: 'personal' | 'hogar';
+  totp_secret: string | null;
+  totp_pending: string | null;
+  totp_enabled: number;
+  totp_required: number;
+  /** JSON con los hashes sha256 de los códigos de recuperación que quedan */
+  totp_recovery: string | null;
+  totp_last_step: number;
   created_at: string;
 }
 
@@ -1461,6 +1479,8 @@ export interface PublicUser {
   username: string;
   role: 'admin' | 'editor' | 'visor';
   avatar_url: string | null;
+  totp_enabled: number;
+  totp_required: number;
   created_at: string;
 }
 
@@ -1476,7 +1496,7 @@ export function getUserById(id: number): DbUser | null {
 
 export function getAllUsers(): PublicUser[] {
   const db = getDb();
-  return db.prepare('SELECT id, nombre, username, role, avatar_url, created_at FROM users ORDER BY created_at ASC').all() as PublicUser[];
+  return db.prepare('SELECT id, nombre, username, role, avatar_url, totp_enabled, totp_required, created_at FROM users ORDER BY created_at ASC').all() as PublicUser[];
 }
 
 export function createUser(nombre: string, username: string, passwordHash: string, role: 'admin' | 'editor' | 'visor'): void {
@@ -1562,6 +1582,34 @@ export function toSessionUser(u: DbUser): SessionUser {
     accentHogar: u.accent_hogar,
     modoInicio: u.modo_inicio === 'hogar' ? 'hogar' : 'personal',
   };
+}
+
+// ── Verificación en dos pasos ──
+
+export function setTotpPending(id: number, secret: string): void {
+  getDb().prepare('UPDATE users SET totp_pending = ? WHERE id = ?').run(secret, id);
+}
+
+/** Confirma la clave pendiente: pasa a ser la activa, con sus códigos de recuperación */
+export function enableTotp(id: number, secret: string, recoveryHashes: string[], step: number): void {
+  getDb().prepare('UPDATE users SET totp_secret = ?, totp_pending = NULL, totp_enabled = 1, totp_recovery = ?, totp_last_step = ? WHERE id = ?')
+    .run(secret, JSON.stringify(recoveryHashes), step, id);
+}
+
+export function disableTotp(id: number): void {
+  getDb().prepare('UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_enabled = 0, totp_recovery = NULL, totp_last_step = 0 WHERE id = ?').run(id);
+}
+
+export function setTotpRecovery(id: number, recoveryHashes: string[]): void {
+  getDb().prepare('UPDATE users SET totp_recovery = ? WHERE id = ?').run(JSON.stringify(recoveryHashes), id);
+}
+
+export function setTotpLastStep(id: number, step: number): void {
+  getDb().prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(step, id);
+}
+
+export function setTotpRequired(id: number, required: boolean): void {
+  getDb().prepare('UPDATE users SET totp_required = ? WHERE id = ?').run(required ? 1 : 0, id);
 }
 
 export function updateUserModoInicio(id: number, modo: 'personal' | 'hogar'): void {

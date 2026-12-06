@@ -5,7 +5,7 @@ import Button from '@/components/ui/Button';
 import { FormError } from '@/components/ui/SettingsCard';
 
 const CHECKS: { test: (p: string) => boolean; label: string }[] = [
-  { test: p => p.length >= 8, label: '8 caracteres mínimo' },
+  { test: p => p.length >= 12, label: '12 caracteres mínimo' },
   { test: p => /[a-z]/.test(p), label: 'Una minúscula' },
   { test: p => /[A-Z]/.test(p), label: 'Una mayúscula' },
   { test: p => /[0-9]/.test(p), label: 'Un número' },

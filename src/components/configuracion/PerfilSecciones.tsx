@@ -2,14 +2,14 @@
 import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import type { SessionUser } from '@/lib/auth';
-import { useTutorial } from '@/components/TutorialProvider';
-import { HelpIcon, LockIcon } from '@/components/icons';
+import { LockIcon } from '@/components/icons';
 import AppearanceCard from '@/components/AppearanceCard';
 import PasswordForm from '@/components/PasswordForm';
 import Button from '@/components/ui/Button';
 import SettingsCard, { FormError } from '@/components/ui/SettingsCard';
 import { useToast } from '@/components/ui/Feedback';
 import CopiaDatos from './CopiaDatos';
+import DosPasosCard, { type EstadoDosPasos } from './DosPasosCard';
 
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Administrador',
@@ -23,14 +23,15 @@ interface Props {
   /** En Importar y exportar, también la copia de Hogar (solo administradores) */
   copiaHogar: boolean;
   seccion: 'perfil' | 'cuenta' | 'apariencia' | 'datos';
+  /** Estado de la verificación en dos pasos (pestaña Cuenta) */
+  dosPasos: EstadoDosPasos;
 }
 
-/** Pestañas de Configuración que son de cada usuario: perfil, cuenta, apariencia e importar/exportar */
-export default function PerfilSecciones({ session, hogarDisponible, copiaHogar, seccion }: Props) {
+/** Pestañas de Configuración que son de cada usuario: perfil, cuenta, tema e importar/exportar */
+export default function PerfilSecciones({ session, hogarDisponible, copiaHogar, seccion, dosPasos }: Props) {
   const router = useRouter();
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
-  const tutorial = useTutorial();
 
   const [nombre, setNombre] = useState(session.nombre);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(session.avatarUrl);
@@ -126,11 +127,10 @@ export default function PerfilSecciones({ session, hogarDisponible, copiaHogar, 
 
       {seccion === 'cuenta' && (
         <>
-          <SettingsCard title="Contraseña" description="Usa al menos 8 caracteres con mayúsculas, minúsculas, números y un símbolo." icon={<LockIcon />}>
+          <SettingsCard title="Contraseña" description="Usa al menos 12 caracteres con mayúsculas, minúsculas, números y un símbolo." icon={<LockIcon />}>
             <PasswordForm onSuccess={() => toast('Contraseña cambiada')} />
           </SettingsCard>
-          <SettingsCard title="Tutorial" description="Vuelve a ver la guía de bienvenida con el flujo de trabajo recomendado."
-            icon={<HelpIcon />} actions={<Button size="sm" onClick={() => tutorial.open()}>Ver tutorial</Button>} />
+          <DosPasosCard estado={dosPasos} />
         </>
       )}
 

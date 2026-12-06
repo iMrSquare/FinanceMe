@@ -10,7 +10,7 @@ export default function AppearanceCard({ session, hogarDisponible }: Props) {
   const a = useAppearance(session);
 
   return (
-    <SettingsCard title="Apariencia" icon={<SunIcon />}
+    <SettingsCard title="Tema" icon={<SunIcon />}
       description="Tema, modo claro u oscuro, color de acento y modo con el que se abre la aplicación.">
       <div className="space-y-5">
         <div>

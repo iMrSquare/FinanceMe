@@ -10,7 +10,8 @@ import Button, { IconButton } from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import SettingsCard, { FormError } from '@/components/ui/SettingsCard';
 import { useToast } from '@/components/ui/Feedback';
-import { TrashIcon } from '@/components/icons';
+import { ShieldIcon, TrashIcon } from '@/components/icons';
+import Switch from '@/components/ui/Switch';
 import UpdatesCard from '@/components/UpdatesCard';
 import type { UpdateInfo } from '@/lib/updates';
 
@@ -67,6 +68,9 @@ export default function AdminSecciones({ users: initialUsers, currentUserId, upd
   const [resetPassword, setResetPassword] = useState('');
   const [resetting, setResetting] = useState(false);
   const [resetErr, setResetErr] = useState('');
+  const [dosPasosId, setDosPasosId] = useState<number | null>(null);
+  const [guardandoDosPasos, setGuardandoDosPasos] = useState(false);
+  const dosPasosTarget = users.find(u => u.id === dosPasosId) ?? null;
 
   const [nombre, setNombre] = useState('');
   const [username, setUsername] = useState('');
@@ -163,6 +167,29 @@ export default function AdminSecciones({ users: initialUsers, currentUserId, upd
     }
   }
 
+  /** Obliga o deja opcional el 2FA de un usuario, o se lo quita */
+  async function cambiarDosPasos(u: PublicUser, cambio: { totpRequired?: boolean; quitarTotp?: true }) {
+    setGuardandoDosPasos(true);
+    try {
+      const res = await fetch('/api/users', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: u.id, ...cambio }),
+      });
+      const data = await res.json();
+      if (!res.ok) { toast(data.error ?? 'No se pudo guardar', 'error'); return; }
+      setUsers(list => list.map(x => x.id !== u.id ? x : {
+        ...x,
+        ...(cambio.totpRequired !== undefined ? { totp_required: cambio.totpRequired ? 1 : 0 } : {}),
+        ...(cambio.quitarTotp ? { totp_enabled: 0 } : {}),
+      }));
+      toast(cambio.quitarTotp ? `Verificación en dos pasos quitada a ${u.nombre}`
+        : cambio.totpRequired ? `${u.nombre} tendrá que usar la verificación en dos pasos` : `La verificación en dos pasos es opcional para ${u.nombre}`);
+    } finally {
+      setGuardandoDosPasos(false);
+    }
+  }
+
   return (
     <div className="max-w-3xl space-y-5">
       {seccion === 'usuarios' && (
@@ -183,7 +210,11 @@ export default function AdminSecciones({ users: initialUsers, currentUserId, upd
                 <p className="font-medium truncate" style={{ color: 'var(--text-primary)' }}>
                   {u.nombre}{u.id === currentUserId && <span className="font-normal" style={{ color: 'var(--text-muted)' }}> (tú)</span>}
                 </p>
-                <p className="text-[13px] truncate" style={{ color: 'var(--text-muted)' }}>@{u.username}</p>
+                <p className="text-[13px] truncate" style={{ color: 'var(--text-muted)' }}>
+                  @{u.username}
+                  {u.totp_enabled ? <span className="fm-2fa-estado fm-2fa-on ml-2 !min-h-[18px] !text-[11px]">2FA</span>
+                    : u.totp_required ? <span className="fm-2fa-estado ml-2 !min-h-[18px] !text-[11px]">2FA pendiente</span> : null}
+                </p>
               </div>
               {/* En móvil el rol baja a su propia línea, a todo el ancho */}
               <div className="order-last sm:order-none basis-full sm:basis-auto flex items-center gap-2 sm:block pl-[52px] sm:pl-0">
@@ -208,6 +239,9 @@ export default function AdminSecciones({ users: initialUsers, currentUserId, upd
                 </select>
               </div>
               <div className="flex shrink-0">
+                <IconButton label={`Verificación en dos pasos de ${u.nombre}`} onClick={() => setDosPasosId(u.id)}>
+                  <ShieldIcon />
+                </IconButton>
                 <IconButton label={`Restablecer contraseña de ${u.nombre}`} onClick={() => { setResetTarget(u); setResetPassword(''); setResetErr(''); }}>
                   <KeyIcon />
                 </IconButton>
@@ -311,6 +345,41 @@ export default function AdminSecciones({ users: initialUsers, currentUserId, upd
               </Button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {dosPasosTarget && (
+        <Modal title="Verificación en dos pasos" onClose={() => setDosPasosId(null)} width="480px"
+          footer={<Button onClick={() => setDosPasosId(null)}>Cerrar</Button>}>
+          <div className="space-y-5">
+            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+              <strong className="font-semibold" style={{ color: 'var(--text-primary)' }}>{dosPasosTarget.nombre}</strong>{' '}
+              {dosPasosTarget.totp_enabled ? 'la tiene activada.' : 'no la tiene activada.'}
+            </p>
+            <Switch checked={!!dosPasosTarget.totp_required} disabled={guardandoDosPasos}
+              onChange={v => cambiarDosPasos(dosPasosTarget, { totpRequired: v })}
+              label="Obligar a usarla"
+              description={dosPasosTarget.totp_enabled
+                ? 'No podrá desactivarla desde su cuenta.'
+                : 'La próxima vez que entre tendrá que configurarla antes de seguir.'} />
+            {!!dosPasosTarget.totp_enabled && (
+              <div className="pt-4 border-t" style={{ borderColor: 'var(--divider)' }}>
+                <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>¿Ha perdido el móvil y sus códigos?</p>
+                <p className="text-[13px] mt-0.5 mb-3" style={{ color: 'var(--text-muted)' }}>
+                  Quítale la verificación para que pueda entrar solo con su contraseña{dosPasosTarget.totp_required ? ' y vuelva a configurarla' : ''}.
+                </p>
+                <Button size="sm" variant="danger" disabled={guardandoDosPasos}
+                  onClick={() => setConfirmState({
+                    msg: `¿Quitar la verificación en dos pasos a ${dosPasosTarget.nombre}?`,
+                    detail: 'Su aplicación de autenticación y sus códigos de recuperación dejarán de valer.',
+                    label: 'Quitar',
+                    fn: async () => cambiarDosPasos(dosPasosTarget, { quitarTotp: true }),
+                  })}>
+                  Quitar la verificación
+                </Button>
+              </div>
+            )}
+          </div>
         </Modal>
       )}
 

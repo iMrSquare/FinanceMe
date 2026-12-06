@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
-import { getAllUsers, isHogarActivated } from '@/lib/db';
+import { getAllUsers, getUserById, isHogarActivated } from '@/lib/db';
+import { recuperacionRestante } from '@/lib/totp';
 import { getUpdateInfo } from '@/lib/updates';
 import { SECCIONES_CONFIG, type SeccionConfig } from '@/lib/configuracion';
 import PageHeader from '@/components/ui/PageHeader';
@@ -16,6 +17,12 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
   const esAdmin = session.role === 'admin';
 
   const secciones = SECCIONES_CONFIG.filter(s => !s.admin || esAdmin);
+  const dbUser = getUserById(session.id);
+  const dosPasos = {
+    activado: !!dbUser?.totp_enabled,
+    obligatorio: !!dbUser?.totp_required,
+    recuperacion: dbUser ? recuperacionRestante(dbUser).length : 0,
+  };
   const pedida = (await searchParams).seccion;
   const seccion: SeccionConfig = secciones.find(s => s.id === pedida)?.id ?? 'perfil';
 
@@ -33,7 +40,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
       </nav>
 
       {seccion === 'perfil' || seccion === 'cuenta' || seccion === 'apariencia' || seccion === 'datos'
-        ? <PerfilSecciones key={seccion} session={session} hogarDisponible={esAdmin || isHogarActivated()} copiaHogar={esAdmin} seccion={seccion} />
+        ? <PerfilSecciones key={seccion} session={session} hogarDisponible={esAdmin || isHogarActivated()} copiaHogar={esAdmin} seccion={seccion} dosPasos={dosPasos} />
         : <AdminSecciones key={seccion} users={getAllUsers()} currentUserId={session.id} updates={getUpdateInfo()} seccion={seccion} />}
 
     </div>

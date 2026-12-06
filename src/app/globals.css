@@ -584,6 +584,20 @@ select.fm-input {
 }
 .fm-label { display: block; font-size: 14px; font-weight: 500; margin-bottom: 6px; color: var(--text-secondary); }
 
+/* Verificación en dos pasos */
+.fm-2fa-estado { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  color: var(--text-muted); background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.fm-2fa-estado.fm-2fa-on { color: var(--money-in); background: color-mix(in srgb, var(--money-in) 12%, transparent); }
+.fm-2fa-pasos { list-style: decimal; padding-left: 1.25rem; display: grid; gap: 18px; font-size: 14px; color: var(--text-secondary); }
+.fm-2fa-pasos > li::marker { font-weight: 600; color: var(--text-primary); }
+.fm-2fa-qr { width: 184px; height: 184px; margin: 12px 0; padding: 8px; background: #ffffff; border-radius: 12px; border: 1px solid var(--border-card); }
+.fm-2fa-qr svg { width: 100%; height: 100%; display: block; }
+.fm-2fa-clave { display: inline-block; margin-top: 4px; padding: 6px 10px; border-radius: 8px; font-size: 14px; letter-spacing: .06em; word-break: break-all;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 6%, transparent); user-select: all; }
+.fm-2fa-codigos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; padding: 14px 16px; border-radius: 12px; border: 1px dashed var(--btn-border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; color: var(--text-primary); user-select: all; }
+@media (max-width: 380px) { .fm-2fa-codigos { grid-template-columns: 1fr; } }
+
 /* Aviso breve de confirmación */
 .fm-toast {
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 120;
@@ -953,6 +967,9 @@ select.fm-input {
 .fm-login .fm-login-submit { background: #143ddd; color: #ffffff; border-color: transparent; transition: background-color .15s ease, color .15s ease; }
 .fm-login .fm-login-submit:hover:not(:disabled) { background: #10b981; color: #0e1623; }
 .fm-login .fm-login-submit:focus-visible { outline: 2px solid #143ddd; outline-offset: 2px; }
+.fm-login-link { min-height: 32px; color: var(--text-muted); font-weight: 500; cursor: pointer; text-underline-offset: 3px; }
+.fm-login-link:hover { color: var(--text-primary); text-decoration: underline; }
+.fm-login-link:focus-visible { outline: 2px solid #143ddd; outline-offset: 2px; border-radius: 4px; }
 
 /* Barra rayada (estilo del prototipo): pista suave y relleno a rayas con el color --c */
 .fm-hatch { display: block; height: 10px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
@@ -1094,3 +1111,22 @@ html.dark { color-scheme: dark; }
 }
 /* Selector Personal | Hogar en el menú de la cuenta del móvil: el de escritorio, con botones táctiles de 44 px */
 .fm-seg.fm-seg-movil > button { height: 44px; font-size: 15px; }
+
+/* ── Hover de botones más visible ──
+   --btn-hover pasa a calcularse del texto sobre la tarjeta (antes era casi igual que el fondo en todos los temas).
+   :root:root:root gana a las reglas de tema ([data-theme="x"].dark) sin tocar cada una. */
+:root:root:root { --btn-hover: color-mix(in srgb, var(--text-primary) 10%, var(--bg-card)); }
+.fm-res-btn { transition: background-color .15s ease, border-color .15s ease; }
+.fm-res-btn:hover:not(:disabled) { border-color: color-mix(in srgb, var(--text-primary) 28%, transparent); }
+.fm-btn-add { transition: background-color .15s ease, box-shadow .15s ease; }
+.fm-btn-add:hover:not(:disabled) {
+  opacity: 1; background: color-mix(in srgb, var(--text-primary) 80%, var(--bg-page));
+  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--text-primary) 45%, transparent);
+}
+.fm-mes-flecha { transition: color .15s ease, background-color .15s ease; }
+.fm-mes-flecha:not(:disabled):hover { background: color-mix(in srgb, var(--text-primary) 10%, transparent); }
+.fm-seg > button:hover:not([aria-pressed="true"]):not(:disabled),
+.fm-est-periodos > button:hover:not([aria-pressed="true"]),
+.fm-config-tab:hover:not([aria-current="page"]) { background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.fm-side-item:hover:not([aria-current="page"]) { background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
+.fm-side-task-btn:hover, .fm-side-round:hover { border-color: color-mix(in srgb, var(--text-primary) 28%, transparent); }

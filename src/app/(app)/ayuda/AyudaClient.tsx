@@ -73,7 +73,7 @@ export default function AyudaClient() {
         <section className="fm-card fm-ayuda-inicio" aria-label="Tutorial">
           <div className="min-w-0">
             <h2>¿Empiezas ahora?</h2>
-            <p>El tutorial de bienvenida te guía paso a paso: tu foto, la apariencia y las partes básicas de la aplicación.</p>
+            <p>El tutorial de bienvenida te guía paso a paso: tu foto, el tema y las partes básicas de la aplicación.</p>
           </div>
           <div className="flex flex-wrap gap-2 shrink-0">
             <Button variant="primary" onClick={() => tutorial.open()}>Iniciar el tutorial</Button>

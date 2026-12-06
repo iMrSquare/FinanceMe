@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession, hashPassword } from '@/lib/auth';
-import { getAllUsers, createUser, deleteUser, countAdminUsers, getUserById, updateUserRole, resetUserPassword } from '@/lib/db';
+import { getAllUsers, createUser, deleteUser, countAdminUsers, getUserById, updateUserRole, resetUserPassword, setTotpRequired, disableTotp } from '@/lib/db';
 import { validateUsername, validatePassword } from '@/lib/validation';
 
 export async function GET() {
@@ -45,7 +45,7 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: 'Sin permisos' }, { status: 403 });
   }
 
-  const { id, role, password } = await request.json();
+  const { id, role, password, totpRequired, quitarTotp } = await request.json();
   if (!id) return NextResponse.json({ error: 'ID requerido' }, { status: 400 });
 
   const target = getUserById(id);
@@ -66,6 +66,10 @@ export async function PATCH(request: NextRequest) {
     if (passwordErr) return NextResponse.json({ error: passwordErr }, { status: 400 });
     resetUserPassword(id, hashPassword(password));
   }
+
+  // Verificación en dos pasos: obligarla (o dejarla opcional) y quitarla si el usuario ha perdido el móvil
+  if (totpRequired !== undefined) setTotpRequired(id, !!totpRequired);
+  if (quitarTotp === true) disableTotp(id);
 
   return NextResponse.json({ ok: true });
 }
