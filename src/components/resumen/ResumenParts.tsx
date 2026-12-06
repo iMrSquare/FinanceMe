@@ -20,14 +20,40 @@ const DIAS_SEMANA = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'];
 const DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 
 /** «Ingresos X · Gastos Y» sin partir los importes */
-export function IngresosGastos({ ingresos, gastos }: { ingresos: number; gastos: number }) {
+export function IngresosGastos({ ingresos, gastos, previo }: { ingresos: number; gastos: number; previo?: { ingresos: number; gastos: number } | null }) {
   return (
     <>
-      <span className="whitespace-nowrap">Ingresos <span className="text-money-in font-medium">{formatEUR(ingresos)}</span></span>
-      {' · '}
-      <span className="whitespace-nowrap">Gastos <span className="text-money-out font-medium">{formatEUR(gastos)}</span></span>
+      <span className="whitespace-nowrap">Ingresos <span className="text-money-in font-medium">{formatEUR(ingresos)}</span>
+        {previo && <Variacion actual={ingresos} antes={previo.ingresos} subirEsBueno />}</span>
+      <span className="fm-ig-sep">{' · '}</span>
+      <span className="whitespace-nowrap">Gastos <span className="text-money-out font-medium">{formatEUR(gastos)}</span>
+        {previo && <Variacion actual={gastos} antes={previo.gastos} />}</span>
     </>
   );
+}
+
+/** Pastilla «▲ 12 %» frente al mes anterior; verde si el cambio es bueno */
+function Variacion({ actual, antes, subirEsBueno }: { actual: number; antes: number; subirEsBueno?: boolean }) {
+  if (antes <= 0) return null;
+  const pct = ((actual - antes) / antes) * 100;
+  const redondo = Math.round(Math.abs(pct) * 10) / 10;
+  if (redondo === 0) return <span className="fm-var" title="Igual que el mes anterior">= 0 %</span>;
+  const sube = pct > 0;
+  const bueno = sube === !!subirEsBueno;
+  const texto = `${redondo.toLocaleString('es-ES')} %`;
+  return (
+    <span className={`fm-var ${bueno ? 'fm-var-bien' : 'fm-var-mal'}`} title={`${sube ? 'Sube' : 'Baja'} ${texto} frente al mes anterior`}>
+      <span aria-hidden="true">{sube ? '▲' : '▼'}</span>
+      <span className="sr-only">{sube ? 'sube' : 'baja'}</span> {texto}
+    </span>
+  );
+}
+
+/** Cómo está el mes elegido respecto a hoy: -1 pasado, 0 en curso, 1 futuro */
+function respectoAHoy(anio: number, mes: number) {
+  const hoy = new Date();
+  const d = anio * 12 + mes - (hoy.getFullYear() * 12 + hoy.getMonth() + 1);
+  return d < 0 ? -1 : d > 0 ? 1 : 0;
 }
 
 export interface Pago { day: number; nombre: string; importe: number; tipo: 'gasto' | 'recurrente' }
@@ -38,9 +64,10 @@ const ChevronIcon = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentCo
 const ver = (href: string, texto: string) => <Button size="sm" variant="ghost" href={href} icon={<ChevronIcon />} className="flex-row-reverse !gap-1">{texto}</Button>;
 
 /* ── Calendario del mes: puntos en móvil, nombres en pantallas anchas ── */
-export function CalendarioPagos({ pagos }: { pagos: Pago[] }) {
+export function CalendarioPagos({ pagos, anio, mes }: { pagos: Pago[]; anio?: number; mes?: number }) {
   const hoy = new Date();
-  const [y, m] = [hoy.getFullYear(), hoy.getMonth()];
+  const [y, m] = [anio ?? hoy.getFullYear(), (mes ?? hoy.getMonth() + 1) - 1];
+  const rel = respectoAHoy(y, m + 1);
   const diasMes = new Date(y, m + 1, 0).getDate();
   const primero = (new Date(y, m, 1).getDay() + 6) % 7;
   const porDia: Record<number, Pago[]> = {};
@@ -59,8 +86,8 @@ export function CalendarioPagos({ pagos }: { pagos: Pago[] }) {
           {celdas.map((dia, i) => {
             if (!dia) return <li key={i} aria-hidden="true" />;
             const evs = porDia[dia] ?? [];
-            const esHoy = dia === hoy.getDate();
-            const pasado = dia < hoy.getDate();
+            const esHoy = rel === 0 && dia === hoy.getDate();
+            const pasado = rel < 0 || (rel === 0 && dia < hoy.getDate());
             return (
               <li key={i}
                 className="rounded-[var(--radius-control)] p-1 sm:p-1.5 min-h-11 sm:min-h-[62px] flex flex-col items-center sm:items-stretch"
@@ -100,20 +127,23 @@ export function CalendarioPagos({ pagos }: { pagos: Pago[] }) {
 }
 
 /* ── Próximos pagos de lo que queda de mes ── */
-export function ProximosPagos({ pagos, scope, max = 6 }: { pagos: Pago[]; scope: 'personal' | 'hogar'; max?: number }) {
+export function ProximosPagos({ pagos, scope, max = 6, anio, mes }: { pagos: Pago[]; scope: 'personal' | 'hogar'; max?: number; anio?: number; mes?: number }) {
   const hoy = new Date();
-  const lista = pagos.filter(p => p.day >= hoy.getDate()).sort((a, b) => a.day - b.day);
+  const [y, m] = [anio ?? hoy.getFullYear(), (mes ?? hoy.getMonth() + 1) - 1];
+  // En el mes en curso, lo que queda por venir; en otro mes, todos sus pagos
+  const enCurso = respectoAHoy(y, m + 1) === 0;
+  const lista = pagos.filter(p => !enCurso || p.day >= hoy.getDate()).sort((a, b) => a.day - b.day);
   const total = lista.reduce((s, p) => s + p.importe, 0);
   return (
-    <Section id="res-proximos" title="Próximos pagos" count={lista.length} tone="out" actions={ver(`/${scope}/avisos`, 'Avisos')}>
+    <Section id="res-proximos" title={enCurso ? 'Próximos pagos' : `Pagos de ${MESES[m].toLowerCase()}`} count={lista.length} tone="out" actions={ver(`/${scope}/avisos`, 'Avisos')}>
       {lista.length === 0 ? (
-        <EmptyState icon={<BellIcon />} title="No quedan pagos este mes" text="Los pagos del Mes y de tus Recurrentes aparecen aquí según su fecha." />
+        <EmptyState icon={<BellIcon />} title={enCurso ? 'No quedan pagos este mes' : `No hay pagos con fecha en ${MESES[m].toLowerCase()}`} text="Los pagos del Mes y de tus Recurrentes aparecen aquí según su fecha." />
       ) : (
         <>
           <ul>
             {lista.slice(0, max).map((p, i) => {
-              const fecha = new Date(hoy.getFullYear(), hoy.getMonth(), p.day);
-              const dias = p.day - hoy.getDate();
+              const fecha = new Date(y, m, p.day);
+              const dias = enCurso ? p.day - hoy.getDate() : -1;
               return (
                 <li key={i} className="flex items-center gap-3 px-4 sm:px-5 py-2.5 border-b last:border-b-0" style={{ borderColor: 'var(--divider)' }}>
                   <span className="w-11 shrink-0 rounded-[var(--radius-control)] py-1 text-center" style={{ background: `color-mix(in srgb, ${colorPago(p.tipo)} 12%, transparent)`, color: colorPago(p.tipo) }}>
@@ -132,7 +162,7 @@ export function ProximosPagos({ pagos, scope, max = 6 }: { pagos: Pago[]; scope:
             })}
           </ul>
           <p className="px-4 sm:px-5 py-2.5 text-[13px] flex justify-between" style={{ color: 'var(--text-muted)', borderTop: '1px solid var(--divider)', background: 'var(--row-hover)' }}>
-            <span>{lista.length > max ? `Y ${lista.length - max} más` : 'Pendiente este mes'}</span>
+            <span>{lista.length > max ? `Y ${lista.length - max} más` : enCurso ? 'Pendiente este mes' : 'Total del mes'}</span>
             <span className="font-semibold tabular-nums" style={{ color: 'var(--text-secondary)' }}>{formatEUR(total)}</span>
           </p>
         </>

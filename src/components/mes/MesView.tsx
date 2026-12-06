@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import { PildoraMes } from '@/components/resumen/SelectorMes';
 import { SortableTh, useTableSort, type SortAccessor } from '@/components/SortableTable';
 import { CalendarIcon, LockIcon, PencilIcon, ReceiptIcon, TrashIcon, UnlockIcon, BanknoteIcon, UploadIcon } from '@/components/icons';
 import Button, { IconButton } from '@/components/ui/Button';
@@ -203,32 +204,30 @@ export default function MesView(p: Props) {
           </span>
         )}</span>}
         stackOnMobile
-        actions={<>
-          {/* Eliminar y candado lejos del selector y de «Nuevo mes» para evitar toques accidentales */}
+        actions={<div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
+          {/* Eliminar, lejos de «Nuevo mes» para evitar toques accidentales */}
           {p.canEdit && (
-            <IconButton label={p.bloqueado ? 'Desbloquea el mes para eliminarlo' : 'Eliminar mes'} onClick={() => setEliminar('aviso')} disabled={p.bloqueado}
-              className="!w-11 !h-11 border border-[var(--btn-border)] bg-[var(--bg-card)] hover:!text-money-out">
+            <button type="button" className="fm-res-btn fm-res-btn-peligro !w-10 !px-0" onClick={() => setEliminar('aviso')} disabled={p.bloqueado}
+              aria-label={p.bloqueado ? 'Desbloquea el mes para eliminarlo' : 'Eliminar mes'} title={p.bloqueado ? 'Desbloquea el mes para eliminarlo' : 'Eliminar mes'}>
               <TrashIcon />
-            </IconButton>
+            </button>
           )}
-          {p.canEdit && (
-            <IconButton label={p.bloqueado ? 'Desbloquear mes' : 'Bloquear mes'} onClick={p.onToggleBloqueo} disabled={p.togglingBloqueo}
-              className="!w-11 !h-11 border border-[var(--btn-border)] bg-[var(--bg-card)]" style={p.bloqueado ? { color: 'var(--money-out)' } : undefined}>
-              {p.bloqueado ? <LockIcon /> : <UnlockIcon />}
-            </IconButton>
-          )}
-          <label className="sr-only" htmlFor="selector-mes">Cambiar de mes</label>
-          <select id="selector-mes" className="fm-input !w-auto !min-h-11 !py-2 max-w-[170px] font-medium" value={p.mesActual} onChange={e => p.onSelectMes(e.target.value)}>
-            {p.meses.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
-          </select>
+          <PildoraMes id="selector-mes" className="fm-mes-sel-fila max-sm:order-first" opciones={p.meses} valor={p.mesActual} onCambiar={p.onSelectMes} />
           {puedeEditar && p.onImportar && (
-            <Button onClick={p.onImportar} compactOnMobile icon={<UploadIcon />} title="Importar un extracto del banco">Importar</Button>
+            <button type="button" className="fm-res-btn" onClick={p.onImportar} aria-label="Importar extracto" title="Importar un extracto del banco">
+              <UploadIcon /><span>Importar extracto</span>
+            </button>
           )}
           {p.canEdit && (
-            <Button onClick={p.onNuevoMes} compactOnMobile className="max-sm:!w-auto max-sm:!px-3"
-              icon={<span className="inline-flex items-center gap-0.5" aria-hidden="true"><PlusIcon /><CalendarIcon /></span>}>Nuevo mes</Button>
+            <button type="button" className="fm-res-btn" onClick={p.onToggleBloqueo} disabled={p.togglingBloqueo}
+              aria-label={p.bloqueado ? 'Desbloquear mes' : 'Bloquear mes'} style={p.bloqueado ? { color: 'var(--money-out)' } : undefined}>
+              {p.bloqueado ? <LockIcon /> : <UnlockIcon />}<span>{p.bloqueado ? 'Desbloquear' : 'Bloquear'}</span>
+            </button>
           )}
-        </>}
+          {p.canEdit && (
+            <Button variant="add" onClick={p.onNuevoMes} icon={<PlusIcon />} className="max-sm:ml-auto">Nuevo mes</Button>
+          )}
+        </div>}
       />
 
       {p.aviso}
@@ -264,7 +263,7 @@ export default function MesView(p: Props) {
 
       <Section id="sec-gastos" title="Gastos" count={p.gastos.length} total={formatEUR(totalGastos)} tone="out" toneTotal
         beforeTotal={p.gastos.length > 0 ? <div className="max-sm:hidden">{filtroPendientes}</div> : undefined}
-        actions={puedeEditar ? <Button size="sm" icon={<PlusIcon />} onClick={p.onAddGasto} compactOnMobile className="shrink-0">Añadir</Button> : undefined}>
+        actions={puedeEditar ? <Button size="sm" variant="add" icon={<PlusIcon />} onClick={p.onAddGasto} compactOnMobile className="shrink-0">Añadir</Button> : undefined}>
         {p.gastos.length === 0 ? (
           <EmptyState icon={<ReceiptIcon />} title="Aún no hay gastos este mes"
             text={puedeEditar ? 'Añade el primero. Al crear un mes también puedes importar los gastos fijos del Presupuesto.' : undefined}
@@ -351,8 +350,10 @@ export default function MesView(p: Props) {
         )}
       </Section>
 
+      {/* En pantallas anchas, Ingresos y Huchas lado a lado, mitad y mitad (antes no cabe la tabla de Huchas) */}
+      <div className={p.huchas ? 'min-[1400px]:grid min-[1400px]:grid-cols-2 min-[1400px]:gap-6' : undefined}>
       <Section id="sec-ingresos" title="Ingresos" count={p.ingresos.length} total={formatEUR(totalIngresos)} tone="in" toneTotal
-        actions={puedeEditar ? <Button size="sm" icon={<PlusIcon />} onClick={p.onAddIngreso} compactOnMobile>Añadir</Button> : undefined}>
+        actions={puedeEditar ? <Button size="sm" variant="add" icon={<PlusIcon />} onClick={p.onAddIngreso} compactOnMobile>Añadir</Button> : undefined}>
         {p.ingresos.length === 0 ? (
           <EmptyState icon={<BanknoteIcon />} title="Aún no hay ingresos este mes"
             action={puedeEditar ? <Button variant="primary" icon={<PlusIcon />} onClick={p.onAddIngreso}>Añadir ingreso</Button> : undefined} />
@@ -416,6 +417,7 @@ export default function MesView(p: Props) {
         <HuchasMesSection movimientos={p.huchas.movimientos} hayHuchas={p.huchas.hayHuchas} puedeEditar={puedeEditar}
           onAportar={p.huchas.onAportar} onRetirar={p.huchas.onRetirar} onEdit={p.huchas.onEdit} onDelete={p.huchas.onDelete} onToggleHecho={p.huchas.onToggleHecho} huchasHref={p.huchas.huchasHref} />
       )}
+      </div>
 
       {eliminar === 'aviso' && (
         <ConfirmDialog message={`¿Eliminar ${p.titulo}?`} confirmLabel="Continuar"

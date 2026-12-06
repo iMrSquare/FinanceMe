@@ -143,7 +143,7 @@ function Lista({ scope, kind, canEdit }: { scope: Scope; kind: Kind; canEdit: bo
           {titulo}
           {items && <span className="text-sm font-normal" style={{ color: 'var(--text-muted)' }}>{items.length}</span>}
         </h2>
-        {canEdit && <Button size="sm" icon={<PlusIcon />} onClick={nuevo}>{esCategoria ? 'Nueva' : 'Nuevo'}</Button>}
+        {canEdit && <Button size="sm" variant="add" icon={<PlusIcon />} onClick={nuevo}>{esCategoria ? 'Nueva' : 'Nuevo'}</Button>}
       </div>
       {items === null ? <SkeletonRows rows={4} /> : items.length === 0 ? (
         <EmptyState title={esCategoria ? 'Sin categorías' : 'Sin bancos'}

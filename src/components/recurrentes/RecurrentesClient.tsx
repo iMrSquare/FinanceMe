@@ -264,7 +264,7 @@ export default function RecurrentesClient({ scope, canEdit = true }: { scope: 'p
       <PageHeader
         title="Recurrentes"
         subtitle={scope === 'personal' ? 'Suscripciones y pagos con cobro periódico' : 'Pagos periódicos de la casa'}
-        actions={canEdit ? <Button variant="primary" icon={<PlusIcon />} onClick={nuevo} compactOnMobile>Nuevo recurrente</Button> : undefined}
+        actions={canEdit ? <Button variant="add" icon={<PlusIcon />} onClick={nuevo} compactOnMobile>Nuevo recurrente</Button> : undefined}
       />
 
       <Summary

@@ -338,7 +338,7 @@ export default function RegistroServicioView({ tipo, registros: init, companias:
           </>
         )}
         {canEdit && <IconButton label="Gestionar compañías" onClick={() => setModal({ tipo: 'companias' })}><SettingsIcon className="w-4 h-4" /></IconButton>}
-        {canEdit && <Button size="sm" icon={<PlusIcon />} onClick={() => setModal({ tipo: 'form', item: null })} compactOnMobile>Añadir</Button>}
+        {canEdit && <Button size="sm" variant="add" icon={<PlusIcon />} onClick={() => setModal({ tipo: 'form', item: null })} compactOnMobile>Añadir</Button>}
       </>}>
       {filas.length === 0 ? (
         <EmptyState icon={<cfg.Icon />} title={`Sin registros de ${cfg.titulo.toLowerCase()}`}

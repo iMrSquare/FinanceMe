@@ -203,7 +203,7 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
     <div>
       <div className="mb-3 lg:hidden"><BackToModulos href={`/${scope}/modulos`} /></div>
       <PageHeader title="Huchas" subtitle={scope === 'personal' ? 'Tu dinero apartado, separado por huchas' : 'El dinero apartado de la casa, separado por huchas'}
-        actions={canEdit ? <Button size="sm" variant="primary" icon={<PlusIcon />} onClick={nueva}>Nueva hucha</Button> : undefined} />
+        actions={canEdit ? <Button variant="add" icon={<PlusIcon />} onClick={nueva} compactOnMobile>Nueva hucha</Button> : undefined} />
 
       {lista.length > 0 && (
         <Summary label="Total en huchas" value={formatEUR(total)} tone="saving"

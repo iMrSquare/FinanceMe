@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
+/** «add»: píldora en contraste (blanca en oscuro, negra en claro) para «+ Añadir» y «Nuevo mes» */
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'add';
 type Size = 'md' | 'sm';
 
 const BASE = 'inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap rounded-[var(--radius-control)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-mode)] [&_svg]:w-4 [&_svg]:h-4 [&_svg]:shrink-0';
@@ -11,6 +12,7 @@ const VARIANTS: Record<Variant, string> = {
   secondary: 'border border-[var(--btn-border)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--btn-hover)]',
   ghost: 'text-[var(--text-secondary)] hover:bg-[var(--btn-hover)] hover:text-[var(--text-primary)]',
   danger: 'border border-[var(--btn-border)] bg-[var(--bg-card)] text-money-out hover:bg-[color-mix(in_srgb,var(--money-out)_8%,transparent)]',
+  add: 'fm-btn-add',
 };
 
 export function buttonClasses(variant: Variant = 'secondary', size: Size = 'md', extra = '') {

@@ -2330,7 +2330,8 @@ export interface PersonalMesEvolucion {
   saldoAnterior: number;
 }
 
-export function getPersonalEvolucion(userId: number, limit = 6): PersonalMesEvolucion[] {
+/** Los `limit` meses que acaban en `hasta` (por defecto, el mes en curso) */
+export function getPersonalEvolucion(userId: number, limit = 6, hasta?: { anio: number; mes: number }): PersonalMesEvolucion[] {
   const db = getDb();
   const ingresos = db.prepare('SELECT anio, mes, SUM(importe) AS total FROM personal_ingresos_mes WHERE user_id = ? GROUP BY anio, mes').all(userId) as { anio: number; mes: number; total: number }[];
   const gastos   = db.prepare('SELECT anio, mes, SUM(importe) AS total FROM personal_gastos_mes   WHERE user_id = ? GROUP BY anio, mes').all(userId) as { anio: number; mes: number; total: number }[];
@@ -2353,11 +2354,11 @@ export function getPersonalEvolucion(userId: number, limit = 6): PersonalMesEvol
     + movs.filter(r => r.anio * 12 + r.mes <= anio * 12 + mes).reduce((t, r) => t + r.hecho, 0);
   const cuenta = new Map([...getCuentaMeses({ userId }).values()].map(c => [`${c.anio}-${c.mes}`, c.saldoAnterior]));
 
-  // Generate last `limit` months ending at current month
+  // Los últimos `limit` meses hasta `hasta` (o el mes en curso)
   const result: PersonalMesEvolucion[] = [];
   const now = new Date();
-  let anio = now.getFullYear();
-  let mes  = now.getMonth() + 1;
+  let anio = hasta?.anio ?? now.getFullYear();
+  let mes  = hasta?.mes ?? now.getMonth() + 1;
 
   for (let i = 0; i < limit; i++) {
     const key = `${anio}-${mes}`;

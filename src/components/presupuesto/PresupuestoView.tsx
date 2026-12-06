@@ -136,8 +136,10 @@ export default function PresupuestoView(p: Props) {
         title="Presupuesto"
         subtitle="Gastos e ingresos fijos que se importan al crear cada mes"
         actions={<>
-          {p.onGestion && <Button onClick={p.onGestion} icon={<SettingsIcon />} compactOnMobile>Categorías y Bancos</Button>}
-          {p.canEdit && <Button variant="primary" onClick={p.onAddFijo} icon={<PlusIcon />} compactOnMobile>Nuevo gasto fijo</Button>}
+          {p.onGestion && (
+            <button type="button" className="fm-res-btn" onClick={p.onGestion} aria-label="Categorías y Bancos"><SettingsIcon /><span>Categorías y Bancos</span></button>
+          )}
+          {p.canEdit && <Button variant="add" onClick={p.onAddFijo} icon={<PlusIcon />} compactOnMobile>Nuevo gasto fijo</Button>}
         </>}
       />
 
@@ -298,7 +300,7 @@ export default function PresupuestoView(p: Props) {
       </Section>
 
       <Section id="sec-ingresos-fijos" title="Ingresos fijos" count={p.ingresos.length} total={formatEUR(totalIngresos)} tone="in" toneTotal
-        actions={p.canEdit ? <Button size="sm" icon={<PlusIcon />} onClick={p.onAddIngreso} compactOnMobile>Añadir</Button> : undefined}>
+        actions={p.canEdit ? <Button size="sm" variant="add" icon={<PlusIcon />} onClick={p.onAddIngreso} compactOnMobile>Añadir</Button> : undefined}>
         {p.loading ? <SkeletonRows rows={2} /> : p.ingresos.length === 0 ? (
           <EmptyState icon={<BanknoteIcon />} title="Sin ingresos fijos" text="Añade tu nómina u otros ingresos que se repiten cada mes."
             action={p.canEdit ? <Button variant="primary" icon={<PlusIcon />} onClick={p.onAddIngreso}>Añadir ingreso fijo</Button> : undefined} />

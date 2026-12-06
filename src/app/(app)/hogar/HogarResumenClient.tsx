@@ -1,6 +1,5 @@
 'use client';
 import PageHeader from '@/components/ui/PageHeader';
-import Button from '@/components/ui/Button';
 import Summary from '@/components/ui/Summary';
 import {
   CalendarioPagos, ProximosPagos, RecurrentesResumen, TopCategorias, RegistrosResumen, EvolucionChart, MESES, IngresosGastos, type Pago,
@@ -8,6 +7,8 @@ import {
 import { formatEUR } from '@/lib/format';
 import { importeVirtualRecurrentes, totalMensualRecurrentes } from '@/lib/recurrentes';
 import { billingDayInMonth } from '@/lib/billing';
+import SelectorMes, { BotonEstadisticas } from '@/components/resumen/SelectorMes';
+import type { MesRef } from '@/lib/mesesResumen';
 import type {
   Fijo, Hucha, HuchaMovimiento, Ahorro, Mes, Gasto, EstadisticasData, RegistroLuz, RegistroAgua, MesBalance, HogarRecurrente,
   PresupuestoAutoConfig, Categoria,
@@ -22,13 +23,15 @@ function recencyKey(r: { anio: number; fecha_lectura_fin: string | null; fecha_c
 const ultimo = <T extends { anio: number; fecha_lectura_fin: string | null; fecha_cobro: string | null; id: number }>(l: T[]) =>
   l.length ? [...l].sort((a, b) => recencyKey(b).localeCompare(recencyKey(a)))[0] : null;
 
-const EstadisticasIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
-  </svg>
-);
 
 interface Props {
+  /** Mes que enseña el Resumen y el mes en curso */
+  elegido: MesRef;
+  actual: MesRef;
+  opciones: MesRef[];
+  /** Totales del mes elegido y del anterior (null si no existen) */
+  balanceMes: MesBalance | null;
+  balancePrevio: MesBalance | null;
   anioActual: number;
   mesActual: Mes | null;
   mesGastos: Gasto[];
@@ -49,14 +52,15 @@ interface Props {
 }
 
 export default function HogarResumenClient({
-  anioActual, mesActual, mesGastos, fijosGasto, huchas, ahorro,
+  elegido, actual: mesHoy, opciones, balanceMes, balancePrevio, anioActual, mesActual, mesGastos, fijosGasto, huchas, ahorro,
   estadisticas, registrosLuz, registrosAgua, historial, ahorroAnio, movimientosMes, recurrentes, autoConfigs, categorias,
 }: Props) {
-  const hoy = new Date();
-  const mesNombre = MESES[hoy.getMonth()];
+  const mesNombre = MESES[elegido.mes - 1];
 
-  // Mes en curso
-  const actual = mesActual ? historial.find(h => h.id === mesActual.id) : undefined;
+  // Mes elegido y el anterior (para comparar)
+  const actual = balanceMes ?? undefined;
+  const previo = balancePrevio && (balancePrevio.totalIngresos > 0 || balancePrevio.totalGastos + balancePrevio.totalPrestamos > 0)
+    ? { ingresos: balancePrevio.totalIngresos, gastos: balancePrevio.totalGastos + balancePrevio.totalPrestamos } : null;
   const ingresosMes = actual?.totalIngresos ?? 0;
   const gastosMes = (actual?.totalGastos ?? 0) + (actual?.totalPrestamos ?? 0);
   // Lo que queda en cuenta: el ahorro neto del mes sale de la cuenta, pero no es un gasto
@@ -80,7 +84,7 @@ export default function HogarResumenClient({
   const pagos: Pago[] = [
     ...gastoPagos,
     ...recurrentes.flatMap(r => {
-      const day = billingDayInMonth(r, hoy.getFullYear(), hoy.getMonth());
+      const day = billingDayInMonth(r, elegido.anio, elegido.mes - 1);
       if (day === null || gastoPagos.some(g => g.nombre === r.nombre && g.day === day)) return [];
       return [{ day, nombre: r.nombre, importe: r.importe, tipo: 'recurrente' as const }];
     }),
@@ -94,20 +98,24 @@ export default function HogarResumenClient({
       <PageHeader
         title="Resumen"
         subtitle="Las finanzas de la casa de un vistazo"
-        actions={<Button href="/hogar/estadisticas" icon={<EstadisticasIcon />} compactOnMobile>Estadísticas</Button>}
+        stackOnMobile
+        actions={<>
+          <SelectorMes base="/hogar" opciones={opciones} elegido={elegido} actual={mesHoy} />
+          <BotonEstadisticas href="/hogar/estadisticas" />
+        </>}
       />
 
       <Summary
         label={`Queda en cuenta en ${mesNombre.toLowerCase()}`}
         value={mesActual ? formatEUR(balance, { signo: balance !== 0 }) : '—'}
         tone={!mesActual || (ingresosMes === 0 && gastosMes === 0) ? 'neutral' : balance < 0 ? 'out' : 'in'}
-        note={mesActual ? <IngresosGastos ingresos={ingresosMes} gastos={gastosMes} /> : `${mesNombre} aún no está creado`}
-        href="/hogar/mes"
+        note={mesActual ? <IngresosGastos ingresos={ingresosMes} gastos={gastosMes} previo={previo} /> : `${mesNombre} aún no está creado`}
+        href={`/hogar/mes/${elegido.anio}/${elegido.mes}`}
         stats={[
           { label: 'Presupuesto', value: formatEUR(presupuestoTotal), tone: 'out', sub: `${presupuestoConceptos} conceptos al mes`, href: '/hogar/presupuesto' },
           { label: 'Recurrentes', value: formatEUR(totalMensualRecurrentes(recurrentes)), sub: `${recurrentes.length} activos · al mes`, href: '/hogar/modulos/recurrentes' },
           { label: `Ahorro de ${mesNombre.toLowerCase()}`, value: mesActual ? formatEUR(aportadoMes) : '—', tone: 'saving',
-            sub: !mesActual ? 'Mes sin crear' : [pendienteMes > 0 ? `${formatEUR(pendienteMes)} pendiente` : 'Aportado a huchas', retiradoMes > 0 ? `${formatEUR(retiradoMes)} retirado` : ''].filter(Boolean).join(' · '), href: '/hogar/mes' },
+            sub: !mesActual ? 'Mes sin crear' : [pendienteMes > 0 ? `${formatEUR(pendienteMes)} pendiente` : 'Aportado a huchas', retiradoMes > 0 ? `${formatEUR(retiradoMes)} retirado` : ''].filter(Boolean).join(' · '), href: `/hogar/mes/${elegido.anio}/${elegido.mes}` },
           { label: 'Total ahorrado', value: formatEUR(totalHuchas), tone: 'saving',
             sub: `${huchas.length ? `${huchas.length} hucha${huchas.length !== 1 ? 's' : ''}` : 'Sin huchas'} · ${ahorro.objetivo_anual > 0 ? `${Math.round((ahorroAnio / ahorro.objetivo_anual) * 100)} % de la meta ${anioActual}` : `${formatEUR(ahorroAnio)} en ${anioActual}`}`,
             href: '/hogar/modulos/huchas' },
@@ -115,8 +123,8 @@ export default function HogarResumenClient({
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 lg:[&>div>section]:h-full lg:[&>section]:h-full">
-        <div className="lg:col-span-2 lg:order-last"><ProximosPagos pagos={pagos} scope="hogar" /></div>
-        <div className="lg:col-span-3"><CalendarioPagos pagos={pagos} /></div>
+        <div className="lg:col-span-2 lg:order-last"><ProximosPagos pagos={pagos} scope="hogar" anio={elegido.anio} mes={elegido.mes} /></div>
+        <div className="lg:col-span-3"><CalendarioPagos pagos={pagos} anio={elegido.anio} mes={elegido.mes} /></div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:[&>div>section]:h-full lg:[&>section]:h-full">

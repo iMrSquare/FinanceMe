@@ -150,8 +150,8 @@ export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAporta
     <Section id="sec-huchas" title="Huchas" count={movimientos.length} total={movimientos.length ? signo(neto) : formatEUR(0)} tone="saving" toneTotal
       actions={puedeEditar && hayHuchas ? (
         <div className="flex gap-2">
-          <Button size="sm" icon={<PlusIcon />} onClick={onAportar} compactOnMobile>Aportar</Button>
           <Button size="sm" variant="ghost" icon={<MinusIcon />} onClick={onRetirar} compactOnMobile>Retirar</Button>
+          <Button size="sm" variant="add" icon={<PlusIcon />} onClick={onAportar} compactOnMobile>Aportar</Button>
         </div>
       ) : undefined}>
       {movimientos.length === 0 ? (
