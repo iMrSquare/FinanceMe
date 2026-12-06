@@ -436,7 +436,7 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
       <form onSubmit={e => { e.preventDefault(); if (valido) onSave(); }}>
         <Campo id="g-concepto" label="Concepto"><input id="g-concepto" className="fm-input" value={form.concepto} onChange={set('concepto')} placeholder="Ej: Supermercado" /></Campo>
         <div className="grid grid-cols-2 gap-3">
-          <Campo id="g-importe" label="Importe (€)"><input id="g-importe" className="fm-input" type="number" step="0.01" min="0" inputMode="decimal" value={form.importe} onChange={set('importe')} placeholder="0,00"
+          <Campo id="g-importe" label="Importe (€)"><input id="g-importe" className={`fm-input${form.registro ? ' opacity-60 cursor-not-allowed' : ''}`} type="number" step="0.01" min="0" inputMode="decimal" value={form.importe} onChange={set('importe')} placeholder="0,00"
             readOnly={!!form.registro} aria-describedby={form.registro ? 'g-importe-registro' : undefined} /></Campo>
           <Campo id="g-fecha" label="Fecha"><input id="g-fecha" className="fm-input" type="date" value={form.fecha} onChange={set('fecha')} /></Campo>
         </div>

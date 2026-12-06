@@ -50,11 +50,12 @@ const nombreMes = (mes: number, anio: number) => `${MESES[mes - 1]} de ${anio}`;
 const hrefMes = (v: { mes: number; anio: number }) => `/hogar/mes/${v.anio}/${v.mes}`;
 
 /** Mensaje tras guardar: qué ha pasado con la línea del Mes */
-function mensajeVinculo(v: EstadoVinculo | undefined): { msg: string } {
+function mensajeVinculo(v: EstadoVinculo | undefined, manual = false): { msg: string } {
   if (!v) return { msg: 'Registro guardado' };
   switch (v.estado) {
     case 'vinculado': {
-      const base = v.creado ? `Registro guardado y añadido al Mes de ${nombreMes(v.mes, v.anio)}` : `Registro guardado · importe actualizado en el Mes de ${nombreMes(v.mes, v.anio)}`;
+      const base = manual ? `Vinculado con el gasto del Mes de ${nombreMes(v.mes, v.anio)}`
+        : v.creado ? `Registro guardado y añadido al Mes de ${nombreMes(v.mes, v.anio)}` : `Registro guardado · importe actualizado en el Mes de ${nombreMes(v.mes, v.anio)}`;
       return { msg: v.bloqueado ? `${base} (estaba bloqueado: se desbloqueó para el cambio y sigue bloqueado)` : base };
     }
     case 'sin_mes': return { msg: `Registro guardado. Pasará al Mes de ${nombreMes(v.mes, v.anio)} cuando lo crees` };
@@ -321,7 +322,7 @@ export default function RegistroServicioView({ tipo, registros: init, companias:
     router.refresh();
   }
 
-  const avisar = (v?: EstadoVinculo) => toast(mensajeVinculo(v).msg);
+  const avisar = (v?: EstadoVinculo, manual = false) => toast(mensajeVinculo(v, manual).msg);
 
   return (
     <Section id={`sec-${tipo}`} title={cfg.titulo} count={filas.length} total={formatEUR(total)} tone="neutral" color={cfg.color}
@@ -450,7 +451,7 @@ export default function RegistroServicioView({ tipo, registros: init, companias:
       )}
       {modal?.tipo === 'vincular' && (
         <VincularModal tipo={tipo} registro={modal.item} onClose={() => setModal(null)}
-          onDone={v => { setModal(null); avisar(v); router.refresh(); }} />
+          onDone={v => { setModal(null); avisar(v, true); router.refresh(); }} />
       )}
       {modal?.tipo === 'companias' && (
         <CompaniasModal tipo={tipo} companias={companias} onClose={() => setModal(null)} onChanged={c => { setCompanias(c); router.refresh(); }} />
