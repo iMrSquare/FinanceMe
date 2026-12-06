@@ -99,6 +99,7 @@ export default function InicioPersonalClient({ elegido, actual: mesHoy, opciones
     <div className="flex flex-col gap-6 [&_section]:mb-0">
       <PageHeader
         title="Resumen"
+        compacto
         subtitle="Tus finanzas personales de un vistazo"
         stackOnMobile
         actions={<>

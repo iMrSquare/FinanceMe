@@ -204,7 +204,7 @@ export default function MesView(p: Props) {
           </span>
         )}</span>}
         stackOnMobile
-        actions={<div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
+        actions={<div className="fm-mes-acciones flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
           {/* Eliminar, lejos de «Nuevo mes» para evitar toques accidentales */}
           {p.canEdit && (
             <button type="button" className="fm-res-btn fm-res-btn-peligro !w-10 !px-0" onClick={() => setEliminar('aviso')} disabled={p.bloqueado}
@@ -214,13 +214,13 @@ export default function MesView(p: Props) {
           )}
           <PildoraMes id="selector-mes" className="fm-mes-sel-fila max-sm:order-first" opciones={p.meses} valor={p.mesActual} onCambiar={p.onSelectMes} />
           {puedeEditar && p.onImportar && (
-            <button type="button" className="fm-res-btn" onClick={p.onImportar} aria-label="Importar extracto" title="Importar un extracto del banco">
+            <button type="button" className="fm-res-btn fm-res-btn-icono-tablet" onClick={p.onImportar} aria-label="Importar extracto" title="Importar un extracto del banco">
               <UploadIcon /><span>Importar extracto</span>
             </button>
           )}
           {p.canEdit && (
-            <button type="button" className="fm-res-btn" onClick={p.onToggleBloqueo} disabled={p.togglingBloqueo}
-              aria-label={p.bloqueado ? 'Desbloquear mes' : 'Bloquear mes'} style={p.bloqueado ? { color: 'var(--money-out)' } : undefined}>
+            <button type="button" className="fm-res-btn fm-res-btn-icono-tablet" onClick={p.onToggleBloqueo} disabled={p.togglingBloqueo}
+              aria-label={p.bloqueado ? 'Desbloquear mes' : 'Bloquear mes'} title={p.bloqueado ? 'Desbloquear mes' : 'Bloquear mes'} style={p.bloqueado ? { color: 'var(--money-out)' } : undefined}>
               {p.bloqueado ? <LockIcon /> : <UnlockIcon />}<span>{p.bloqueado ? 'Desbloquear' : 'Bloquear'}</span>
             </button>
           )}

@@ -97,6 +97,7 @@ export default function HogarResumenClient({
     <div className="flex flex-col gap-6 [&_section]:mb-0">
       <PageHeader
         title="Resumen"
+        compacto
         subtitle="Las finanzas de la casa de un vistazo"
         stackOnMobile
         actions={<>

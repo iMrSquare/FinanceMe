@@ -235,7 +235,7 @@ export default function EstadisticasView({ scope, initial }: Props) {
             ) : (
               <>
                 {/* ── Cifras del periodo: franja en escritorio, tarjetas en el móvil ── */}
-                <section className="fm-kpis !mb-0" aria-label="Cifras del periodo">
+                <section className="fm-kpis fm-kpis-est !mb-0" aria-label="Cifras del periodo">
                   {kpis.map(k => (
                     <div key={k.label} className="fm-kpi">
                       <p className="fm-kpi-label">{k.label}</p>

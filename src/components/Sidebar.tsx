@@ -282,18 +282,6 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
     <span className="rounded-full grid place-items-center font-semibold text-xs shrink-0" style={{ width: size, height: size, background: 'var(--accent-mode)', color: 'var(--on-accent)' }}>{initials}</span>
   );
 
-  const tabs = () => (
-    <div className="fm-tabs" role="group" aria-label="Ámbito">
-      <button type="button" className="fm-tab" data-ambito="personal" aria-pressed={mode === 'personal'} onClick={() => { setMobileOpen(false); toggleMode('personal'); }}>
-        Personal
-      </button>
-      <button type="button" className="fm-tab" data-ambito="hogar" aria-pressed={mode === 'hogar'} onClick={() => { setMobileOpen(false); toggleMode('hogar'); }} disabled={hogarBloqueado}
-        title={hogarBloqueado ? 'Pendiente de activación por un administrador' : undefined}>
-        Hogar
-      </button>
-    </div>
-  );
-
   const version = (
     <Link href="/changelog" className="flex items-center justify-center gap-1.5 text-xs hover:underline" style={{ color: 'var(--text-muted)' }}>
       {hasNewVersion ? (
@@ -401,7 +389,7 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
                 Decide si van a una hucha o pasan a {MESES[new Date().getMonth()]}.
               </p>
               <button type="button" className="fm-side-task-btn cursor-pointer"
-                onClick={() => pedirCierreMes(mode, pathname.startsWith(`/${mode}/mes`), () => router.push(`/${mode}/mes`))}>Cerrar el mes</button>
+                onClick={() => pedirCierreMes(mode, pathname.startsWith(`/${mode}/mes`), () => router.push(`/${mode}/mes`))}>Cerrar<span className="fm-side-task-largo">{'\u00a0'}el mes</span></button>
             </div>
           )}
 
@@ -479,18 +467,26 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
 
       {/* ── Menú de usuario móvil ──────────────────────────── */}
       {mobileOpen && (
-        <Modal title="Tu cuenta" onClose={() => setMobileOpen(false)}>
-          <Link href="/ajustes?seccion=perfil" onClick={() => setMobileOpen(false)} aria-label="Ir a Mi perfil"
-            className="flex items-center gap-3 p-3 mb-4 rounded-[var(--radius-control)] transition-colors active:bg-[var(--btn-hover)]" style={{ background: 'var(--row-hover)' }}>
+        <Modal title="Tu cuenta" ocultarTitulo onClose={() => setMobileOpen(false)}>
+          <div className="flex items-center gap-3 px-1 mb-4">
             {avatar(44)}
             <span className="min-w-0 flex-1">
               <span className="block font-semibold text-sm truncate" style={{ color: 'var(--text-primary)' }}>{session?.nombre}</span>
-              <span className="block text-xs truncate" style={{ color: 'var(--text-muted)' }}>{session ? `@${session.username} · Ver mi perfil` : ''}</span>
+              <span className="block text-xs truncate" style={{ color: 'var(--text-muted)' }}>{session ? `@${session.username}` : ''}</span>
             </span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ color: 'var(--text-muted)' }}><polyline points="9 18 15 12 9 6" /></svg>
-          </Link>
+          </div>
           <div className="mb-4">
-            <div className="[&_.fm-tab]:min-h-11">{tabs()}</div>
+            {/* Mismo selector que en el menú lateral de escritorio */}
+            <div className="fm-seg fm-seg-movil" role="group" aria-label="Ámbito">
+              {(['personal', 'hogar'] as const).map(m => (
+                <button key={m} type="button" aria-pressed={mode === m} disabled={m === 'hogar' && hogarBloqueado}
+                  onClick={() => { setMobileOpen(false); toggleMode(m); }}
+                  title={m === 'hogar' && hogarBloqueado ? 'Pendiente de activación por un administrador' : undefined}>
+                  <i aria-hidden="true" style={{ background: m === 'personal' ? 'var(--accent-personal)' : 'var(--accent-hogar)' }} />
+                  {m === 'personal' ? 'Personal' : 'Hogar'}
+                </button>
+              ))}
+            </div>
             {hogarBloqueado && (
               <p className="text-xs mt-1.5 text-center" style={{ color: 'var(--text-muted)' }}>Hogar pendiente de activación por un administrador</p>
             )}
@@ -499,6 +495,9 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
             {session && (
               <Link href="/ajustes" onClick={() => setMobileOpen(false)} className={menuLinkCls} style={{ color: 'var(--text-primary)', minHeight: 48, borderBottom: '1px solid var(--divider)' }}><SettingsIcon />Configuración</Link>
             )}
+            <Link href="/ayuda" onClick={() => setMobileOpen(false)} className={menuLinkCls} style={{ color: 'var(--text-primary)', minHeight: 48, borderBottom: '1px solid var(--divider)' }}>
+              <HelpIcon />Ayuda
+            </Link>
             <button onClick={handleLogout} className={menuLinkCls} style={{ color: 'var(--money-out)', minHeight: 48 }}><LogoutIcon />Cerrar sesión</button>
           </div>
           {version}

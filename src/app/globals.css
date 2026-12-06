@@ -613,11 +613,13 @@ select.fm-input {
 
 /* Resumen: cifra protagonista + cifras secundarias */
 .fm-summary { display: grid; grid-template-columns: 1fr; overflow: hidden; }
-@media (min-width: 768px) { .fm-summary { grid-template-columns: 1.4fr repeat(var(--fm-stats, 3), minmax(0, 1fr)); } }
+/* En tablet la cifra principal va encima y las demás en fila: a su lado no cabe */
+@media (min-width: 1280px) { .fm-summary { grid-template-columns: 1.4fr repeat(var(--fm-stats, 3), minmax(0, 1fr)); } }
 .fm-summary-main { padding: 20px; border-bottom: 1px solid var(--border-card); min-width: 0; }
-@media (min-width: 768px) { .fm-summary-main { border-bottom: 0; border-right: 1px solid var(--border-card); padding: 24px; } }
+@media (min-width: 768px) { .fm-summary-main { padding: 24px; } }
+@media (min-width: 1280px) { .fm-summary-main { border-bottom: 0; border-right: 1px solid var(--border-card); } }
 .fm-summary-stats { display: grid; grid-template-columns: repeat(var(--fm-stats, 3), minmax(0, 1fr)); }
-@media (min-width: 768px) { .fm-summary-stats { display: contents; } }
+@media (min-width: 1280px) { .fm-summary-stats { display: contents; } }
 .fm-stat { padding: 16px 12px; border-right: 1px solid var(--divider); min-width: 0; }
 .fm-stat:last-child { border-right: 0; }
 @media (min-width: 768px) { .fm-stat { padding: 24px 20px; } }
@@ -1037,3 +1039,58 @@ select.fm-input {
 .fm-est-cols-wrap { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 220px; }
 .fm-est-cols { flex: 1 1 auto; height: auto; min-height: 220px; }
 @media (max-width: 639px) { .fm-est-cols-wrap, .fm-est-cols { min-height: 170px; } }
+
+/* Configuración y Ayuda no son de Personal ni de Hogar: botones e iconos en el neutro de «+ Añadir» */
+.fm-neutro { --accent-mode: var(--text-primary); --on-accent: var(--bg-page); }
+.fm-neutro .fm-ayuda-mark { background: color-mix(in srgb, var(--color-warning) 35%, transparent); }
+/* Tablet y escritorio estrecho: los botones de la cabecera del Mes se quedan en el icono (el nombre sigue en aria-label y title) */
+@media (max-width: 1279px) {
+  .fm-res-btn.fm-res-btn-icono-tablet { width: 40px; padding: 0; }
+  .fm-res-btn.fm-res-btn-icono-tablet > span { display: none; }
+}
+
+/* ── Barras de desplazamiento finas, del color del texto y sin carril ── */
+html { color-scheme: light; }
+html.dark { color-scheme: dark; }
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-primary) 22%, transparent) transparent; }
+*:hover { scrollbar-color: color-mix(in srgb, var(--text-primary) 36%, transparent) transparent; }
+
+/* ── Menú lateral: todo cabe sin barra. En pantallas bajas se compacta ── */
+.fm-side-scroll { scrollbar-width: none; }
+.fm-side-scroll::-webkit-scrollbar { display: none; }
+@media (max-height: 860px) {
+  .fm-side-scroll { gap: 10px; padding-top: 14px; padding-bottom: 10px; }
+  .fm-side .fm-side-item { min-height: 34px; font-size: 14.5px; }
+  .fm-side nav.flex { gap: 8px; }
+  .fm-side-title { padding-bottom: 3px; }
+  .fm-side-foot { padding-top: 6px; }
+  .fm-side-user { padding-top: 6px; }
+  /* La tarea del mes en una sola fila: título a la izquierda, botón a la derecha */
+  .fm-side-task { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 12px; }
+  .fm-side-task b { margin: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fm-side-task-btn { height: 28px; padding: 0 10px; flex-shrink: 0; }
+  .fm-side-task-largo { display: none; }
+}
+@media (max-height: 720px) {
+  .fm-side .fm-side-item { min-height: 31px; font-size: 14px; }
+  .fm-side-scroll { gap: 8px; padding-top: 10px; }
+  .fm-side nav.flex { gap: 6px; }
+}
+/* Cifras de Estadísticas: entre 1024 y 1440 px no caben al tamaño grande */
+.fm-kpis-est .fm-kpi-value { font-size: clamp(21px, 2vw, 32px); }
+
+/* Mes en 16:10, 4:3 y tablet: título con el selector de mes a su derecha; debajo, los botones con su texto.
+   Las cajas de las acciones se disuelven (display: contents) para que cada control se coloque en la cabecera. */
+/* Solo por ancho: con la proporción también saltaba en monitores anchos pero altos (p. ej. 1900 × 1260) */
+@media (min-width: 640px) and (max-width: 1535px) {
+  div:has(> .fm-mes-acciones), .fm-mes-acciones { display: contents; }
+  .fm-mes-acciones > * { order: 3; }
+  .fm-mes-acciones > .fm-mes-sel { order: 1; margin-left: auto; align-self: center; }
+  /* Salto de línea tras el selector (el margen negativo anula el hueco de la fila vacía) */
+  .fm-mes-acciones::after { content: ""; order: 2; flex-basis: 100%; height: 0; margin-top: -4px; }
+  .fm-mes-acciones > .fm-btn-add { margin-left: auto; }
+  .fm-res-btn.fm-res-btn-icono-tablet { width: auto; padding: 0 14px; }
+  .fm-res-btn.fm-res-btn-icono-tablet > span { display: inline; }
+}
+/* Selector Personal | Hogar en el menú de la cuenta del móvil: el de escritorio, con botones táctiles de 44 px */
+.fm-seg.fm-seg-movil > button { height: 44px; font-size: 15px; }

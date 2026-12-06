@@ -20,7 +20,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
   const seccion: SeccionConfig = secciones.find(s => s.id === pedida)?.id ?? 'perfil';
 
   return (
-    <div className="max-w-5xl">
+    <div className="max-w-5xl fm-neutro">
       <PageHeader title="Configuración" subtitle={esAdmin ? 'Tu cuenta y la administración de la aplicación' : 'Tu perfil, tu cuenta y cómo se ve la aplicación'} />
 
       <nav className="fm-config-tabs" aria-label="Secciones de Configuración">
