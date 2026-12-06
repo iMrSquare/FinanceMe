@@ -1,6 +1,6 @@
 import { seedDatabase } from '@/lib/seed';
 import {
-  getMeses, getGastos, getFijos, getAhorro, getHuchas, getAhorroNetoAnio,
+  getMeses, getGastos, getFijos, getAhorro, getHuchas, getAhorroNetoAnio, getMovimientosMes,
   getEstadisticasGastos, getRegistroLuz, getRegistroAgua, getBalanceHistory, getMesActual, getHogarRecurrentes,
   getPresupuestoAutoConfigsHogar, getCategorias,
 } from '@/lib/db';
@@ -38,6 +38,7 @@ export default function HogarPage() {
       registrosAgua={registrosAgua}
       historial={historial}
       ahorroAnio={getAhorroNetoAnio(anioNum)}
+      movimientosMes={mesActual ? getMovimientosMes(mesActual.id) : []}
       recurrentes={recurrentes}
       autoConfigs={getPresupuestoAutoConfigsHogar()}
       categorias={getCategorias('gasto')}

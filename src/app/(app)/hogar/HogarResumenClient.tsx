@@ -10,7 +10,7 @@ import { formatEUR } from '@/lib/format';
 import { importeVirtualRecurrentes, totalMensualRecurrentes } from '@/lib/recurrentes';
 import { billingDayInMonth } from '@/lib/billing';
 import type {
-  Fijo, Hucha, Ahorro, Mes, Gasto, EstadisticasData, RegistroLuz, RegistroAgua, MesBalance, HogarRecurrente,
+  Fijo, Hucha, HuchaMovimiento, Ahorro, Mes, Gasto, EstadisticasData, RegistroLuz, RegistroAgua, MesBalance, HogarRecurrente,
   PresupuestoAutoConfig, Categoria,
 } from '@/lib/db';
 
@@ -42,6 +42,8 @@ interface Props {
   historial: MesBalance[];
   /** Aportado − retirado de las huchas en el año */
   ahorroAnio: number;
+  /** Aportaciones y retiradas del mes en curso */
+  movimientosMes: HuchaMovimiento[];
   recurrentes: HogarRecurrente[];
   autoConfigs: PresupuestoAutoConfig[];
   categorias: Categoria[];
@@ -49,7 +51,7 @@ interface Props {
 
 export default function HogarResumenClient({
   anioActual, mesActual, mesGastos, fijosGasto, huchas, ahorro,
-  estadisticas, registrosLuz, registrosAgua, historial, ahorroAnio, recurrentes, autoConfigs, categorias,
+  estadisticas, registrosLuz, registrosAgua, historial, ahorroAnio, movimientosMes, recurrentes, autoConfigs, categorias,
 }: Props) {
   const hoy = new Date();
   const mesNombre = MESES[hoy.getMonth()];
@@ -68,6 +70,8 @@ export default function HogarResumenClient({
   const presupuestoConceptos = fijosGasto.length + (recVirtual > 0 ? (recCfg.desglose ? recurrentes.filter(r => r.importe > 0).length : 1) : 0);
 
   const totalHuchas = huchas.reduce((s, h) => s + h.saldo, 0);
+  const aportadoMes = movimientosMes.filter(m => m.importe > 0).reduce((s, m) => s + m.importe, 0);
+  const retiradoMes = movimientosMes.filter(m => m.importe < 0).reduce((s, m) => s - m.importe, 0);
 
   // Pagos del mes: gastos con fecha + recurrentes que se cobran este mes (sin repetir los ya anotados)
   const gastoPagos: Pago[] = mesGastos.filter(g => g.fecha)
@@ -102,8 +106,11 @@ export default function HogarResumenClient({
         stats={[
           { label: 'Presupuesto', value: formatEUR(presupuestoTotal), tone: 'out', sub: `${presupuestoConceptos} conceptos al mes`, href: '/hogar/presupuesto' },
           { label: 'Recurrentes', value: formatEUR(totalMensualRecurrentes(recurrentes)), sub: `${recurrentes.length} activos · al mes`, href: '/hogar/modulos/recurrentes' },
-          { label: `Ahorrado en ${anioActual}`, value: formatEUR(ahorroAnio), tone: ahorroAnio < 0 ? 'out' : 'saving', sub: ahorro.objetivo_anual > 0 ? `${Math.round((ahorroAnio / ahorro.objetivo_anual) * 100)} % de ${formatEUR(ahorro.objetivo_anual)}` : 'Sin meta anual', href: '/hogar/modulos/huchas' },
-          { label: 'Huchas', value: formatEUR(totalHuchas), tone: 'saving', sub: huchas.length ? `${huchas.length} hucha${huchas.length !== 1 ? 's' : ''}` : 'Sin huchas', href: '/hogar/modulos/huchas' },
+          { label: `Ahorro de ${mesNombre.toLowerCase()}`, value: mesActual ? formatEUR(aportadoMes) : '—', tone: 'saving',
+            sub: !mesActual ? 'Mes sin crear' : retiradoMes > 0 ? `Aportado · ${formatEUR(retiradoMes)} retirado` : 'Aportado a huchas este mes', href: '/hogar/mes' },
+          { label: 'Total ahorrado', value: formatEUR(totalHuchas), tone: 'saving',
+            sub: `${huchas.length ? `${huchas.length} hucha${huchas.length !== 1 ? 's' : ''}` : 'Sin huchas'} · ${ahorro.objetivo_anual > 0 ? `${Math.round((ahorroAnio / ahorro.objetivo_anual) * 100)} % de la meta ${anioActual}` : `${formatEUR(ahorroAnio)} en ${anioActual}`}`,
+            href: '/hogar/modulos/huchas' },
         ]}
       />
 
