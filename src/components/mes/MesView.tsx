@@ -135,6 +135,8 @@ interface Props {
     onToggleHecho: (m: MesMovimientoRow) => void;
     /** Lo que se dejó en cuenta al cerrar el mes anterior (con signo) */
     saldoAnterior?: number;
+    /** Página de las huchas (por defecto, las de Hogar) */
+    huchasHref?: string;
   };
   /** Aviso sobre el resumen (p. ej. el cierre pendiente del mes anterior) */
   aviso?: ReactNode;
@@ -410,7 +412,7 @@ export default function MesView(p: Props) {
 
       {p.huchas && (
         <HuchasMesSection movimientos={p.huchas.movimientos} hayHuchas={p.huchas.hayHuchas} puedeEditar={puedeEditar}
-          onAportar={p.huchas.onAportar} onRetirar={p.huchas.onRetirar} onEdit={p.huchas.onEdit} onDelete={p.huchas.onDelete} onToggleHecho={p.huchas.onToggleHecho} />
+          onAportar={p.huchas.onAportar} onRetirar={p.huchas.onRetirar} onEdit={p.huchas.onEdit} onDelete={p.huchas.onDelete} onToggleHecho={p.huchas.onToggleHecho} huchasHref={p.huchas.huchasHref} />
       )}
 
       {eliminar === 'aviso' && (

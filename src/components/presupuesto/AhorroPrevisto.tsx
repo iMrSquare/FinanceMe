@@ -65,9 +65,12 @@ function PrevistoModal({ form, setForm, huchas, onClose, onSave, saving }: {
 }
 
 /** Sección «Ahorro previsto» del Presupuesto de Hogar: lo que va a cada hucha al mes */
-export default function AhorroPrevistoSection({ lineas, huchas, canEdit, onChanged }: {
+export default function AhorroPrevistoSection({ lineas, huchas, canEdit, onChanged, scope = 'hogar' }: {
   lineas: AhorroPrevisto[]; huchas: Hucha[]; canEdit: boolean; onChanged: () => void;
+  /** Hogar: huchas de la casa; Personal: las propias */
+  scope?: 'hogar' | 'personal';
 }) {
+  const api = scope === 'personal' ? '/api/personal/huchas/previsto' : '/api/huchas/previsto';
   const toast = useToast();
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
@@ -75,7 +78,7 @@ export default function AhorroPrevistoSection({ lineas, huchas, canEdit, onChang
   const total = lineas.reduce((s, l) => s + l.importe, 0);
 
   async function enviar(id: number | undefined, body: { hucha_id: number; concepto: string | null; importe: number }) {
-    const res = await fetch(id ? `/api/huchas/previsto/${id}` : '/api/huchas/previsto', {
+    const res = await fetch(id ? `${api}/${id}` : api, {
       method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? 'No se pudo guardar', 'error'); return false; }
@@ -90,7 +93,7 @@ export default function AhorroPrevistoSection({ lineas, huchas, canEdit, onChang
     if (ok) { setForm(null); toast('Ahorro previsto guardado'); }
   }
   async function eliminar(l: AhorroPrevisto) {
-    const res = await fetch(`/api/huchas/previsto/${l.id}`, { method: 'DELETE' });
+    const res = await fetch(`${api}/${l.id}`, { method: 'DELETE' });
     setBorrar(null);
     if (!res.ok) { toast('No se pudo eliminar', 'error'); return; }
     toast('Línea eliminada'); onChanged();
@@ -120,7 +123,7 @@ export default function AhorroPrevistoSection({ lineas, huchas, canEdit, onChang
         actions={canEdit && huchas.length > 0 ? <Button size="sm" icon={<PlusIcon />} onClick={nueva} compactOnMobile>Añadir</Button> : undefined}>
         {huchas.length === 0 ? (
           <EmptyState icon={<PiggyIcon />} title="Aún no tienes huchas"
-            text={<>Crea tus huchas en <Link href="/hogar/modulos/huchas" className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Módulos › Huchas</Link> y aquí indicas cuánto va a cada una al mes.</>} />
+            text={<>Crea tus huchas en <Link href={`/${scope}/modulos/huchas`} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Módulos › Huchas</Link> y aquí indicas cuánto va a cada una al mes.</>} />
         ) : (
           <>
             {lineas.length === 0 ? (

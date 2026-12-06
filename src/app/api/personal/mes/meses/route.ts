@@ -1,13 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession, verifyPassword } from '@/lib/auth';
 import { lineasRecurrentesMes } from '@/lib/recurrentes';
-import { mensualNecesario } from '@/lib/ahorroObjetivos';
-import { descripcionCuotaAhorro, objetivoMensualAhorro } from '@/lib/ahorro';
-import { formatEUR } from '@/lib/format';
 import {
   createPersonalMes, getPersonalGastos, createPersonalGastoMes,
   getPersonalIngresosFijos, createPersonalIngresoMes,
-  getPersonalSuscripciones, getPersonalAhorro, getPersonalAhorroObjetivos, getPresupuestoAutoConfigs,
+  getPersonalSuscripciones, getPresupuestoAutoConfigs, getPersonalMes, insertarAhorroPrevistoMes, clearPersonalMesPrevistas,
   personalMesExists, clearPersonalMesGastos, clearPersonalMesIngresos, deletePersonalMes, getUserById, isPersonalMesBloqueado,
 } from '@/lib/db';
 import type { PersonalGastoFijo } from '@/lib/db';
@@ -32,33 +29,9 @@ function applyVirtualRows(userId: number, anioNum: number, mesNum: number) {
     createPersonalGastoMes(userId, anioNum, mesNum, linea);
   }
 
-  const ahorro = getPersonalAhorro(userId, anioNum);
-  const ahorroMensual = objetivoMensualAhorro(ahorro, anioNum);
-  if (ahorroMensual > 0) {
-    const cfg = autoConfigs.find(c => c.tipo === 'ahorro');
-    createPersonalGastoMes(userId, anioNum, mesNum, {
-      concepto: 'Ahorro mensual',
-      importe: ahorroMensual,
-      categoria: cfg?.categoria ?? null,
-      banco: cfg?.banco ?? null,
-      fecha: null,
-      comentario: descripcionCuotaAhorro(ahorro, formatEUR),
-    });
-  }
-
-  const objetivosMensual = getPersonalAhorroObjetivos(userId)
-    .reduce((s, o) => s + (mensualNecesario(o) ?? 0), 0);
-  if (objetivosMensual > 0) {
-    const cfg = autoConfigs.find(c => c.tipo === 'objetivos');
-    createPersonalGastoMes(userId, anioNum, mesNum, {
-      concepto: 'Objetivos',
-      importe: objetivosMensual,
-      categoria: cfg?.categoria ?? null,
-      banco: cfg?.banco ?? null,
-      fecha: null,
-      comentario: 'Aportación mensual necesaria para tus objetivos de ahorro en progreso',
-    });
-  }
+  // El ahorro ya no es un gasto: lo previsto para cada hucha entra como aportación pendiente
+  const mesObj = getPersonalMes(userId, mesNum, anioNum);
+  if (mesObj) insertarAhorroPrevistoMes(mesObj.id, { userId });
 }
 
 export async function POST(request: NextRequest) {
@@ -80,6 +53,7 @@ export async function POST(request: NextRequest) {
   if (sobrescribir && alreadyExists) {
     clearPersonalMesGastos(session.id, mesNum, anioNum);
     clearPersonalMesIngresos(session.id, mesNum, anioNum);
+    clearPersonalMesPrevistas(session.id, mesNum, anioNum);
     // Import fijos with cobro→fecha conversion
     const fijos = getPersonalGastos(session.id);
     for (const f of fijos) {

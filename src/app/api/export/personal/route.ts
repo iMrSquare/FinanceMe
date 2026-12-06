@@ -31,6 +31,15 @@ export async function GET() {
       gastos_mes:        db.prepare('SELECT * FROM personal_gastos_mes WHERE user_id = ? ORDER BY anio, mes, id').all(userId),
       ingresos_mes:      db.prepare('SELECT * FROM personal_ingresos_mes WHERE user_id = ? ORDER BY anio, mes, id').all(userId),
       presupuesto_auto:  db.prepare('SELECT * FROM personal_presupuesto_auto WHERE user_id = ? ORDER BY id').all(userId),
+      huchas:            db.prepare('SELECT * FROM personal_huchas WHERE user_id = ? ORDER BY orden, id').all(userId),
+      hucha_movimientos: db.prepare(`
+        SELECT mv.* FROM personal_hucha_movimientos mv JOIN personal_huchas h ON h.id = mv.hucha_id
+        WHERE h.user_id = ? ORDER BY mv.mes_id, mv.id
+      `).all(userId),
+      ahorro_previsto:   db.prepare(`
+        SELECT ap.* FROM personal_ahorro_previsto ap JOIN personal_huchas h ON h.id = ap.hucha_id
+        WHERE h.user_id = ? ORDER BY ap.orden, ap.id
+      `).all(userId),
     },
   };
 

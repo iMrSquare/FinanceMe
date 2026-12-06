@@ -1,7 +1,6 @@
-import AhorroView from '@/components/ahorro/AhorroView';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Personal · Ahorro anual' };
-
-export default function AhorroPage() {
-  return <AhorroView scope="personal" vista="anual" />;
+// El Ahorro anual y los Objetivos de Personal ahora son las Huchas (con su meta anual)
+export default function PersonalAhorroAntiguoPage() {
+  redirect('/personal/modulos/huchas');
 }

@@ -2,8 +2,6 @@
 import { useEffect, useState } from 'react';
 import { billingDayInMonth } from '@/lib/billing';
 import { importeVirtualRecurrentes, totalMensualRecurrentes, type RecurrentesConfig } from '@/lib/recurrentes';
-import { objetivoMensualAhorro } from '@/lib/ahorro';
-import { mensualNecesario } from '@/lib/ahorroObjetivos';
 import InfoExpand from '@/components/InfoExpand';
 import PageHeader from '@/components/ui/PageHeader';
 import Button from '@/components/ui/Button';
@@ -11,7 +9,7 @@ import Summary from '@/components/ui/Summary';
 import { CalendarioPagos, ProximosPagos, RecurrentesResumen, TopCategorias, EvolucionChart, MESES, IngresosGastos, type Pago } from '@/components/resumen/ResumenParts';
 import { formatEUR } from '@/lib/format';
 import type {
-  PersonalGastoFijo, PersonalGastoMes, PersonalSuscripcion, PersonalAhorro, PersonalAhorroObjetivo,
+  PersonalGastoFijo, PersonalGastoMes, PersonalSuscripcion, PersonalAhorro, Hucha, HuchaMesTotal,
   PersonalMesEvolucion, PresupuestoAutoConfig, EstadisticasData, PersonalCategoria,
 } from '@/lib/db';
 
@@ -26,7 +24,8 @@ export default function InicioPersonalClient() {
   const [suscs, setSuscs] = useState<PersonalSuscripcion[]>([]);
   const [autoConfigs, setAutoConfigs] = useState<PresupuestoAutoConfig[]>([]);
   const [ahorro, setAhorro] = useState<PersonalAhorro | null>(null);
-  const [objetivos, setObjetivos] = useState<PersonalAhorroObjetivo[]>([]);
+  const [huchas, setHuchas] = useState<Hucha[]>([]);
+  const [historial, setHistorial] = useState<HuchaMesTotal[]>([]);
   const [mesGastos, setMesGastos] = useState<PersonalGastoMes[]>([]);
   const [categorias, setCategorias] = useState<PersonalCategoria[]>([]);
   const [estadisticas, setEstadisticas] = useState<EstadisticasData | null>(null);
@@ -47,10 +46,12 @@ export default function InicioPersonalClient() {
       json('/api/personal/evolucion'),
       json('/api/personal/presupuesto/auto'),
       json('/api/personal/estadisticas'),
-      json('/api/personal/ahorro/objetivos'),
+      json('/api/personal/huchas'),
       json('/api/personal/categorias'),
-    ]).then(([g, s, a, mg, ev, ac, est, ob, cat]) => {
-      setGastos(arr(g)); setSuscs(arr(s)); setAutoConfigs(arr(ac)); setEvolucion(arr(ev)); setObjetivos(arr(ob)); setCategorias(arr(cat));
+      json('/api/personal/huchas/historial'),
+    ]).then(([g, s, a, mg, ev, ac, est, hu, cat, hist]) => {
+      setGastos(arr(g)); setSuscs(arr(s)); setAutoConfigs(arr(ac)); setEvolucion(arr(ev)); setHuchas(arr(hu)); setCategorias(arr(cat));
+      setHistorial(arr(hist?.movimientos));
       setAhorro(a && typeof a === 'object' && !Array.isArray(a) && 'meses' in a ? a : null);
       setMesGastos(arr(mg?.gastos));
       setEstadisticas(est && typeof est === 'object' && !Array.isArray(est) && 'categorias' in est ? est : null);
@@ -65,21 +66,22 @@ export default function InicioPersonalClient() {
   const actual = evolucion.find(e => e.anio === hoy.getFullYear() && e.mes === hoy.getMonth() + 1);
   const ingresosMes = actual?.totalIngresos ?? 0;
   const gastosMes = actual?.totalGastos ?? 0;
-  const balance = ingresosMes - gastosMes;
-  const hayMovimientos = ingresosMes > 0 || gastosMes > 0;
+  // Lo que queda en cuenta: el ahorro neto del mes sale de la cuenta, pero no es un gasto
+  // (más lo que se dejó en cuenta al cerrar el mes anterior)
+  const balance = (actual?.saldoAnterior ?? 0) + ingresosMes - gastosMes - (actual?.ahorroNeto ?? 0);
+  const hayMovimientos = ingresosMes > 0 || gastosMes > 0 || !!actual?.ahorroNeto;
 
-  // Presupuesto mensual: fijos + filas automáticas (recurrentes, ahorro y objetivos)
+  // Presupuesto mensual: fijos + recurrentes (el ahorro no es un gasto)
   const suscCfg: RecurrentesConfig = autoConfigs.find(c => c.tipo === 'suscripciones') ?? { banco: null, categoria: null };
   const suscVirtual = importeVirtualRecurrentes(suscs, suscCfg);
-  const ahorroVirtual = ahorro ? objetivoMensualAhorro(ahorro, hoy.getFullYear()) : 0;
-  const objetivosVirtual = objetivos.reduce((s, o) => s + (mensualNecesario(o) ?? 0), 0);
-  const presupuestoTotal = gastos.reduce((s, g) => s + g.importe, 0) + suscVirtual + ahorroVirtual + objetivosVirtual;
-  const presupuestoConceptos = gastos.length + (suscVirtual > 0 ? (suscCfg.desglose ? suscs.filter(r => r.importe > 0).length : 1) : 0)
-    + (ahorroVirtual > 0 ? 1 : 0) + (objetivosVirtual > 0 ? 1 : 0);
+  const presupuestoTotal = gastos.reduce((s, g) => s + g.importe, 0) + suscVirtual;
+  const presupuestoConceptos = gastos.length + (suscVirtual > 0 ? (suscCfg.desglose ? suscs.filter(r => r.importe > 0).length : 1) : 0);
 
-  const aportado = ahorro?.meses.reduce((s, m) => s + m.aportado, 0) ?? 0;
-  const objetivoAnual = ahorro?.objetivo_anual ?? 0;
-  const enCurso = objetivos.filter(o => o.aportado < o.objetivo);
+  // Huchas: lo apartado este mes y el total ahorrado
+  const anioActual = hoy.getFullYear();
+  const totalHuchas = huchas.reduce((s, h) => s + h.saldo, 0);
+  const ahorroAnio = historial.filter(m => m.anio === anioActual).reduce((s, m) => s + m.aportado - m.retirado, 0);
+  const metaAnual = ahorro?.objetivo_anual ?? 0;
 
   // Pagos del mes: gastos con fecha + recurrentes que se cobran este mes (sin repetir los ya anotados)
   const pagos: Pago[] = [
@@ -103,7 +105,7 @@ export default function InicioPersonalClient() {
       />
 
       <Summary
-        label={`Balance de ${mesNombre.toLowerCase()}`}
+        label={`Queda en cuenta en ${mesNombre.toLowerCase()}`}
         value={loading ? '—' : formatEUR(balance, { signo: balance !== 0 })}
         tone={!hayMovimientos || loading ? 'neutral' : balance < 0 ? 'out' : 'in'}
         note={loading ? 'Cargando…' : hayMovimientos ? <IngresosGastos ingresos={ingresosMes} gastos={gastosMes} /> : 'Aún no hay movimientos este mes'}
@@ -111,8 +113,11 @@ export default function InicioPersonalClient() {
         stats={[
           { label: 'Presupuesto', value: v(formatEUR(presupuestoTotal)), tone: 'out', sub: `${presupuestoConceptos} conceptos al mes`, href: '/personal/presupuesto' },
           { label: 'Recurrentes', value: v(formatEUR(totalMensualRecurrentes(suscs))), sub: `${suscs.length} activos · al mes`, href: '/personal/modulos/recurrentes' },
-          { label: 'Ahorro anual', value: v(formatEUR(aportado)), tone: 'saving', sub: objetivoAnual > 0 ? `${Math.round((aportado / objetivoAnual) * 100)} % de ${formatEUR(objetivoAnual)}` : 'Sin objetivo', href: '/personal/modulos/ahorro' },
-          { label: 'Objetivos', value: v(formatEUR(enCurso.reduce((s, o) => s + o.aportado, 0))), tone: 'saving', sub: enCurso.length ? `${enCurso.length} en curso` : 'Ninguno en curso', href: '/personal/modulos/objetivos' },
+          { label: `Ahorro de ${mesNombre.toLowerCase()}`, value: v(formatEUR(actual?.aportado ?? 0)), tone: 'saving',
+            sub: [(actual?.pendiente ?? 0) > 0 ? `${formatEUR(actual!.pendiente)} pendiente` : 'Aportado a huchas', (actual?.retirado ?? 0) > 0 ? `${formatEUR(actual!.retirado)} retirado` : ''].filter(Boolean).join(' · '), href: '/personal/mes' },
+          { label: 'Total ahorrado', value: v(formatEUR(totalHuchas)), tone: 'saving',
+            sub: `${huchas.length ? `${huchas.length} hucha${huchas.length !== 1 ? 's' : ''}` : 'Sin huchas'} · ${metaAnual > 0 ? `${Math.round((ahorroAnio / metaAnual) * 100)} % de la meta ${anioActual}` : `${formatEUR(ahorroAnio)} en ${anioActual}`}`,
+            href: '/personal/modulos/huchas' },
         ]}
       />
 
@@ -127,7 +132,7 @@ export default function InicioPersonalClient() {
       </div>
 
       {evolucion.length > 0 && (
-        <EvolucionChart labels={evolucion.map(e => e.nombre)} ingresos={evolucion.map(e => e.totalIngresos)} gastos={evolucion.map(e => e.totalGastos)} />
+        <EvolucionChart labels={evolucion.map(e => e.nombre)} ingresos={evolucion.map(e => e.totalIngresos)} gastos={evolucion.map(e => e.totalGastos)} ahorro={evolucion.map(e => e.saldoHuchas)} />
       )}
     </div>
   );

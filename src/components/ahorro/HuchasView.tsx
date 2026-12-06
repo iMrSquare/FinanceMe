@@ -146,7 +146,10 @@ function MetaModal({ anio, inicial, onClose, onSave }: { anio: number; inicial: 
   );
 }
 
-export default function HuchasView({ canEdit = true }: { canEdit?: boolean }) {
+/** Hogar: huchas de la casa; Personal: las de quien ha iniciado sesión */
+export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdit?: boolean; scope?: 'hogar' | 'personal' }) {
+  const api = scope === 'personal' ? '/api/personal/huchas' : '/api/huchas';
+  const apiMeta = scope === 'personal' ? '/api/personal/ahorro' : '/api/ahorro';
   const toast = useToast();
   const anio = new Date().getFullYear();
   const [items, setItems] = useState<Hucha[] | null>(null);
@@ -158,14 +161,14 @@ export default function HuchasView({ canEdit = true }: { canEdit?: boolean }) {
   const [borrar, setBorrar] = useState<Hucha | null>(null);
 
   const cargar = useCallback(() => Promise.all([
-    fetch('/api/huchas').then(r => r.json()).then(d => setItems(Array.isArray(d) ? d : [])).catch(() => setItems([])),
-    fetch('/api/huchas/historial').then(r => r.json()).then(d => d?.movimientos && setHistorial(d)).catch(() => {}),
-    fetch(`/api/ahorro?year=${anio}`).then(r => r.json()).then(d => setMeta(Number(d?.objetivo_anual) || 0)).catch(() => {}),
-  ]), [anio]);
+    fetch(api).then(r => r.json()).then(d => setItems(Array.isArray(d) ? d : [])).catch(() => setItems([])),
+    fetch(`${api}/historial`).then(r => r.json()).then(d => d?.movimientos && setHistorial(d)).catch(() => {}),
+    fetch(`${apiMeta}?year=${anio}`).then(r => r.json()).then(d => setMeta(Number(d?.objetivo_anual) || 0)).catch(() => {}),
+  ]), [anio, api, apiMeta]);
   useEffect(() => { cargar(); }, [cargar]);
 
   async function guardarMeta(n: number) {
-    const res = await fetch('/api/ahorro', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ year: anio, objetivoAnual: n, modo: 'anual' }) });
+    const res = await fetch(apiMeta, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ year: anio, objetivoAnual: n, modo: 'anual' }) });
     setEditMeta(false);
     if (!res.ok) { toast('No se pudo guardar la meta', 'error'); return; }
     setMeta(n); toast(n > 0 ? 'Meta guardada' : 'Meta quitada');
@@ -178,13 +181,13 @@ export default function HuchasView({ canEdit = true }: { canEdit?: boolean }) {
       nombre: form.nombre.trim(), emoji: form.emoji || null, saldo_inicial: form.saldo_inicial === '' ? 0 : Number(form.saldo_inicial),
       objetivo: form.conObjetivo ? Number(form.objetivo) : null, fecha_objetivo: form.conObjetivo && form.fecha_objetivo ? form.fecha_objetivo : null,
     };
-    const res = await fetch(form.id ? `/api/huchas/${form.id}` : '/api/huchas', { method: form.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await fetch(form.id ? `${api}/${form.id}` : api, { method: form.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     setSaving(false);
     if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? 'No se pudo guardar la hucha', 'error'); return; }
     setForm(null); toast('Hucha guardada'); cargar();
   }
   async function eliminar(h: Hucha) {
-    const res = await fetch(`/api/huchas/${h.id}`, { method: 'DELETE' });
+    const res = await fetch(`${api}/${h.id}`, { method: 'DELETE' });
     setBorrar(null);
     if (!res.ok) { toast('No se pudo eliminar la hucha', 'error'); return; }
     toast('Hucha eliminada'); cargar();
@@ -199,8 +202,8 @@ export default function HuchasView({ canEdit = true }: { canEdit?: boolean }) {
 
   return (
     <div>
-      <div className="mb-3"><BackToModulos href="/hogar/modulos" /></div>
-      <PageHeader title="Huchas" subtitle="El dinero apartado de la casa, separado por huchas"
+      <div className="mb-3"><BackToModulos href={`/${scope}/modulos`} /></div>
+      <PageHeader title="Huchas" subtitle={scope === 'personal' ? 'Tu dinero apartado, separado por huchas' : 'El dinero apartado de la casa, separado por huchas'}
         actions={canEdit ? <Button size="sm" variant="primary" icon={<PlusIcon />} onClick={nueva}>Nueva hucha</Button> : undefined}
         info={
           <InfoExpand title="¿Qué son las Huchas?">

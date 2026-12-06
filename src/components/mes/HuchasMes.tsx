@@ -137,10 +137,12 @@ const tono = (n: number) => (n < 0 ? 'text-money-out' : 'text-saving');
 const signo = (n: number) => `${n < 0 ? '−' : '+'}${formatEUR(Math.abs(n))}`;
 
 /** Sección «Huchas» del Mes: aportaciones y retiradas */
-export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAportar, onRetirar, onEdit, onDelete, onToggleHecho }: {
+export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAportar, onRetirar, onEdit, onDelete, onToggleHecho, huchasHref = '/hogar/modulos/huchas' }: {
   movimientos: MesMovimientoRow[]; hayHuchas: boolean; puedeEditar: boolean;
   onAportar: () => void; onRetirar: () => void; onEdit: (m: MesMovimientoRow) => void; onDelete: (m: MesMovimientoRow) => void;
   onToggleHecho: (m: MesMovimientoRow) => void;
+  /** Página de las huchas de este ámbito */
+  huchasHref?: string;
 }) {
   const toggle = (m: MesMovimientoRow) => (puedeEditar ? () => onToggleHecho(m) : undefined);
   const { neto } = totalesAhorro(movimientos);
@@ -156,7 +158,7 @@ export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAporta
         <EmptyState icon={<PiggyIcon />} title={hayHuchas ? 'Este mes no has movido dinero de tus huchas' : 'Aún no tienes huchas'}
           text={hayHuchas
             ? (puedeEditar ? 'Apunta lo que apartas en una hucha o lo que sacas de ella para cubrir un gasto.' : undefined)
-            : <>Crea tus huchas en <Link href="/hogar/modulos/huchas" className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Módulos › Huchas</Link> para apuntar aquí lo que ahorras y lo que retiras.</>} />
+            : <>Crea tus huchas en <Link href={huchasHref} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Módulos › Huchas</Link> para apuntar aquí lo que ahorras y lo que retiras.</>} />
       ) : (
         <>
           <table className="fm-table">

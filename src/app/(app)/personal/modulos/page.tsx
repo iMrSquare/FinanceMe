@@ -1,9 +1,9 @@
 import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
-import { getPersonalAhorro, getPersonalAhorroObjetivos, getPersonalSuscripciones } from '@/lib/db';
+import { getHuchas, getPersonalSuscripciones } from '@/lib/db';
 import { totalMensualRecurrentes } from '@/lib/recurrentes';
 import ModulosHub, { type Modulo } from '@/components/modulos/ModulosHub';
-import { PiggyIcon, RepeatIcon, TargetIcon } from '@/components/icons';
+import { PiggyIcon, RepeatIcon } from '@/components/icons';
 
 export const metadata = { title: 'Personal · Módulos' };
 
@@ -14,10 +14,7 @@ export default async function PersonalModulosPage() {
   if (!session) redirect('/login');
 
   const recurrentes = getPersonalSuscripciones(session.id);
-  const anio = new Date().getFullYear();
-  const ahorro = getPersonalAhorro(session.id, anio);
-  const aportado = ahorro.meses.reduce((s, m) => s + m.aportado, 0);
-  const objetivosActivos = getPersonalAhorroObjetivos(session.id).filter(o => o.aportado < o.objetivo);
+  const huchas = getHuchas({ userId: session.id });
 
   const modulos: Modulo[] = [
     {
@@ -29,23 +26,13 @@ export default async function PersonalModulosPage() {
       color: 'var(--accent-mode)',
     },
     {
-      href: '/personal/modulos/ahorro',
-      titulo: 'Ahorro anual',
-      descripcion: 'Tu objetivo de ahorro, anual o mensual.',
-      dato: ahorro.objetivo_anual > 0
-        ? `Ahorro ${anio}: ${Math.round((aportado / ahorro.objetivo_anual) * 100)} % de ${fmt(ahorro.objetivo_anual)}`
-        : 'Sin objetivo anual',
+      href: '/personal/modulos/huchas',
+      titulo: 'Huchas',
+      descripcion: 'Tu dinero apartado: saldos, objetivos y meta anual.',
+      dato: huchas.length
+        ? `${huchas.length} hucha${huchas.length !== 1 ? 's' : ''} · ${fmt(huchas.reduce((s, h) => s + h.saldo, 0))}`
+        : 'Sin huchas',
       icon: <PiggyIcon className="w-5 h-5" />,
-      color: 'var(--saving)',
-    },
-    {
-      href: '/personal/modulos/objetivos',
-      titulo: 'Objetivos',
-      descripcion: 'Metas de ahorro con importe y fecha.',
-      dato: objetivosActivos.length
-        ? `${objetivosActivos.length} en curso · ${fmt(objetivosActivos.reduce((s, o) => s + o.aportado, 0))} de ${fmt(objetivosActivos.reduce((s, o) => s + o.objetivo, 0))}`
-        : 'Sin objetivos en curso',
-      icon: <TargetIcon className="w-5 h-5" />,
       color: 'var(--saving)',
     },
   ];

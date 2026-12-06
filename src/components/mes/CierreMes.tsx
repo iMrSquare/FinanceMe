@@ -36,8 +36,10 @@ export function CierreAviso({ cierre, onDecidir }: { cierre: CierreInfo; onDecid
 type Opcion = 'hucha' | 'cuenta';
 
 /** Cierre del mes: parte (o todo) a una hucha y el resto pasa al mes siguiente */
-export function CierreModal({ cierre, huchas, onClose, onDone }: {
+export function CierreModal({ cierre, huchas, onClose, onDone, url }: {
   cierre: CierreInfo; huchas: HuchaOpcion[]; onClose: () => void; onDone: (msg: string) => void;
+  /** Ruta del cierre (por defecto, la del Mes de Hogar) */
+  url?: string;
 }) {
   const sobra = cierre.queda > 0;
   const total = Math.abs(cierre.queda);
@@ -68,7 +70,7 @@ export function CierreModal({ cierre, huchas, onClose, onDone }: {
     setSaving(true);
     setError(null);
     const body = opcion === 'hucha' ? { hucha_id: Number(huchaId), importe: n } : {};
-    const res = await fetch(`/api/meses/${cierre.mes_id}/cierre`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+    const res = await fetch(url ?? `/api/meses/${cierre.mes_id}/cierre`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     setSaving(false);
     if (!res?.ok) { setError((await res?.json().catch(() => ({})))?.error ?? 'No se pudo cerrar el mes'); return; }
     onDone(`${nombreMes(cierre.mes)} cerrado`);

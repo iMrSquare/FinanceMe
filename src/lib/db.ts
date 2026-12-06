@@ -590,6 +590,57 @@ function runMigrations(db: Database.Database) {
     db.prepare("INSERT INTO app_settings (key, value) VALUES ('cierre_desde', ?)").run(String(hoy.getFullYear() * 12 + hoy.getMonth() - 1));
   }
 
+  // v0.2.0: huchas de Personal, de cada usuario. Igual que las de Hogar: movimientos en sus Meses
+  // personales y aportaciones previstas en su Presupuesto.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS personal_huchas (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      nombre TEXT NOT NULL,
+      emoji TEXT,
+      saldo_inicial REAL NOT NULL DEFAULT 0,
+      objetivo REAL,
+      fecha_objetivo TEXT,
+      orden INTEGER NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_phuchas_user ON personal_huchas(user_id);
+    CREATE TABLE IF NOT EXISTS personal_hucha_movimientos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      hucha_id INTEGER NOT NULL REFERENCES personal_huchas(id) ON DELETE CASCADE,
+      mes_id INTEGER NOT NULL REFERENCES personal_meses(id) ON DELETE CASCADE,
+      fecha TEXT,
+      importe REAL NOT NULL,
+      comentario TEXT,
+      hecho INTEGER NOT NULL DEFAULT 1,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_phucha_mov_mes ON personal_hucha_movimientos(mes_id);
+    CREATE INDEX IF NOT EXISTS idx_phucha_mov_hucha ON personal_hucha_movimientos(hucha_id);
+    CREATE TABLE IF NOT EXISTS personal_ahorro_previsto (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      hucha_id INTEGER NOT NULL REFERENCES personal_huchas(id) ON DELETE CASCADE,
+      concepto TEXT,
+      importe REAL NOT NULL,
+      orden INTEGER NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  try { db.exec('ALTER TABLE personal_meses ADD COLUMN cierre INTEGER NOT NULL DEFAULT 0'); } catch { /* already exists */ }
+  // Una sola vez: objetivos personales → huchas, y los gastos de ahorro → aportaciones a huchas
+  if (!db.prepare("SELECT value FROM app_settings WHERE key = 'personal_huchas_v1'").get()) {
+    db.transaction(() => {
+      db.exec(`
+        INSERT INTO personal_huchas (user_id, nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden, created_at)
+        SELECT user_id, nombre, emoji, aportado, NULLIF(objetivo, 0),
+               CASE WHEN objetivo > 0 THEN substr(fecha_objetivo, 1, 7) END, id, created_at
+        FROM personal_ahorro_objetivos ORDER BY id
+      `);
+      for (const { id } of db.prepare('SELECT id FROM users').all() as { id: number }[]) convertirGastosAhorroPersonal(id, db);
+      db.prepare("INSERT INTO app_settings (key, value) VALUES ('personal_huchas_v1', '1')").run();
+    })();
+  }
+
   // Seed default admin user if no users exist
   const userCount = (db.prepare('SELECT COUNT(*) as n FROM users').get() as { n: number }).n;
   if (userCount === 0) {
@@ -781,16 +832,23 @@ export interface CuentaMes {
 const claveMes = (mes: number, anio: number) => anio * 12 + (mes - 1);
 
 /** Cuenta de cada mes, en orden: el saldo arrastrado encadena los meses cerrados */
-export function getCuentaMeses(): Map<number, CuentaMes> {
+export function getCuentaMeses(a: Ambito = HOGAR): Map<number, CuentaMes> {
   const db = getDb();
   const desde = Number((db.prepare("SELECT value FROM app_settings WHERE key = 'cierre_desde'").get() as { value: string } | undefined)?.value ?? 0);
-  const rows = db.prepare(`
+  type Fila = { id: number; mes: number; anio: number; nombre: string; bloqueado: number; cierre: number; neto: number };
+  const rows = (a ? db.prepare(`
+    SELECT m.id, m.mes, m.anio, '' AS nombre, m.bloqueado, m.cierre,
+      COALESCE((SELECT SUM(importe) FROM personal_ingresos_mes WHERE user_id = m.user_id AND anio = m.anio AND mes = m.mes), 0)
+      - COALESCE((SELECT SUM(importe) FROM personal_gastos_mes WHERE user_id = m.user_id AND anio = m.anio AND mes = m.mes), 0)
+      - COALESCE((SELECT SUM(importe) FROM personal_hucha_movimientos WHERE mes_id = m.id), 0) AS neto
+    FROM personal_meses m WHERE m.user_id = ? ORDER BY m.anio, m.mes
+  `).all(a.userId) : db.prepare(`
     SELECT m.id, m.mes, m.anio, m.nombre, m.bloqueado, m.cierre,
       COALESCE((SELECT SUM(aportacion) FROM ingresos WHERE mes_id = m.id), 0)
       - COALESCE((SELECT SUM(importe) FROM gastos WHERE mes_id = m.id), 0)
       - COALESCE((SELECT SUM(importe) FROM hucha_movimientos WHERE mes_id = m.id), 0) AS neto
     FROM meses m ORDER BY m.anio, m.mes
-  `).all() as Array<{ id: number; mes: number; anio: number; nombre: string; bloqueado: number; cierre: number; neto: number }>;
+  `).all()) as Fila[];
   const out = new Map<number, CuentaMes>();
   let prev: (CuentaMes & { clave: number }) | null = null;
   for (const r of rows) {
@@ -809,12 +867,12 @@ export function getCuentaMeses(): Map<number, CuentaMes> {
  * Mes anterior bloqueado sin decidir qué hacer con lo que quedó en cuenta.
  * Si no quedó nada, se da por cerrado sin preguntar.
  */
-export function getCierrePendiente(mes: number, anio: number): CuentaMes | null {
+export function getCierrePendiente(mes: number, anio: number, a: Ambito = HOGAR): CuentaMes | null {
   const clave = claveMes(mes, anio) - 1;
-  const prev = [...getCuentaMeses().values()].find(c => claveMes(c.mes, c.anio) === clave);
+  const prev = [...getCuentaMeses(a).values()].find(c => claveMes(c.mes, c.anio) === clave);
   if (!prev || !prev.aplica || prev.cerrado || !prev.bloqueado) return null;
   if (Math.abs(prev.queda) < 0.005) {
-    getDb().prepare('UPDATE meses SET cierre = 1 WHERE id = ?').run(prev.mes_id);
+    getDb().prepare(`UPDATE ${T(a).meses} SET cierre = 1 WHERE id = ?`).run(prev.mes_id);
     return null;
   }
   return prev;
@@ -824,13 +882,13 @@ export function getCierrePendiente(mes: number, anio: number): CuentaMes | null 
  * Cierra el mes: opcionalmente manda parte del sobrante a una hucha (o retira de una
  * para cubrir el déficit) y lo que quede pasa al mes siguiente. También lo bloquea.
  */
-export function cerrarMes(mesId: number, hucha: { hucha_id: number; importe: number } | null): { ok: true } | { error: string } {
+export function cerrarMes(mesId: number, hucha: { hucha_id: number; importe: number } | null, a: Ambito = HOGAR): { ok: true } | { error: string } {
   const db = getDb();
   return db.transaction(() => {
-    const c = getCuentaMeses().get(mesId);
+    const c = getCuentaMeses(a).get(mesId);
     if (!c) return { error: 'Mes no encontrado' };
     if (hucha) {
-      const h = getHucha(hucha.hucha_id);
+      const h = getHucha(hucha.hucha_id, a);
       if (!h) return { error: 'Hucha no encontrada' };
       const importe = Math.round(hucha.importe * 100) / 100;
       if (!(importe > 0)) return { error: 'El importe debe ser mayor que 0' };
@@ -846,16 +904,22 @@ export function cerrarMes(mesId: number, hucha: { hucha_id: number; importe: num
       createMovimiento(mesId, {
         hucha_id: h.id, fecha, importe: c.queda > 0 ? importe : -importe,
         comentario: c.queda > 0 ? 'Sobrante del mes' : 'Para cubrir el déficit del mes',
-      });
+      }, a);
     }
-    db.prepare('UPDATE meses SET cierre = 1, bloqueado = 1, autobloqueado = 1 WHERE id = ?').run(mesId);
+    db.prepare(`UPDATE ${T(a).meses} SET cierre = 1, bloqueado = 1, autobloqueado = 1 WHERE id = ?`).run(mesId);
     return { ok: true as const };
   })();
 }
 
-export function isMesBloqueado(mesId: number): boolean {
-  const row = getDb().prepare('SELECT bloqueado FROM meses WHERE id = ?').get(mesId) as { bloqueado: number } | undefined;
+export function isMesBloqueado(mesId: number, a: Ambito = HOGAR): boolean {
+  const row = getDb().prepare(`SELECT bloqueado FROM ${T(a).meses} WHERE id = ?${a ? ' AND user_id = ?' : ''}`).get(...(a ? [mesId, a.userId] : [mesId])) as { bloqueado: number } | undefined;
   return !!row?.bloqueado;
+}
+
+/** El mes existe en el ámbito (en Personal, que es del usuario) */
+export function mesDelAmbito(mesId: number, a: Ambito = HOGAR): { id: number; mes: number; anio: number } | undefined {
+  return getDb().prepare(`SELECT id, mes, anio FROM ${T(a).meses} WHERE id = ?${a ? ' AND user_id = ?' : ''}`)
+    .get(...(a ? [mesId, a.userId] : [mesId])) as { id: number; mes: number; anio: number } | undefined;
 }
 
 export function getMesIdDeGasto(id: number): number | undefined {
@@ -1764,7 +1828,19 @@ export function updateAhorroMes(anio: number, mes: number, aportado: number): vo
   db.prepare('INSERT INTO ahorro_mes (ahorro_id, mes, aportado) VALUES (?, ?, ?) ON CONFLICT(ahorro_id, mes) DO UPDATE SET aportado = excluded.aportado').run(row.id, mes, aportado);
 }
 
-// ── Hogar: Huchas ──────────────────────────────────────────────────────────
+// ── Huchas (Hogar y Personal) ─────────────────────────────────────────────
+
+/** Dónde viven las huchas: Hogar (compartidas, null) o el Personal de un usuario */
+export type Ambito = { userId: number } | null;
+export const HOGAR: Ambito = null;
+
+function T(a: Ambito) {
+  return a
+    ? { h: 'personal_huchas', mv: 'personal_hucha_movimientos', ap: 'personal_ahorro_previsto', meses: 'personal_meses' }
+    : { h: 'huchas', mv: 'hucha_movimientos', ap: 'ahorro_previsto', meses: 'meses' };
+}
+/** Filtro de usuario sobre el alias de la hucha (vacío en Hogar) */
+const deUsuario = (a: Ambito, alias = 'h') => (a ? ` AND ${alias}.user_id = ${Number(a.userId)}` : '');
 
 export interface Hucha {
   id: number; nombre: string; emoji: string | null;
@@ -1777,35 +1853,40 @@ export interface Hucha {
 }
 interface HuchaDatos { nombre: string; emoji: string | null; saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null }
 
-const SELECT_HUCHA = `
+const selectHucha = (a: Ambito) => `
   SELECT h.*,
-    h.saldo_inicial + COALESCE((SELECT SUM(importe) FROM hucha_movimientos WHERE hucha_id = h.id AND hecho = 1), 0) AS saldo,
-    (SELECT COUNT(*) FROM hucha_movimientos WHERE hucha_id = h.id) AS movimientos
-  FROM huchas h`;
+    h.saldo_inicial + COALESCE((SELECT SUM(importe) FROM ${T(a).mv} WHERE hucha_id = h.id AND hecho = 1), 0) AS saldo,
+    (SELECT COUNT(*) FROM ${T(a).mv} WHERE hucha_id = h.id) AS movimientos
+  FROM ${T(a).h} h WHERE 1 = 1${deUsuario(a)}`;
 
-export function getHuchas(): Hucha[] {
-  return getDb().prepare(`${SELECT_HUCHA} ORDER BY h.orden, h.id`).all() as Hucha[];
+export function getHuchas(a: Ambito = HOGAR): Hucha[] {
+  return getDb().prepare(`${selectHucha(a)} ORDER BY h.orden, h.id`).all() as Hucha[];
 }
-export function getHucha(id: number): Hucha | undefined {
-  return getDb().prepare(`${SELECT_HUCHA} WHERE h.id = ?`).get(id) as Hucha | undefined;
+export function getHucha(id: number, a: Ambito = HOGAR): Hucha | undefined {
+  return getDb().prepare(`${selectHucha(a)} AND h.id = ?`).get(id) as Hucha | undefined;
 }
-export function createHucha(d: HuchaDatos): number {
+export function createHucha(d: HuchaDatos, a: Ambito = HOGAR): number {
   const db = getDb();
-  const { m } = db.prepare('SELECT COALESCE(MAX(orden), 0) AS m FROM huchas').get() as { m: number };
+  const { m } = db.prepare(`SELECT COALESCE(MAX(orden), 0) AS m FROM ${T(a).h} h WHERE 1 = 1${deUsuario(a)}`).get() as { m: number };
+  if (a) {
+    return Number(db.prepare(
+      'INSERT INTO personal_huchas (user_id, nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).run(a.userId, d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, m + 1).lastInsertRowid);
+  }
   return Number(db.prepare(
     'INSERT INTO huchas (nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden) VALUES (?, ?, ?, ?, ?, ?)'
   ).run(d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, m + 1).lastInsertRowid);
 }
-export function updateHucha(id: number, d: HuchaDatos): boolean {
+export function updateHucha(id: number, d: HuchaDatos, a: Ambito = HOGAR): boolean {
   return getDb().prepare(
-    'UPDATE huchas SET nombre = ?, emoji = ?, saldo_inicial = ?, objetivo = ?, fecha_objetivo = ? WHERE id = ?'
+    `UPDATE ${T(a).h} AS h SET nombre = ?, emoji = ?, saldo_inicial = ?, objetivo = ?, fecha_objetivo = ? WHERE id = ?${deUsuario(a)}`
   ).run(d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, id).changes > 0;
 }
-export function deleteHucha(id: number): boolean {
-  return getDb().prepare('DELETE FROM huchas WHERE id = ?').run(id).changes > 0;
+export function deleteHucha(id: number, a: Ambito = HOGAR): boolean {
+  return getDb().prepare(`DELETE FROM ${T(a).h} AS h WHERE id = ?${deUsuario(a)}`).run(id).changes > 0;
 }
 
-// ── Hogar: Movimientos de huchas ───────────────────────────────────────────
+// ── Movimientos de huchas ─────────────────────────────────────────────────
 
 export interface HuchaMovimiento {
   id: number; hucha_id: number; mes_id: number; fecha: string | null;
@@ -1817,30 +1898,34 @@ export interface HuchaMovimiento {
 }
 interface MovimientoDatos { hucha_id: number; fecha: string | null; importe: number; comentario: string | null; hecho?: boolean }
 
-const SELECT_MOV = `
+const selectMov = (a: Ambito) => `
   SELECT mv.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji
-  FROM hucha_movimientos mv JOIN huchas h ON h.id = mv.hucha_id`;
+  FROM ${T(a).mv} mv JOIN ${T(a).h} h ON h.id = mv.hucha_id WHERE 1 = 1${deUsuario(a)}`;
 
-export function getMovimientosMes(mesId: number): HuchaMovimiento[] {
-  return getDb().prepare(`${SELECT_MOV} WHERE mv.mes_id = ? ORDER BY mv.fecha IS NULL, mv.fecha, mv.id`).all(mesId) as HuchaMovimiento[];
+export function getMovimientosMes(mesId: number, a: Ambito = HOGAR): HuchaMovimiento[] {
+  return getDb().prepare(`${selectMov(a)} AND mv.mes_id = ? ORDER BY mv.fecha IS NULL, mv.fecha, mv.id`).all(mesId) as HuchaMovimiento[];
 }
-export function getMovimiento(id: number): HuchaMovimiento | undefined {
-  return getDb().prepare(`${SELECT_MOV} WHERE mv.id = ?`).get(id) as HuchaMovimiento | undefined;
+export function getMovimiento(id: number, a: Ambito = HOGAR): HuchaMovimiento | undefined {
+  return getDb().prepare(`${selectMov(a)} AND mv.id = ?`).get(id) as HuchaMovimiento | undefined;
 }
-export function createMovimiento(mesId: number, d: MovimientoDatos): number {
+/** Quien llama comprueba antes que la hucha y el mes son del ámbito */
+export function createMovimiento(mesId: number, d: MovimientoDatos, a: Ambito = HOGAR): number {
   return Number(getDb().prepare(
-    'INSERT INTO hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario, hecho) VALUES (?, ?, ?, ?, ?, ?)'
+    `INSERT INTO ${T(a).mv} (hucha_id, mes_id, fecha, importe, comentario, hecho) VALUES (?, ?, ?, ?, ?, ?)`
   ).run(d.hucha_id, mesId, d.fecha, d.importe, d.comentario, d.hecho === false ? 0 : 1).lastInsertRowid);
 }
-export function updateMovimiento(id: number, d: MovimientoDatos): void {
-  getDb().prepare('UPDATE hucha_movimientos SET hucha_id = ?, fecha = ?, importe = ?, comentario = ? WHERE id = ?')
+export function updateMovimiento(id: number, d: MovimientoDatos, a: Ambito = HOGAR): void {
+  getDb().prepare(`UPDATE ${T(a).mv} SET hucha_id = ?, fecha = ?, importe = ?, comentario = ? WHERE id = ?`)
     .run(d.hucha_id, d.fecha, d.importe, d.comentario, id);
 }
-export function setMovimientoHecho(id: number, hecho: boolean): void {
-  getDb().prepare('UPDATE hucha_movimientos SET hecho = ? WHERE id = ?').run(hecho ? 1 : 0, id);
+export function setMovimientoHecho(id: number, hecho: boolean, a: Ambito = HOGAR): void {
+  getDb().prepare(`UPDATE ${T(a).mv} SET hecho = ? WHERE id = ?`).run(hecho ? 1 : 0, id);
+}
+export function deleteMovimiento(id: number, a: Ambito = HOGAR): void {
+  getDb().prepare(`DELETE FROM ${T(a).mv} WHERE id = ?`).run(id);
 }
 
-// ── Hogar: Ahorro previsto (Presupuesto) ──────────────────────────────────
+// ── Ahorro previsto (Presupuesto) ─────────────────────────────────────────
 
 export interface AhorroPrevisto {
   id: number; hucha_id: number; concepto: string | null; importe: number; orden: number;
@@ -1848,50 +1933,56 @@ export interface AhorroPrevisto {
 }
 interface PrevistoDatos { hucha_id: number; concepto: string | null; importe: number }
 
-const SELECT_PREVISTO = `
+const selectPrevisto = (a: Ambito) => `
   SELECT ap.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji
-  FROM ahorro_previsto ap JOIN huchas h ON h.id = ap.hucha_id`;
+  FROM ${T(a).ap} ap JOIN ${T(a).h} h ON h.id = ap.hucha_id WHERE 1 = 1${deUsuario(a)}`;
 
-export function getAhorroPrevisto(): AhorroPrevisto[] {
-  return getDb().prepare(`${SELECT_PREVISTO} ORDER BY h.orden, h.id, ap.orden, ap.id`).all() as AhorroPrevisto[];
+export function getAhorroPrevisto(a: Ambito = HOGAR): AhorroPrevisto[] {
+  return getDb().prepare(`${selectPrevisto(a)} ORDER BY h.orden, h.id, ap.orden, ap.id`).all() as AhorroPrevisto[];
 }
-export function getAhorroPrevistoLinea(id: number): AhorroPrevisto | undefined {
-  return getDb().prepare(`${SELECT_PREVISTO} WHERE ap.id = ?`).get(id) as AhorroPrevisto | undefined;
+export function getAhorroPrevistoLinea(id: number, a: Ambito = HOGAR): AhorroPrevisto | undefined {
+  return getDb().prepare(`${selectPrevisto(a)} AND ap.id = ?`).get(id) as AhorroPrevisto | undefined;
 }
-export function createAhorroPrevisto(d: PrevistoDatos): number {
+/** Quien llama comprueba antes que la hucha es del ámbito */
+export function createAhorroPrevisto(d: PrevistoDatos, a: Ambito = HOGAR): number {
   const db = getDb();
-  const { m } = db.prepare('SELECT COALESCE(MAX(orden), 0) AS m FROM ahorro_previsto').get() as { m: number };
-  return Number(db.prepare('INSERT INTO ahorro_previsto (hucha_id, concepto, importe, orden) VALUES (?, ?, ?, ?)')
+  const { m } = db.prepare(`SELECT COALESCE(MAX(ap.orden), 0) AS m FROM ${T(a).ap} ap JOIN ${T(a).h} h ON h.id = ap.hucha_id WHERE 1 = 1${deUsuario(a)}`).get() as { m: number };
+  return Number(db.prepare(`INSERT INTO ${T(a).ap} (hucha_id, concepto, importe, orden) VALUES (?, ?, ?, ?)`)
     .run(d.hucha_id, d.concepto, d.importe, m + 1).lastInsertRowid);
 }
-export function updateAhorroPrevisto(id: number, d: PrevistoDatos): boolean {
-  return getDb().prepare('UPDATE ahorro_previsto SET hucha_id = ?, concepto = ?, importe = ? WHERE id = ?')
+export function updateAhorroPrevisto(id: number, d: PrevistoDatos, a: Ambito = HOGAR): boolean {
+  if (!getAhorroPrevistoLinea(id, a)) return false;
+  return getDb().prepare(`UPDATE ${T(a).ap} SET hucha_id = ?, concepto = ?, importe = ? WHERE id = ?`)
     .run(d.hucha_id, d.concepto, d.importe, id).changes > 0;
 }
-export function deleteAhorroPrevisto(id: number): boolean {
-  return getDb().prepare('DELETE FROM ahorro_previsto WHERE id = ?').run(id).changes > 0;
+export function deleteAhorroPrevisto(id: number, a: Ambito = HOGAR): boolean {
+  if (!getAhorroPrevistoLinea(id, a)) return false;
+  return getDb().prepare(`DELETE FROM ${T(a).ap} WHERE id = ?`).run(id).changes > 0;
 }
-export function deleteMovimiento(id: number): void {
-  getDb().prepare('DELETE FROM hucha_movimientos WHERE id = ?').run(id);
+/** Al crear (o sobrescribir) un Mes: cada línea del ahorro previsto entra como aportación pendiente */
+export function insertarAhorroPrevistoMes(mesId: number, a: Ambito = HOGAR): void {
+  const ins = getDb().prepare(`INSERT INTO ${T(a).mv} (hucha_id, mes_id, fecha, importe, comentario, hecho) VALUES (?, ?, NULL, ?, ?, 0)`);
+  for (const l of getAhorroPrevisto(a)) ins.run(l.hucha_id, mesId, l.importe, l.concepto);
 }
 
 /** Aportado y retirado por hucha y mes (para la gráfica de Huchas) */
 export interface HuchaMesTotal { hucha_id: number; anio: number; mes: number; aportado: number; retirado: number }
-export function getHuchasPorMes(): HuchaMesTotal[] {
+export function getHuchasPorMes(a: Ambito = HOGAR): HuchaMesTotal[] {
   return getDb().prepare(`
     SELECT mv.hucha_id, m.anio, m.mes,
       SUM(CASE WHEN mv.importe > 0 THEN mv.importe ELSE 0 END) AS aportado,
       SUM(CASE WHEN mv.importe < 0 THEN -mv.importe ELSE 0 END) AS retirado
-    FROM hucha_movimientos mv JOIN meses m ON m.id = mv.mes_id
-    WHERE mv.hecho = 1
+    FROM ${T(a).mv} mv JOIN ${T(a).meses} m ON m.id = mv.mes_id JOIN ${T(a).h} h ON h.id = mv.hucha_id
+    WHERE mv.hecho = 1${deUsuario(a)}
     GROUP BY mv.hucha_id, m.anio, m.mes ORDER BY m.anio, m.mes
   `).all() as HuchaMesTotal[];
 }
 
 /** Aportado − retirado (ya hecho) de todas las huchas en los meses de un año */
-export function getAhorroNetoAnio(anio: number): number {
+export function getAhorroNetoAnio(anio: number, a: Ambito = HOGAR): number {
   const r = getDb().prepare(`
-    SELECT COALESCE(SUM(mv.importe), 0) AS t FROM hucha_movimientos mv JOIN meses m ON m.id = mv.mes_id WHERE m.anio = ? AND mv.hecho = 1
+    SELECT COALESCE(SUM(mv.importe), 0) AS t FROM ${T(a).mv} mv JOIN ${T(a).meses} m ON m.id = mv.mes_id JOIN ${T(a).h} h ON h.id = mv.hucha_id
+    WHERE m.anio = ? AND mv.hecho = 1${deUsuario(a)}
   `).get(anio) as { t: number };
   return r.t;
 }
@@ -1943,6 +2034,91 @@ export function convertirGastosAhorro(db: Database.Database = getDb()): number {
     if (!enUso) db.prepare('DELETE FROM categorias WHERE id = ?').run(c.id);
   }
   db.prepare("UPDATE presupuesto_auto SET categoria = NULL WHERE tipo IN ('ahorro', 'objetivos')").run();
+  return gastos.length;
+}
+
+/** Clave para juntar conceptos casi iguales: sin tildes ni mayúsculas, sin palabras de relleno
+ *  y sin la vocal final («Ahorro conjunta» = «Ahorro conjunto», «Fondo INDEX» = «Fondo Index») */
+function claveConcepto(s: string): string {
+  const relleno = new Set(['ahorro', 'ahorros', 'ahorrar', 'fondo', 'de', 'del', 'para', 'el', 'la', 'los', 'las']);
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/)
+    .filter(w => w && !relleno.has(w)).map(w => (w.length > 3 ? w.replace(/[aeo]$/, '') : w)).join(' ');
+}
+
+/**
+ * Personal: convierte en aportaciones a huchas los gastos de ahorro de un usuario (categoría
+ * «Ahorro» o la de sus filas automáticas de ahorro, y las filas «Ahorro mensual» y «Objetivos»).
+ * Una hucha por concepto, juntando los casi iguales; los fijos de ahorro pasan al ahorro previsto.
+ */
+export function convertirGastosAhorroPersonal(userId: number, db: Database.Database = getDb()): number {
+  const autoCats = (db.prepare("SELECT categoria FROM personal_presupuesto_auto WHERE user_id = ? AND tipo IN ('ahorro', 'objetivos') AND categoria IS NOT NULL").all(userId) as { categoria: string }[])
+    .map(r => r.categoria.toLowerCase());
+  const cats = new Set(['ahorro', ...autoCats]);
+  const automaticos = new Set(['ahorro mensual', 'objetivos']);
+  const esAhorro = (categoria: string | null, concepto: string) =>
+    (categoria != null && cats.has(categoria.toLowerCase())) || automaticos.has(concepto.trim().toLowerCase());
+  type GastoAhorro = { id: number; anio: number; mes: number; concepto: string; fecha: string | null; importe: number; categoria: string | null; comentario: string | null; cobrado: number };
+  const gastos = (db.prepare('SELECT id, anio, mes, concepto, fecha, importe, categoria, comentario, cobrado FROM personal_gastos_mes WHERE user_id = ? ORDER BY anio, mes, id').all(userId) as GastoAhorro[])
+    .filter(g => esAhorro(g.categoria, g.concepto));
+  const fijos = (db.prepare('SELECT id, gasto, importe, categoria, comentario FROM personal_gastos_fijos WHERE user_id = ? ORDER BY id').all(userId) as
+    Array<{ id: number; gasto: string; importe: number; categoria: string | null; comentario: string | null }>).filter(f => esAhorro(f.categoria, f.gasto));
+
+  // Nombre de cada hucha: el concepto más usado del grupo (a igualdad, el más reciente)
+  const grupos = new Map<string, Map<string, number>>();
+  for (const c of [...gastos.map(g => g.concepto.trim()), ...fijos.map(f => f.gasto.trim())]) {
+    const k = claveConcepto(c);
+    const g = grupos.get(k) ?? new Map<string, number>();
+    g.set(c, (g.get(c) ?? 0) + 1);
+    grupos.set(k, g);
+  }
+  const ids = new Map<string, number>();
+  const idHucha = (concepto: string) => {
+    const k = claveConcepto(concepto);
+    if (ids.has(k)) return ids.get(k)!;
+    const nombre = [...grupos.get(k)!.entries()].reduce((a, b) => (b[1] >= a[1] ? b : a))[0];
+    const ex = db.prepare('SELECT id FROM personal_huchas WHERE user_id = ? AND nombre = ?').get(userId, nombre) as { id: number } | undefined;
+    let id = ex?.id;
+    if (id == null) {
+      const { m } = db.prepare('SELECT COALESCE(MAX(orden), 0) AS m FROM personal_huchas WHERE user_id = ?').get(userId) as { m: number };
+      id = Number(db.prepare('INSERT INTO personal_huchas (user_id, nombre, saldo_inicial, orden) VALUES (?, ?, 0, ?)').run(userId, nombre, m + 1).lastInsertRowid);
+    }
+    ids.set(k, id);
+    return id;
+  };
+
+  const mesId = (anio: number, mes: number) => {
+    db.prepare('INSERT OR IGNORE INTO personal_meses (user_id, mes, anio) VALUES (?, ?, ?)').run(userId, mes, anio);
+    return (db.prepare('SELECT id FROM personal_meses WHERE user_id = ? AND mes = ? AND anio = ?').get(userId, mes, anio) as { id: number }).id;
+  };
+  const insert = db.prepare('INSERT INTO personal_hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario, hecho) VALUES (?, ?, ?, ?, ?, ?)');
+  const borrar = db.prepare('DELETE FROM personal_gastos_mes WHERE id = ?');
+  for (const g of gastos) {
+    const concepto = g.concepto.trim();
+    const hucha = idHucha(concepto);
+    const nombre = (db.prepare('SELECT nombre FROM personal_huchas WHERE id = ?').get(hucha) as { nombre: string }).nombre;
+    // Las filas automáticas solo traían el texto que generaba la app: no se conserva
+    const comentario = automaticos.has(concepto.toLowerCase()) ? null
+      : [concepto.toLowerCase() === nombre.toLowerCase() ? null : concepto, g.comentario?.trim()].filter(Boolean).join(' · ') || null;
+    // En los meses pasados ya está hecha; en el actual o futuros, solo si el cargo ya vino
+    const hecho = esMesVencido(g.mes, g.anio) || g.cobrado ? 1 : 0;
+    insert.run(hucha, mesId(g.anio, g.mes), g.fecha, g.importe, comentario, hecho);
+    borrar.run(g.id);
+  }
+  const insPrevisto = db.prepare('INSERT INTO personal_ahorro_previsto (hucha_id, concepto, importe, orden) VALUES (?, ?, ?, ?)');
+  fijos.forEach((f, i) => {
+    insPrevisto.run(idHucha(f.gasto.trim()), f.comentario?.trim() || null, f.importe, i + 1);
+    db.prepare('DELETE FROM personal_gastos_fijos WHERE id = ?').run(f.id);
+  });
+
+  // Las categorías de ahorro dejan de tener sentido como gasto
+  for (const c of db.prepare('SELECT id, nombre FROM personal_categorias WHERE user_id = ?').all(userId) as { id: number; nombre: string }[]) {
+    if (!cats.has(c.nombre.toLowerCase())) continue;
+    const enUso = db.prepare(`SELECT 1 FROM personal_gastos_mes WHERE user_id = ? AND categoria = ? UNION ALL
+      SELECT 1 FROM personal_gastos_fijos WHERE user_id = ? AND categoria = ? UNION ALL
+      SELECT 1 FROM personal_suscripciones WHERE user_id = ? AND categoria = ? LIMIT 1`).get(userId, c.nombre, userId, c.nombre, userId, c.nombre);
+    if (!enUso) db.prepare('DELETE FROM personal_categorias WHERE id = ?').run(c.id);
+  }
+  db.prepare("UPDATE personal_presupuesto_auto SET categoria = NULL WHERE user_id = ? AND tipo IN ('ahorro', 'objetivos')").run(userId);
   return gastos.length;
 }
 
@@ -1998,7 +2174,7 @@ export function deletePersonalGastoMes(id: number, userId: number): void {
 
 // ── Personal: Meses creados ────────────────────────────────────────────────
 
-export interface PersonalMes { id: number; user_id: number; mes: number; anio: number; bloqueado: number; autobloqueado: number; }
+export interface PersonalMes { id: number; user_id: number; mes: number; anio: number; bloqueado: number; autobloqueado: number; cierre: number; }
 
 function autoLockPersonalMes(db: Database.Database, m: PersonalMes): PersonalMes {
   if (!m.bloqueado && !m.autobloqueado && esMesVencido(m.mes, m.anio)) {
@@ -2032,7 +2208,14 @@ export function createPersonalMes(userId: number, mes: number, anio: number): vo
 }
 
 export function setPersonalMesBloqueado(userId: number, mes: number, anio: number, bloqueado: boolean): void {
-  getDb().prepare('UPDATE personal_meses SET bloqueado = ?, autobloqueado = 1 WHERE user_id = ? AND mes = ? AND anio = ?').run(bloqueado ? 1 : 0, userId, mes, anio);
+  // Desbloquear a mano reabre el cierre, como en Hogar
+  getDb().prepare(`UPDATE personal_meses SET bloqueado = ?, autobloqueado = 1${bloqueado ? '' : ', cierre = 0'} WHERE user_id = ? AND mes = ? AND anio = ?`).run(bloqueado ? 1 : 0, userId, mes, anio);
+}
+
+/** Al sobrescribir un mes con el Presupuesto se quitan sus aportaciones aún pendientes */
+export function clearPersonalMesPrevistas(userId: number, mes: number, anio: number): void {
+  getDb().prepare(`DELETE FROM personal_hucha_movimientos WHERE hecho = 0 AND mes_id IN
+    (SELECT id FROM personal_meses WHERE user_id = ? AND mes = ? AND anio = ?)`).run(userId, mes, anio);
 }
 
 export function isPersonalMesBloqueado(userId: number, anio: number, mes: number): boolean {
@@ -2119,6 +2302,16 @@ export interface PersonalMesEvolucion {
   totalIngresos: number;
   totalGastos: number;
   balance: number;
+  /** Aportado − retirado de las huchas en el mes (también lo pendiente) */
+  ahorroNeto: number;
+  aportado: number;
+  retirado: number;
+  /** Aportaciones previstas aún sin hacer */
+  pendiente: number;
+  /** Total en huchas a fin de mes (solo lo hecho) */
+  saldoHuchas: number;
+  /** Lo que se dejó en cuenta al cerrar el mes anterior */
+  saldoAnterior: number;
 }
 
 export function getPersonalEvolucion(userId: number, limit = 6): PersonalMesEvolucion[] {
@@ -2128,6 +2321,21 @@ export function getPersonalEvolucion(userId: number, limit = 6): PersonalMesEvol
 
   const ingMap = Object.fromEntries(ingresos.map(r => [`${r.anio}-${r.mes}`, r.total]));
   const gasMap = Object.fromEntries(gastos.map(r =>   [`${r.anio}-${r.mes}`, r.total]));
+  type MovMes = { anio: number; mes: number; neto: number; aportado: number; retirado: number; pendiente: number; hecho: number };
+  const movs = db.prepare(`
+    SELECT m.anio, m.mes, SUM(mv.importe) AS neto,
+      SUM(CASE WHEN mv.importe > 0 THEN mv.importe ELSE 0 END) AS aportado,
+      SUM(CASE WHEN mv.importe < 0 THEN -mv.importe ELSE 0 END) AS retirado,
+      SUM(CASE WHEN mv.hecho = 0 AND mv.importe > 0 THEN mv.importe ELSE 0 END) AS pendiente,
+      SUM(CASE WHEN mv.hecho = 1 THEN mv.importe ELSE 0 END) AS hecho
+    FROM personal_hucha_movimientos mv JOIN personal_meses m ON m.id = mv.mes_id
+    WHERE m.user_id = ? GROUP BY m.anio, m.mes
+  `).all(userId) as MovMes[];
+  const movMap = Object.fromEntries(movs.map(r => [`${r.anio}-${r.mes}`, r]));
+  const { inicial } = db.prepare('SELECT COALESCE(SUM(saldo_inicial), 0) AS inicial FROM personal_huchas WHERE user_id = ?').get(userId) as { inicial: number };
+  const saldoHasta = (anio: number, mes: number) => inicial
+    + movs.filter(r => r.anio * 12 + r.mes <= anio * 12 + mes).reduce((t, r) => t + r.hecho, 0);
+  const cuenta = new Map([...getCuentaMeses({ userId }).values()].map(c => [`${c.anio}-${c.mes}`, c.saldoAnterior]));
 
   // Generate last `limit` months ending at current month
   const result: PersonalMesEvolucion[] = [];
@@ -2145,6 +2353,12 @@ export function getPersonalEvolucion(userId: number, limit = 6): PersonalMesEvol
       totalIngresos,
       totalGastos,
       balance: totalIngresos - totalGastos,
+      ahorroNeto: movMap[key]?.neto ?? 0,
+      aportado: movMap[key]?.aportado ?? 0,
+      retirado: movMap[key]?.retirado ?? 0,
+      pendiente: movMap[key]?.pendiente ?? 0,
+      saldoHuchas: saldoHasta(anio, mes),
+      saldoAnterior: cuenta.get(key) ?? 0,
     });
     mes--;
     if (mes === 0) { mes = 12; anio--; }

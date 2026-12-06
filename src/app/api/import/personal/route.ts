@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sugerirIcono } from '@/lib/categoryIcons';
-import { getDb } from '@/lib/db';
+import { getDb, convertirGastosAhorroPersonal } from '@/lib/db';
 import { modoAhorro } from '@/lib/ahorro';
 import { getSession } from '@/lib/auth';
 
@@ -24,6 +24,7 @@ function runImport(
     categorias = [], bancos = [], gastos_fijos = [], ingresos_fijos = [], suscripciones = [],
     ahorro = [], ahorro_mes = [], ahorro_objetivos = [],
     meses = [], gastos_mes = [], ingresos_mes = [], presupuesto_auto = [],
+    huchas = [], hucha_movimientos = [], ahorro_previsto = [],
   } = data;
 
   const db = getDb();
@@ -159,11 +160,11 @@ function runImport(
       if (existingMonthKeys.has(key)) {
         bump('meses');
         if (opts.overwrite && m.bloqueado != null) {
-          db.prepare('UPDATE personal_meses SET bloqueado = ? WHERE user_id = ? AND mes = ? AND anio = ?').run(m.bloqueado, userId, m.mes, m.anio);
+          db.prepare('UPDATE personal_meses SET bloqueado = ?, cierre = ? WHERE user_id = ? AND mes = ? AND anio = ?').run(m.bloqueado, m.cierre ? 1 : 0, userId, m.mes, m.anio);
           importado++;
         }
       } else {
-        db.prepare('INSERT INTO personal_meses (user_id, mes, anio, bloqueado) VALUES (?, ?, ?, ?)').run(userId, m.mes, m.anio, m.bloqueado ?? 0);
+        db.prepare('INSERT INTO personal_meses (user_id, mes, anio, bloqueado, cierre) VALUES (?, ?, ?, ?, ?)').run(userId, m.mes, m.anio, m.bloqueado ?? 0, m.cierre ? 1 : 0);
         importado++;
       }
     }
@@ -203,6 +204,69 @@ function runImport(
       importado++;
     }
 
+    // ── Huchas (dedup por nombre). Las copias anteriores traen Objetivos: cada uno pasa a ser
+    //    una hucha con lo aportado como saldo inicial, igual que en la migración de la base de datos.
+    const huchasEntrada = (huchas.length ? huchas : (ahorro_objetivos as Array<Record<string, unknown>>).map(o => ({
+      nombre: o.nombre, emoji: o.emoji, saldo_inicial: o.aportado,
+      objetivo: Number(o.objetivo) > 0 ? o.objetivo : null,
+      fecha_objetivo: typeof o.fecha_objetivo === 'string' ? o.fecha_objetivo.slice(0, 7) : null,
+    }))) as Array<Record<string, unknown>>;
+    const huchaIdMap: Record<number, number> = {};
+    for (const h of huchasEntrada) {
+      const datos = [h.emoji ?? null, Number(h.saldo_inicial) || 0, h.objetivo ?? null, h.objetivo ? (h.fecha_objetivo ?? null) : null] as const;
+      const existing = db.prepare('SELECT id FROM personal_huchas WHERE user_id = ? AND nombre = ?').get(userId, h.nombre) as { id: number } | undefined;
+      if (existing) {
+        bump('huchas');
+        if (opts.overwrite) {
+          db.prepare('UPDATE personal_huchas SET emoji = ?, saldo_inicial = ?, objetivo = ?, fecha_objetivo = ? WHERE id = ?').run(...datos, existing.id);
+          importado++;
+        }
+        if (h.id != null) huchaIdMap[Number(h.id)] = existing.id;
+      } else {
+        const { m } = db.prepare('SELECT COALESCE(MAX(orden), 0) AS m FROM personal_huchas WHERE user_id = ?').get(userId) as { m: number };
+        const res = db.prepare('INSERT INTO personal_huchas (user_id, nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, h.nombre, ...datos, m + 1);
+        if (h.id != null) huchaIdMap[Number(h.id)] = Number(res.lastInsertRowid);
+        importado++;
+      }
+    }
+
+    // ── Aportaciones y retiradas: se omiten si su mes ya existía y no se sobrescribe ──
+    const mesPorId = new Map((meses as Array<Record<string, unknown>>).map(m => [Number(m.id), { anio: Number(m.anio), mes: Number(m.mes) }]));
+    const movsLimpios = new Set<number>();
+    for (const mv of hucha_movimientos as Array<Record<string, unknown>>) {
+      const ref = mesPorId.get(Number(mv.mes_id));
+      const huchaId = huchaIdMap[mv.hucha_id as number];
+      if (!ref || !huchaId || !Number.isFinite(Number(mv.importe))) continue;
+      const duplicado = existingMonthKeys.has(`${ref.anio}-${ref.mes}`);
+      if (duplicado && !opts.overwrite) continue;
+      const destino = db.prepare('SELECT id FROM personal_meses WHERE user_id = ? AND anio = ? AND mes = ?').get(userId, ref.anio, ref.mes) as { id: number } | undefined;
+      if (!destino) continue;
+      if (duplicado && !movsLimpios.has(destino.id)) {
+        db.prepare('DELETE FROM personal_hucha_movimientos WHERE mes_id = ?').run(destino.id);
+        movsLimpios.add(destino.id);
+      }
+      db.prepare('INSERT INTO personal_hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario, hecho) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(huchaId, destino.id, mv.fecha ?? null, Number(mv.importe), mv.comentario ?? null, mv.hecho === 0 ? 0 : 1);
+      importado++;
+    }
+
+    // ── Ahorro previsto del Presupuesto (dedup por hucha + concepto) ─────────
+    for (const ap of ahorro_previsto as Array<Record<string, unknown>>) {
+      const huchaId = huchaIdMap[ap.hucha_id as number];
+      const importe = Number(ap.importe);
+      if (!huchaId || !(importe > 0)) continue;
+      const concepto = typeof ap.concepto === 'string' && ap.concepto.trim() ? ap.concepto.trim() : null;
+      const existing = db.prepare('SELECT id FROM personal_ahorro_previsto WHERE hucha_id = ? AND concepto IS ?').get(huchaId, concepto) as { id: number } | undefined;
+      if (existing) {
+        bump('ahorro_previsto');
+        if (opts.overwrite) { db.prepare('UPDATE personal_ahorro_previsto SET importe = ? WHERE id = ?').run(importe, existing.id); importado++; }
+      } else {
+        const { m } = db.prepare('SELECT COALESCE(MAX(ap.orden), 0) AS m FROM personal_ahorro_previsto ap JOIN personal_huchas h ON h.id = ap.hucha_id WHERE h.user_id = ?').get(userId) as { m: number };
+        db.prepare('INSERT INTO personal_ahorro_previsto (hucha_id, concepto, importe, orden) VALUES (?, ?, ?, ?)').run(huchaId, concepto, importe, m + 1);
+        importado++;
+      }
+    }
+
     // ── Presupuesto auto (dedup por user_id+tipo) ────────────────────────
     for (const p of presupuesto_auto as Array<Record<string, unknown>>) {
       const existing = db.prepare('SELECT id FROM personal_presupuesto_auto WHERE user_id = ? AND tipo = ?').get(userId, p.tipo) as { id: number } | undefined;
@@ -214,6 +278,9 @@ function runImport(
         importado++;
       }
     }
+
+    // Copias anteriores: el ahorro apuntado como gasto pasa a sus huchas
+    convertirGastosAhorroPersonal(userId, db);
 
     if (!opts.commit) throw new RollbackCheck();
   });

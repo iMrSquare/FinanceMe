@@ -4,6 +4,7 @@ import {
   getPersonalMeses, personalMesExists, getPersonalMes,
   getPersonalGastosMes, getPersonalIngresosMes,
   getPersonalCategorias, getPersonalBancos, getPersonalGastos, getPersonalIngresosFijos,
+  getHuchas, getMovimientosMes, getCuentaMeses, getCierrePendiente,
 } from '@/lib/db';
 import MesPersonalClient from './MesPersonalClient';
 
@@ -37,7 +38,13 @@ export default async function MesPersonalPage({ params }: Props) {
   const bancos      = getPersonalBancos(session.id);
   const gastosFijos = getPersonalGastos(session.id);
   const ingresosFijos = getPersonalIngresosFijos(session.id);
-  const bloqueado = mesExists ? !!getPersonalMes(session.id, mes, anio)?.bloqueado : false;
+  const mesObj = mesExists ? getPersonalMes(session.id, mes, anio) : undefined;
+  const bloqueado = !!mesObj?.bloqueado;
+  const ambito = { userId: session.id };
+  const movimientos = mesObj ? getMovimientosMes(mesObj.id, ambito) : [];
+  const huchas = getHuchas(ambito).map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji, saldo: h.saldo }));
+  const cuenta = mesObj ? getCuentaMeses(ambito).get(mesObj.id) : undefined;
+  const pendiente = mesObj ? getCierrePendiente(mes, anio, ambito) : null;
 
   return (
     <MesPersonalClient
@@ -52,6 +59,12 @@ export default async function MesPersonalPage({ params }: Props) {
       bancos={bancos}
       gastosFijos={gastosFijos}
       ingresosFijos={ingresosFijos}
+      mesId={mesObj?.id ?? null}
+      movimientos={movimientos}
+      huchas={huchas}
+      saldoAnterior={cuenta?.saldoAnterior ?? 0}
+      cierreAplica={!!cuenta?.aplica}
+      cierrePendiente={pendiente ? { mes_id: pendiente.mes_id, mes: pendiente.mes, anio: pendiente.anio, queda: pendiente.queda } : null}
     />
   );
 }

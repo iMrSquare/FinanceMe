@@ -1,20 +1,18 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { PersonalGastoFijo, PersonalIngresoFijo, PersonalCategoria, PersonalBanco, PersonalAhorro, PersonalAhorroObjetivo, PersonalSuscripcion, PresupuestoAutoConfig } from '@/lib/db';
+import type { PersonalGastoFijo, PersonalIngresoFijo, PersonalCategoria, PersonalBanco, PersonalSuscripcion, PresupuestoAutoConfig, Hucha, AhorroPrevisto } from '@/lib/db';
 import AutoConfigModal from '@/components/AutoConfigModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/ui/Feedback';
 import PresupuestoView, { FijoFormModal, fijoVacio, fijoAForm, type AutoRow, type FijoForm, type FijoRow, type IngresoFijoRow } from '@/components/presupuesto/PresupuestoView';
 import { IngresoFormModal, ingresoVacio, type IngresoForm } from '@/components/mes/MesView';
 import { filasRecurrentes, RecurrenteAjustesModal } from '@/components/recurrentes/RecurrentesPresupuesto';
-import { mensualNecesario } from '@/lib/ahorroObjetivos';
-import { descripcionCuotaAhorro, objetivoMensualAhorro } from '@/lib/ahorro';
-import { formatEUR } from '@/lib/format';
+import AhorroPrevistoSection from '@/components/presupuesto/AhorroPrevisto';
 
-type AutoTipo = 'suscripciones' | 'ahorro' | 'objetivos';
-const AUTO_TITULOS: Record<AutoTipo, string> = { suscripciones: 'Recurrentes', ahorro: 'Ahorro mensual', objetivos: 'Objetivos' };
-const INFO = 'Tus gastos e ingresos fijos de cada mes; se copian al crear un Mes. Las filas Modulares vienen de Recurrentes, Ahorro anual y Objetivos. Un gasto con vencimiento deja de copiarse cuando pasa esa fecha. Crea antes tus categorías y bancos.';
+type AutoTipo = 'suscripciones';
+const AUTO_TITULOS: Record<AutoTipo, string> = { suscripciones: 'Recurrentes' };
+const INFO = 'Tus gastos e ingresos fijos de cada mes; se copian al crear un Mes. Las filas Modulares vienen de Recurrentes. El ahorro no es un gasto: en Ahorro previsto indicas cuánto va a cada hucha; al crear el Mes entra como aportación pendiente que marcas al hacerla. Un gasto con vencimiento deja de copiarse cuando pasa esa fecha. Crea antes tus categorías y bancos.';
 
 export default function PresupuestoClient() {
   const router = useRouter();
@@ -24,8 +22,8 @@ export default function PresupuestoClient() {
   const [categorias, setCategorias] = useState<PersonalCategoria[]>([]);
   const [bancos, setBancos] = useState<PersonalBanco[]>([]);
   const [recurrentes, setRecurrentes] = useState<PersonalSuscripcion[]>([]);
-  const [ahorro, setAhorro] = useState<PersonalAhorro | null>(null);
-  const [objetivos, setObjetivos] = useState<PersonalAhorroObjetivo[]>([]);
+  const [huchas, setHuchas] = useState<Hucha[]>([]);
+  const [previsto, setPrevisto] = useState<AhorroPrevisto[]>([]);
   const [autoConfigs, setAutoConfigs] = useState<PresupuestoAutoConfig[]>([]);
   const [loading, setLoading] = useState(true);
   const [filtros, setFiltros] = useState({ categoria: '', banco: '' });
@@ -43,14 +41,13 @@ export default function PresupuestoClient() {
       fetch('/api/personal/categorias').then(r => r.json()),
       fetch('/api/personal/bancos').then(r => r.json()),
       fetch('/api/personal/suscripciones').then(r => r.json()),
-      fetch(`/api/personal/ahorro?year=${new Date().getFullYear()}`).then(r => r.json()),
+      fetch('/api/personal/huchas').then(r => r.json()),
       fetch('/api/personal/presupuesto/auto').then(r => r.json()),
-      fetch('/api/personal/ahorro/objetivos').then(r => r.json()),
-    ]).then(([g, ig, c, b, s, a, ac, ob]) => {
+      fetch('/api/personal/huchas/previsto').then(r => r.json()),
+    ]).then(([g, ig, c, b, s, h, ac, ap]) => {
       const arr = <T,>(x: unknown) => (Array.isArray(x) ? x : []) as T[];
       setGastos(arr(g)); setIngresos(arr(ig)); setCategorias(arr(c)); setBancos(arr(b)); setRecurrentes(arr(s));
-      setAhorro(a && typeof a === 'object' && 'objetivo_anual' in a ? a : null);
-      setAutoConfigs(arr(ac)); setObjetivos(arr(ob));
+      setHuchas(arr(h)); setAutoConfigs(arr(ac)); setPrevisto(arr(ap));
       setLoading(false);
     });
   }
@@ -63,18 +60,6 @@ export default function PresupuestoClient() {
   const autos: AutoRow[] = [];
   const recCfg = autoConfig('suscripciones');
   autos.push(...filasRecurrentes(recurrentes, recCfg, 'suscripciones'));
-  const ahorroMensual = ahorro ? objetivoMensualAhorro(ahorro, new Date().getFullYear()) : 0;
-  if (ahorroMensual > 0 && ahorro) {
-    const cfg = autoConfig('ahorro');
-    autos.push({ key: 'ahorro', tipo: 'ahorro', concepto: 'Ahorro mensual', importe: ahorroMensual, categoria: cfg.categoria, banco: cfg.banco,
-      subtitulo: descripcionCuotaAhorro(ahorro, formatEUR) });
-  }
-  const objetivosMensual = objetivos.reduce((s, o) => s + (mensualNecesario(o) ?? 0), 0);
-  if (objetivosMensual > 0) {
-    const cfg = autoConfig('objetivos');
-    autos.push({ key: 'objetivos', tipo: 'objetivos', concepto: 'Objetivos', importe: objetivosMensual, categoria: cfg.categoria, banco: cfg.banco,
-      subtitulo: 'Aportación mensual para tus objetivos en curso' });
-  }
 
   const fijos: FijoRow[] = gastos.map(g => ({ id: g.id, concepto: g.gasto, comentario: g.comentario, importe: g.importe, categoria: g.categoria, banco: g.banco, cobro: g.cobro, vencimiento: g.vencimiento }));
   const ingresosRows: IngresoFijoRow[] = ingresos.map(i => ({ id: i.id, concepto: i.concepto, comentario: i.comentario, importe: i.importe }));
@@ -114,6 +99,10 @@ export default function PresupuestoClient() {
     <>
       <PresupuestoView
         scope="personal"
+        ahorro={{
+          total: previsto.reduce((s, l) => s + l.importe, 0),
+          seccion: <AhorroPrevistoSection scope="personal" lineas={previsto} huchas={huchas} canEdit onChanged={fetchAll} />,
+        }}
         canEdit
         loading={loading}
         info={INFO}
@@ -147,11 +136,11 @@ export default function PresupuestoClient() {
       {editingAuto && (
         <AutoConfigModal
           titulo={AUTO_TITULOS[editingAuto]}
-          color={editingAuto === 'suscripciones' ? 'var(--accent-mode)' : 'var(--saving)'}
+          color="var(--accent-mode)"
           current={autoConfig(editingAuto)}
           categorias={categorias}
           bancos={bancos}
-          recurrentes={editingAuto === 'suscripciones'}
+          recurrentes
           onClose={() => setEditingAuto(null)}
           recurrentesHref={`/personal/modulos/recurrentes`}
           onSave={async ({ banco, categoria, redondeo }) => {

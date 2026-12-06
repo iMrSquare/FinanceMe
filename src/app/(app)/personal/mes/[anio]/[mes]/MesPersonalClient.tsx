@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import type { PersonalGastoMes, PersonalIngresoMes, PersonalCategoria, PersonalMes, PersonalGastoFijo, PersonalIngresoFijo, PersonalBanco } from '@/lib/db';
+import type { PersonalGastoMes, PersonalIngresoMes, PersonalCategoria, PersonalMes, PersonalGastoFijo, PersonalIngresoFijo, PersonalBanco, HuchaMovimiento } from '@/lib/db';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/ui/Feedback';
 import MesView, {
@@ -9,6 +9,12 @@ import MesView, {
   gastoVacio, gastoAForm, ingresoVacio, ingresoAForm,
   type GastoForm, type IngresoForm, type MesGastoRow, type MesIngresoRow,
 } from '@/components/mes/MesView';
+import {
+  MovimientoFormModal, movimientoVacio, movimientoAForm, totalesAhorro,
+  type HuchaOpcion, type MesMovimientoRow, type MovimientoForm,
+} from '@/components/mes/HuchasMes';
+import { CierreAviso, CierreModal, type CierreInfo } from '@/components/mes/CierreMes';
+import { formatEUR } from '@/lib/format';
 
 interface Props {
   anio: number;
@@ -22,14 +28,24 @@ interface Props {
   bancos: PersonalBanco[];
   gastosFijos: PersonalGastoFijo[];
   ingresosFijos: PersonalIngresoFijo[];
+  mesId: number | null;
+  movimientos: HuchaMovimiento[];
+  huchas: HuchaOpcion[];
+  /** Lo que se dejó en cuenta al cerrar el mes anterior */
+  saldoAnterior: number;
+  /** Al bloquear este mes se pregunta qué hacer con lo que queda */
+  cierreAplica: boolean;
+  /** Mes anterior bloqueado sin decidir qué hacer con lo que quedó */
+  cierrePendiente: CierreInfo | null;
 }
 
-const INFO = 'Aquí apuntas los gastos e ingresos del mes. Al crearlo puedes importar el Presupuesto. Marca el check de cada gasto cuando ya haya venido. El candado bloquea el mes; los meses pasados se bloquean solos. Para eliminar un mes, desbloquéalo antes: se pide tu contraseña.';
+const INFO = 'Aquí apuntas los gastos e ingresos del mes, y lo que apartas en tus huchas o sacas de ellas: el ahorro no cuenta como gasto. Al crearlo puedes importar el Presupuesto. Marca el check de cada gasto cuando ya haya venido. El candado bloquea el mes; los meses pasados se bloquean solos. Para eliminar un mes, desbloquéalo antes: se pide tu contraseña.';
 const plural = (n: number, s: string) => `${n} ${s}${n !== 1 ? 's' : ''}`;
 
 export default function MesPersonalClient({
   anio, mes, mesExists, bloqueado: initBloqueado, meses, gastos: initGastos, ingresos: initIngresos,
   categorias, bancos, gastosFijos, ingresosFijos,
+  mesId, movimientos: initMovs, huchas: initHuchas, saldoAnterior, cierreAplica, cierrePendiente,
 }: Props) {
   const router = useRouter();
   const toast = useToast();
@@ -42,11 +58,17 @@ export default function MesPersonalClient({
   const [nuevoMes, setNuevoMes] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<{ msg: string; fn: () => Promise<void> } | null>(null);
+  const [movimientos, setMovimientos] = useState<HuchaMovimiento[]>(initMovs);
+  const [huchas, setHuchas] = useState<HuchaOpcion[]>(initHuchas);
+  const [movForm, setMovForm] = useState<MovimientoForm | null>(null);
+  const [cierre, setCierre] = useState<CierreInfo | null>(null);
 
   /* eslint-disable react-hooks/set-state-in-effect -- sincroniza con los datos del servidor tras router.refresh() */
   useEffect(() => { setGastos(initGastos); }, [initGastos]);
   useEffect(() => { setIngresos(initIngresos); }, [initIngresos]);
   useEffect(() => { setBloqueado(initBloqueado); }, [initBloqueado]);
+  useEffect(() => { setMovimientos(initMovs); }, [initMovs]);
+  useEffect(() => { setHuchas(initHuchas); }, [initHuchas]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const resumenFijos = gastosFijos.length || ingresosFijos.length
@@ -75,9 +97,19 @@ export default function MesPersonalClient({
     );
   }
 
+  // Lo que queda en cuenta este mes, contando lo que vino del anterior
+  const quedaMes = () => saldoAnterior + ingresos.reduce((s, i) => s + (i.importe || 0), 0)
+    - gastos.reduce((s, g) => s + (g.importe || 0), 0) - totalesAhorro(movimientos).neto;
+
   async function toggleBloqueo() {
-    setTogglingBloqueo(true);
     const next = !bloqueado;
+    // Al bloquear, si queda algo en cuenta, se decide antes qué hacer con ello
+    const queda = Math.round(quedaMes() * 100) / 100;
+    if (next && cierreAplica && mesId != null && Math.abs(queda) >= 0.005) {
+      setCierre({ mes_id: mesId, mes, anio, queda });
+      return;
+    }
+    setTogglingBloqueo(true);
     await fetch('/api/personal/mes/bloqueo', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ anio, mes, bloqueado: next }) });
     setBloqueado(next);
     setTogglingBloqueo(false);
@@ -148,6 +180,61 @@ export default function MesPersonalClient({
     toast('Ingreso eliminado');
   }});
 
+  // ── Huchas: aportaciones y retiradas ─────────────────────────────────────
+  const API = '/api/personal/huchas';
+  const recargarHuchas = () => fetch(API).then(r => r.json())
+    .then((d: HuchaOpcion[]) => Array.isArray(d) && setHuchas(d.map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji, saldo: h.saldo })))).catch(() => {});
+
+  function abrirMovimiento(tipo: 'aportar' | 'retirar') {
+    // Retirar con déficit: propone justo lo que falta para cubrirlo
+    const queda = quedaMes();
+    setMovForm(movimientoVacio(tipo, huchas, { mes, anio }, tipo === 'retirar' && queda < 0 ? -queda : undefined));
+  }
+
+  async function guardarMovimiento() {
+    if (!movForm || mesId == null) return;
+    setSaving(true);
+    const body = { mes_id: mesId, hucha_id: Number(movForm.hucha_id), tipo: movForm.tipo, importe: Number(movForm.importe),
+      fecha: movForm.fecha || null, comentario: movForm.comentario || null };
+    const res = await fetch(movForm.id ? `${API}/movimientos/${movForm.id}` : `${API}/movimientos`, {
+      method: movForm.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    setSaving(false);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { toast(data.error ?? 'No se pudo guardar', 'error'); return; }
+    setMovimientos(prev => movForm.id ? prev.map(m => m.id === movForm.id ? data : m) : [...prev, data]);
+    setMovForm(null);
+    toast(movForm.tipo === 'retirar' ? `Retirada de ${formatEUR(Number(movForm.importe))} guardada` : `Aportación de ${formatEUR(Number(movForm.importe))} guardada`);
+    recargarHuchas();
+    router.refresh();
+  }
+
+  // Check «hecha»: se marca al instante y se revierte si el servidor lo rechaza
+  async function toggleHecho(m: MesMovimientoRow) {
+    const hecho = m.hecho ? 0 : 1;
+    setMovimientos(prev => prev.map(x => x.id === m.id ? { ...x, hecho } : x));
+    const res = await fetch(`${API}/movimientos/${m.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hecho: !!hecho }) }).catch(() => null);
+    if (!res?.ok) {
+      setMovimientos(prev => prev.map(x => x.id === m.id ? { ...x, hecho: m.hecho } : x));
+      toast((await res?.json().catch(() => ({})))?.error ?? 'No se pudo guardar', 'error');
+      return;
+    }
+    recargarHuchas();
+    router.refresh();
+  }
+
+  const borrarMovimiento = (m: MesMovimientoRow) => setConfirm({
+    msg: `¿Eliminar la ${m.importe < 0 ? 'retirada' : 'aportación'} de ${formatEUR(Math.abs(m.importe))} ${m.importe < 0 ? 'de' : 'a'} «${m.hucha_nombre}»?`,
+    fn: async () => {
+      const res = await fetch(`${API}/movimientos/${m.id}`, { method: 'DELETE' });
+      if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? 'No se pudo eliminar', 'error'); return; }
+      setMovimientos(prev => prev.filter(x => x.id !== m.id));
+      toast('Movimiento eliminado');
+      recargarHuchas();
+      router.refresh();
+    },
+  });
+
   const opcionesMeses = meses.map(m => ({ value: `${m.anio}/${m.mes}`, label: `${MESES_NOMBRES[m.mes - 1]} ${m.anio}` }));
 
   return (
@@ -176,7 +263,17 @@ export default function MesPersonalClient({
         onAddIngreso={() => setIngresoForm(ingresoVacio())}
         onEditIngreso={i => setIngresoForm(ingresoAForm(i))}
         onDeleteIngreso={borrarIngreso}
+        huchas={mesId != null ? {
+          movimientos, hayHuchas: huchas.length > 0,
+          onAportar: () => abrirMovimiento('aportar'), onRetirar: () => abrirMovimiento('retirar'),
+          onEdit: m => setMovForm(movimientoAForm(m)), onDelete: borrarMovimiento, onToggleHecho: toggleHecho,
+          saldoAnterior, huchasHref: '/personal/modulos/huchas',
+        } : undefined}
+        aviso={cierrePendiente ? <CierreAviso cierre={cierrePendiente} onDecidir={() => setCierre(cierrePendiente)} /> : undefined}
       />
+      {cierre && <CierreModal cierre={cierre} huchas={huchas} url={`/api/personal/mes/${cierre.mes_id}/cierre`} onClose={() => setCierre(null)}
+        onDone={msg => { setCierre(null); if (cierre.mes_id === mesId) setBloqueado(true); toast(msg); recargarHuchas(); router.refresh(); }} />}
+      {movForm && <MovimientoFormModal form={movForm} setForm={setMovForm} huchas={huchas} onClose={() => setMovForm(null)} onSave={guardarMovimiento} saving={saving} />}
       {gastoForm && <GastoFormModal form={gastoForm} setForm={setGastoForm} categorias={categorias} bancos={bancos} onClose={() => setGastoForm(null)} onSave={guardarGasto} saving={saving} />}
       {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
       {modalNuevoMes}
