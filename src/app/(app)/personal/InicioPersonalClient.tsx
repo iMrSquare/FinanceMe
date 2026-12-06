@@ -2,7 +2,6 @@
 import { useEffect, useState } from 'react';
 import { billingDayInMonth } from '@/lib/billing';
 import { importeVirtualRecurrentes, totalMensualRecurrentes, type RecurrentesConfig } from '@/lib/recurrentes';
-import InfoExpand from '@/components/InfoExpand';
 import PageHeader from '@/components/ui/PageHeader';
 import Button from '@/components/ui/Button';
 import Summary from '@/components/ui/Summary';
@@ -100,7 +99,6 @@ export default function InicioPersonalClient() {
       <PageHeader
         title="Resumen"
         subtitle="Tus finanzas personales de un vistazo"
-        info={<InfoExpand title="¿Qué es Resumen?"><p>Tu mes de un vistazo: balance, presupuesto, ahorro y próximos pagos. Toca una cifra para ir a su sección.</p></InfoExpand>}
         actions={<Button href="/personal/estadisticas" icon={<EstadisticasIcon />} compactOnMobile>Estadísticas</Button>}
       />
 

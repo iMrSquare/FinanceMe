@@ -8,7 +8,6 @@ import { SortableTh, useTableSort, type SortAccessor } from '@/components/Sortab
 import { nextBillingDate } from '@/lib/billing';
 import { admiteExclusionMeses, PERIODICIDAD_LABEL, totalMensualRecurrentes } from '@/lib/recurrentes';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import InfoExpand from '@/components/InfoExpand';
 import { PencilIcon, RepeatIcon, TrashIcon } from '@/components/icons';
 import Button, { IconButton } from '@/components/ui/Button';
 import PageHeader from '@/components/ui/PageHeader';
@@ -265,16 +264,6 @@ export default function RecurrentesClient({ scope, canEdit = true }: { scope: 'p
       <PageHeader
         title="Recurrentes"
         subtitle={scope === 'personal' ? 'Suscripciones y pagos con cobro periódico' : 'Pagos periódicos de la casa'}
-        info={
-          <InfoExpand title="¿Qué son los Recurrentes?">
-            <p>
-              Pagos que se repiten cada mes, cada 2 meses, cada trimestre o cada año
-              {scope === 'personal' ? ' (suscripciones, seguros, cuotas…)' : ' (seguros, comunidad, IBI…)'}.
-              Puedes quitar los meses en que no se cobran. Abajo eliges si van al Presupuesto en una sola línea o uno a uno.
-              También salen en Avisos.
-            </p>
-          </InfoExpand>
-        }
         actions={canEdit ? <Button variant="primary" icon={<PlusIcon />} onClick={nuevo} compactOnMobile>Nuevo recurrente</Button> : undefined}
       />
 

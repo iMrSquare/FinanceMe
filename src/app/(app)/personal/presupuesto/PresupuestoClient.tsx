@@ -12,7 +12,6 @@ import AhorroPrevistoSection from '@/components/presupuesto/AhorroPrevisto';
 
 type AutoTipo = 'suscripciones';
 const AUTO_TITULOS: Record<AutoTipo, string> = { suscripciones: 'Recurrentes' };
-const INFO = 'Tus gastos e ingresos fijos de cada mes; se copian al crear un Mes. Las filas Modulares vienen de Recurrentes. El ahorro no es un gasto: en Ahorro previsto indicas cuánto va a cada hucha; al crear el Mes entra como aportación pendiente que marcas al hacerla. Un gasto con vencimiento deja de copiarse cuando pasa esa fecha. Crea antes tus categorías y bancos.';
 
 export default function PresupuestoClient() {
   const router = useRouter();
@@ -105,7 +104,6 @@ export default function PresupuestoClient() {
         }}
         canEdit
         loading={loading}
-        info={INFO}
         fijos={fijos}
         autos={autos}
         ingresos={ingresosRows}

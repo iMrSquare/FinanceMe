@@ -40,7 +40,6 @@ interface Props {
   cierrePendiente: CierreInfo | null;
 }
 
-const INFO = 'Aquí apuntas los gastos e ingresos del mes, y lo que apartas en tus huchas o sacas de ellas: el ahorro no cuenta como gasto. Al crearlo puedes importar el Presupuesto. Marca el check de cada gasto cuando ya haya venido. El candado bloquea el mes; los meses pasados se bloquean solos. Para eliminar un mes, desbloquéalo antes: se pide tu contraseña.';
 const plural = (n: number, s: string) => `${n} ${s}${n !== 1 ? 's' : ''}`;
 
 export default function MesPersonalClient({
@@ -245,7 +244,6 @@ export default function MesPersonalClient({
       <MesView
         scope="personal"
         titulo={`${MESES_NOMBRES[mes - 1]} ${anio}`}
-        info={INFO}
         bloqueado={bloqueado}
         canEdit
         togglingBloqueo={togglingBloqueo}

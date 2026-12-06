@@ -2,7 +2,6 @@
 
 import type { ReactNode } from 'react';
 import { SortableTh, useTableSort, type SortAccessor } from '@/components/SortableTable';
-import InfoExpand from '@/components/InfoExpand';
 import { BanknoteIcon, ModulesIcon, PencilIcon, ReceiptIcon, SettingsIcon, TrashIcon } from '@/components/icons';
 import Button, { IconButton } from '@/components/ui/Button';
 import PageHeader from '@/components/ui/PageHeader';
@@ -77,7 +76,6 @@ interface Props {
   scope: 'personal' | 'hogar';
   canEdit: boolean;
   loading?: boolean;
-  info: string;
   fijos: FijoRow[];
   autos: AutoRow[];
   ingresos: IngresoFijoRow[];
@@ -137,7 +135,6 @@ export default function PresupuestoView(p: Props) {
       <PageHeader
         title="Presupuesto"
         subtitle="Gastos e ingresos fijos que se importan al crear cada mes"
-        info={<InfoExpand title="¿Qué es Presupuesto?"><p>{p.info}</p></InfoExpand>}
         actions={<>
           {p.onGestion && <Button onClick={p.onGestion} icon={<SettingsIcon />} compactOnMobile>Categorías y Bancos</Button>}
           {p.canEdit && <Button variant="primary" onClick={p.onAddFijo} icon={<PlusIcon />} compactOnMobile>Nuevo gasto fijo</Button>}

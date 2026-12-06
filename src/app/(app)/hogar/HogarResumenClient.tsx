@@ -1,5 +1,4 @@
 'use client';
-import InfoExpand from '@/components/InfoExpand';
 import PageHeader from '@/components/ui/PageHeader';
 import Button from '@/components/ui/Button';
 import Summary from '@/components/ui/Summary';
@@ -95,7 +94,6 @@ export default function HogarResumenClient({
       <PageHeader
         title="Resumen"
         subtitle="Las finanzas de la casa de un vistazo"
-        info={<InfoExpand title="¿Qué es Resumen?"><p>La casa de un vistazo: balance, presupuesto, huchas, próximos pagos y registros de luz y agua. Toca una cifra para ir a su sección.</p></InfoExpand>}
         actions={<Button href="/hogar/estadisticas" icon={<EstadisticasIcon />} compactOnMobile>Estadísticas</Button>}
       />
 

@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { BackToModulos } from '@/components/modulos/ModulosHub';
-import InfoExpand from '@/components/InfoExpand';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { MonthYearInput } from '@/components/MonthYearInput';
 import { PencilIcon, PiggyIcon, TrashIcon } from '@/components/icons';
@@ -468,15 +467,6 @@ export default function AhorroView({ scope, vista, canEdit = true }: { scope: Sc
         subtitle={anual
           ? (scope === 'personal' ? 'Tu objetivo de ahorro, anual o mensual' : 'El objetivo de ahorro de la casa, anual o mensual')
           : (scope === 'personal' ? 'Tus metas de ahorro con fecha' : 'Las metas de ahorro de la casa con fecha')}
-        info={
-          <InfoExpand title={anual ? '¿Qué es Ahorro anual?' : '¿Qué son los Objetivos?'}>
-            <p>
-              {anual
-                ? 'Fija cuánto quieres ahorrar, al año o al mes, y apunta lo que aportas. Con objetivo anual, la cuota se ajusta a lo que llevas. Aparece como fila Modular en el Presupuesto.'
-                : 'Metas con importe y fecha. Ve añadiendo dinero a cada una; lo que toca aportar al mes aparece como fila Modular en el Presupuesto.'}
-            </p>
-          </InfoExpand>
-        }
       />
       {anual ? <Anual scope={scope} canEdit={canEdit} /> : <Objetivos scope={scope} canEdit={canEdit} />}
     </div>

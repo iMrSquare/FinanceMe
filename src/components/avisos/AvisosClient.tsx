@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import type { ProximoPago } from '@/lib/avisos';
-import InfoExpand from '@/components/InfoExpand';
 import { ChevronRightIcon, ReceiptIcon, RepeatIcon } from '@/components/icons';
 import PageHeader from '@/components/ui/PageHeader';
 import Summary from '@/components/ui/Summary';
@@ -92,14 +91,6 @@ export default function AvisosClient({ scope, pagos, hoy }: Props) {
       <PageHeader
         title="Avisos"
         subtitle={scope === 'hogar' ? 'Próximos pagos de la casa' : 'Tus próximos pagos'}
-        info={
-          <InfoExpand title="¿Qué son los Avisos?">
-            <p>
-              Los pagos de este mes y del siguiente que tienen fecha, del Presupuesto y de Recurrentes. Activa las
-              notificaciones para que te avisemos la víspera y el mismo día.
-            </p>
-          </InfoExpand>
-        }
       />
 
       <div className="flex flex-col gap-4 sm:gap-5 [&>section]:mb-0">

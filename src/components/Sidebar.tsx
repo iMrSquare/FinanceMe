@@ -3,9 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, useEffect, useRef } from 'react';
 import { CalendarIcon, GridIcon, ReceiptIcon, ModulesIcon, BellIcon, PiggyIcon, RepeatIcon, ClipboardIcon, HelpIcon, LockIcon } from './icons';
-import BuscadorNav, { type Destino } from './BuscadorNav';
 import { formatEUR } from '@/lib/format';
-import { SECCIONES_CONFIG } from '@/lib/configuracion';
 import { pedirCierreMes, EVENTO_ACTUALIZAR_MENU } from './mes/CierreMes';
 import type { SessionUser } from '@/lib/auth';
 import Logo from './Logo';
@@ -133,7 +131,6 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
   const [showHogarModal, setShowHogarModal] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [contadores, setContadores] = useState<Contadores | null>(null);
-  const [buscadorOpen, setBuscadorOpen] = useState(false);
   const [recarga, setRecarga] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
   const lastScrollRef = useRef(0);
@@ -175,15 +172,6 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
     const onActualizar = () => setRecarga(n => n + 1);
     window.addEventListener(EVENTO_ACTUALIZAR_MENU, onActualizar);
     return () => window.removeEventListener(EVENTO_ACTUALIZAR_MENU, onActualizar);
-  }, []);
-
-  // ⌘K / Ctrl+K abre el buscador de secciones (sin botón en el menú)
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setBuscadorOpen(true); }
-    }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
   }, []);
 
   // El acento de botones y navegación sigue al ámbito activo (ver globals.css)
@@ -344,19 +332,6 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
     );
   };
 
-  // Destinos del buscador: las secciones de los dos ámbitos y las generales
-  const destinos: Destino[] = [
-    ...(['personal', 'hogar'] as const).filter(m => m === 'personal' || !hogarBloqueado).flatMap(m =>
-      [...gruposEscritorio(m === 'personal' ? '/personal' : '/hogar').flatMap(g => g.items),
-        { href: `/${m}/avisos`, label: 'Avisos', icon: <BellIcon className={iconCls} /> },
-        { href: `/${m}/modulos`, label: 'Módulos', icon: <ModulesIcon className={iconCls} /> },
-      ].map(i => ({ href: i.href, label: i.label, icon: i.icon, grupo: m === 'personal' ? 'Personal' : 'Hogar' }))),
-    ...SECCIONES_CONFIG.filter(s => !s.admin || session?.role === 'admin')
-      .map(s => ({ href: `/ajustes?seccion=${s.id}`, label: s.label, grupo: 'Configuración', icon: <SettingsIcon /> })),
-    { href: '/ayuda', label: 'Ayuda', grupo: 'FinanceMe', icon: <HelpIcon className="w-4 h-4" /> },
-    { href: '/changelog', label: 'Novedades', grupo: 'FinanceMe', icon: <HelpIcon className="w-4 h-4" /> },
-  ].sort((a, b) => (a.grupo === modoLabel ? -1 : 0) - (b.grupo === modoLabel ? -1 : 0));
-
   return (
     <>
       {/* ── Escritorio ─────────────────────────────────────── */}
@@ -462,7 +437,6 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
         </div>
       </aside>
 
-      {buscadorOpen && <BuscadorNav destinos={destinos} onClose={() => setBuscadorOpen(false)} />}
 
       {/* ── Cabecera móvil ─────────────────────────────────── */}
       <header className="lg:hidden fixed top-0 left-0 right-0 z-40 flex items-center justify-between gap-3 px-4 h-14 border-b"

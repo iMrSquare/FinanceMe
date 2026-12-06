@@ -12,7 +12,6 @@ import { filasRecurrentes, RecurrenteAjustesModal } from '@/components/recurrent
 
 type AutoTipo = 'recurrentes';
 const AUTO_TITULOS: Record<AutoTipo, string> = { recurrentes: 'Recurrentes' };
-const INFO = 'Los gastos e ingresos fijos de la casa; se copian al crear un Mes. Las filas Modulares vienen de Recurrentes. El ahorro no es un gasto: en Ahorro previsto indicas cuánto va a cada hucha; al crear el Mes entra como aportación pendiente que marcas al hacerla. Un gasto con vencimiento deja de copiarse cuando pasa esa fecha. Crea antes las categorías y bancos.';
 
 interface Props {
   gastosFijos: Fijo[];
@@ -100,7 +99,6 @@ export default function PresupuestoHogarClient({
           seccion: <AhorroPrevistoSection lineas={ahorroPrevisto} huchas={huchas} canEdit={canEdit} onChanged={() => router.refresh()} />,
         }}
         canEdit={canEdit}
-        info={INFO}
         fijos={gastosFijos.map(aFijoRow)}
         autos={autos}
         ingresos={ingresosRows}

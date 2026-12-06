@@ -2,7 +2,6 @@
 
 import { useState, type ReactNode } from 'react';
 import { SortableTh, useTableSort, type SortAccessor } from '@/components/SortableTable';
-import InfoExpand from '@/components/InfoExpand';
 import { CalendarIcon, LockIcon, PencilIcon, ReceiptIcon, TrashIcon, UnlockIcon, BanknoteIcon, UploadIcon } from '@/components/icons';
 import Button, { IconButton } from '@/components/ui/Button';
 import PageHeader from '@/components/ui/PageHeader';
@@ -101,7 +100,6 @@ function PlusIcon() {
 interface Props {
   scope: 'personal' | 'hogar';
   titulo: string;
-  info: string;
   bloqueado: boolean;
   /** Puede bloquear/desbloquear y crear meses */
   canEdit: boolean;
@@ -204,7 +202,6 @@ export default function MesView(p: Props) {
             <LockIcon className="w-3 h-3" /><span className="hidden sm:inline">Bloqueado</span>
           </span>
         )}</span>}
-        info={<InfoExpand title="¿Qué es Mes?"><p>{p.info}</p></InfoExpand>}
         stackOnMobile
         actions={<>
           {/* Eliminar y candado lejos del selector y de «Nuevo mes» para evitar toques accidentales */}

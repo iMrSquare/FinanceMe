@@ -5,7 +5,6 @@ import { getAllUsers, isHogarActivated } from '@/lib/db';
 import { getUpdateInfo } from '@/lib/updates';
 import { SECCIONES_CONFIG, type SeccionConfig } from '@/lib/configuracion';
 import PageHeader from '@/components/ui/PageHeader';
-import AppFooter from '@/components/AppFooter';
 import PerfilSecciones from '@/components/configuracion/PerfilSecciones';
 import AdminSecciones from '@/components/configuracion/AdminSecciones';
 
@@ -37,7 +36,6 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
         ? <PerfilSecciones key={seccion} session={session} hogarDisponible={esAdmin || isHogarActivated()} copiaHogar={esAdmin} seccion={seccion} />
         : <AdminSecciones key={seccion} users={getAllUsers()} currentUserId={session.id} updates={getUpdateInfo()} seccion={seccion} />}
 
-      <AppFooter />
     </div>
   );
 }

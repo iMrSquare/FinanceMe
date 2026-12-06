@@ -769,36 +769,64 @@ select.fm-input {
   border: 1px solid var(--btn-border); background: var(--bg-card); color: var(--text-primary); transition: background-color .15s ease;
 }
 .fm-ayuda-link:hover { background: var(--btn-hover); }
-.fm-ayuda-indice { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
-.fm-ayuda-indice a {
-  display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500;
-  color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 6%, transparent); transition: background-color .15s ease, color .15s ease;
+.fm-ayuda-buscar {
+  position: relative; display: flex; align-items: center; margin-bottom: 20px;
 }
-.fm-ayuda-indice a:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 10%, transparent); }
-.fm-ayuda-temas { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
-@media (min-width: 1024px) { .fm-ayuda-temas { grid-template-columns: 1fr 1fr; } }
+.fm-ayuda-buscar > svg { position: absolute; left: 16px; width: 20px; height: 20px; color: var(--text-muted); pointer-events: none; }
+.fm-ayuda-buscar input {
+  width: 100%; height: 52px; padding: 0 16px 0 46px; border-radius: 14px; font: inherit; font-size: 16px; color: var(--text-primary);
+  background: var(--bg-card); border: 1px solid var(--border-card); box-shadow: 0 1px 2px var(--shadow-card);
+}
+.fm-ayuda-buscar input::placeholder { color: var(--text-muted); }
+.fm-ayuda-buscar input:focus { outline: 2px solid var(--accent-mode); outline-offset: 1px; }
+.fm-ayuda-vacio { padding: 32px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 15px; color: var(--text-secondary); }
+.fm-ayuda-vacio p { margin: 0; }
+
+/* Índice fijo a la izquierda en escritorio; en móvil, solo los temas */
+.fm-ayuda-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; align-items: start; }
+.fm-ayuda-nav { display: none; }
+@media (min-width: 1024px) {
+  .fm-ayuda-layout { grid-template-columns: 220px minmax(0, 1fr); }
+  .fm-ayuda-nav { display: flex; flex-direction: column; gap: 18px; position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow-y: auto; }
+}
+.fm-ayuda-nav p { margin: 0 0 4px 10px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.fm-ayuda-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.fm-ayuda-nav a {
+  display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 10px; border-radius: 10px;
+  font-size: 14px; color: var(--text-secondary); transition: background-color .15s ease, color .15s ease;
+}
+.fm-ayuda-nav a > svg { flex-shrink: 0; color: var(--text-muted); }
+.fm-ayuda-nav a:hover { background: var(--btn-hover); color: var(--text-primary); }
+.fm-ayuda-nav a:focus-visible { outline: 2px solid var(--accent-mode); outline-offset: -2px; }
+
+.fm-ayuda-grupo + .fm-ayuda-grupo { margin-top: 32px; }
+.fm-ayuda-grupo > h2 { margin: 0 0 12px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
 .fm-ayuda-tema { padding: 20px; scroll-margin-top: 88px; }
+.fm-ayuda-tema + .fm-ayuda-tema { margin-top: 12px; }
+@media (min-width: 640px) { .fm-ayuda-tema { padding: 24px; } }
 @media (min-width: 1024px) { .fm-ayuda-tema { scroll-margin-top: 24px; } }
-.fm-ayuda-tema h2 { margin: 0 0 10px; font-size: 17px; font-weight: 600; color: var(--text-primary); }
+.fm-ayuda-tema > header { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
+.fm-ayuda-tema h3 { margin: 0; font-size: 18px; font-weight: 600; color: var(--text-primary); }
+.fm-ayuda-tema > header p { margin: 2px 0 0; font-size: 14.5px; line-height: 1.45; color: var(--text-muted); }
+.fm-ayuda-icono {
+  display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 12px;
+  color: var(--accent-mode); background: color-mix(in srgb, var(--accent-mode) 14%, transparent);
+}
 .fm-ayuda-texto { font-size: 15px; line-height: 1.6; color: var(--text-secondary); }
-.fm-ayuda-texto > * + * { margin-top: 10px; }
+.fm-ayuda-bloque + .fm-ayuda-bloque { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--divider); }
+.fm-ayuda-texto .fm-ayuda-bloque > * + * { margin-top: 10px; }
+.fm-ayuda-bloque h4 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-primary); }
 .fm-ayuda-texto p { margin: 0; }
 .fm-ayuda-texto strong { font-weight: 600; color: var(--text-primary); }
 .fm-ayuda-texto ul { margin: 0; padding-left: 18px; list-style: disc; }
-.fm-ayuda-texto li + li { margin-top: 6px; }
-.fm-kbd { font: inherit; font-size: 12.5px; padding: 1px 6px; border-radius: 6px; background: var(--btn-hover); border: 1px solid var(--btn-border); color: var(--text-primary); }
-
-/* Buscador de secciones (⌘K) */
-.fm-buscador-lista { list-style: none; margin: 12px 0 0; padding: 0; max-height: min(50vh, 420px); overflow-y: auto; }
-.fm-buscador-op {
-  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--radius-control);
-  background: none; font: inherit; font-size: 15px; color: var(--text-primary); text-align: left; cursor: pointer;
+.fm-ayuda-texto ul li + li { margin-top: 6px; }
+.fm-ayuda-pasos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.fm-ayuda-pasos li { display: flex; align-items: flex-start; gap: 12px; }
+.fm-ayuda-pasos li > span {
+  display: grid; place-items: center; width: 26px; height: 26px; flex-shrink: 0; border-radius: 999px; margin-top: 0;
+  font-size: 13px; font-weight: 600; color: var(--on-accent); background: var(--accent-mode);
 }
-.fm-buscador-op > svg, .fm-buscador-op > span > svg { width: 18px; height: 18px; flex-shrink: 0; color: var(--text-muted); }
-.fm-buscador-op > span { flex: 1; display: inline-flex; align-items: center; gap: 12px; }
-.fm-buscador-op > small { font-size: 12.5px; color: var(--text-muted); }
-[aria-selected="true"] > .fm-buscador-op { background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
-.fm-buscador-vacio { padding: 16px 12px; font-size: 14px; color: var(--text-muted); }
+.fm-ayuda-mark { background: color-mix(in srgb, var(--accent-mode) 30%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
 
 /* Cifras del periodo en franja sin caja (escritorio), como en el Mes */
 .fm-kpis { display: none; }

@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { BackToModulos } from '@/components/modulos/ModulosHub';
-import InfoExpand from '@/components/InfoExpand';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { MonthYearInput } from '@/components/MonthYearInput';
 import { PencilIcon, PiggyIcon, TrashIcon } from '@/components/icons';
@@ -204,14 +203,7 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
     <div>
       <div className="mb-3 lg:hidden"><BackToModulos href={`/${scope}/modulos`} /></div>
       <PageHeader title="Huchas" subtitle={scope === 'personal' ? 'Tu dinero apartado, separado por huchas' : 'El dinero apartado de la casa, separado por huchas'}
-        actions={canEdit ? <Button size="sm" variant="primary" icon={<PlusIcon />} onClick={nueva}>Nueva hucha</Button> : undefined}
-        info={
-          <InfoExpand title="¿Qué son las Huchas?">
-            <p>Cada hucha es un dinero apartado (fondo de emergencia, vacaciones, coche…). Puede tener un objetivo con importe y, si quieres, fecha; con fecha, lo que toca aportar al mes aparece como fila Modular en el Presupuesto.</p>
-            <p className="mt-2">Al crear una hucha indica cuánto hay hoy en ella. Las aportaciones y las retiradas se apuntan en el Mes, en la sección Huchas: el ahorro no cuenta como gasto y queda claro cuándo ahorras y cuándo tiras de ahorros.</p>
-            <p className="mt-2">La meta del año cuenta lo aportado menos lo retirado de todas las huchas.</p>
-          </InfoExpand>
-        } />
+        actions={canEdit ? <Button size="sm" variant="primary" icon={<PlusIcon />} onClick={nueva}>Nueva hucha</Button> : undefined} />
 
       {lista.length > 0 && (
         <Summary label="Total en huchas" value={formatEUR(total)} tone="saving"

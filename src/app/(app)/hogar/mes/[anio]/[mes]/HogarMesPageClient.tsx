@@ -37,7 +37,6 @@ interface Props {
   cierrePendiente: CierreInfo | null;
 }
 
-const INFO = 'Aquí se apuntan los gastos e ingresos de la casa en el mes, y lo que apartas en tus huchas o sacas de ellas: el ahorro no cuenta como gasto. Al crearlo se puede importar el Presupuesto. Marca el check de cada gasto cuando ya haya venido. El candado bloquea el mes; los meses pasados se bloquean solos. Para eliminar un mes, desbloquéalo antes: se pide tu contraseña.';
 const plural = (n: number, s: string) => `${n} ${s}${n !== 1 ? 's' : ''}`;
 
 const aGastoRow = (g: Gasto): MesGastoRow => ({ id: g.id, concepto: g.gasto, comentario: g.comentario, fecha: g.fecha, importe: g.importe, categoria: g.categoria, banco: g.banco, cobrado: g.cobrado,
@@ -257,7 +256,6 @@ export default function HogarMesPageClient({
       <MesView
         scope="hogar"
         titulo={nombre}
-        info={INFO}
         bloqueado={bloqueado}
         canEdit={canEdit}
         togglingBloqueo={togglingBloqueo}

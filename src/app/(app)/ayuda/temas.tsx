@@ -1,0 +1,321 @@
+import type { ReactNode } from 'react';
+import {
+  BankIcon, BellIcon, BoltIcon, CalendarIcon, GridIcon, HelpIcon, HomeIcon, LockIcon, PiggyIcon,
+  ReceiptIcon, RepeatIcon, SettingsIcon, TargetIcon, UploadIcon,
+} from '@/components/icons';
+
+const ChartIcon = ({ className }: { className?: string }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M3 3v18h18" /><path d="M7 16v-4" /><path d="M12 16V8" /><path d="M17 16v-7" />
+  </svg>
+);
+
+/**
+ * Bloque de texto de un tema. En los textos, **así** se marca en negrita.
+ * Todo es texto plano para que el buscador de Ayuda pueda encontrarlo.
+ */
+export interface Bloque { titulo?: string; parrafos?: string[]; lista?: string[]; pasos?: string[] }
+
+export interface Tema {
+  id: string;
+  titulo: string;
+  /** Una frase que dice para qué sirve */
+  resumen: string;
+  icono: (p: { className?: string }) => ReactNode;
+  bloques: Bloque[];
+}
+
+export interface Grupo { id: string; titulo: string; temas: Tema[] }
+
+export const GRUPOS: Grupo[] = [
+  {
+    id: 'empezar',
+    titulo: 'Primeros pasos',
+    temas: [
+      {
+        id: 'organizacion',
+        titulo: 'Cómo está organizada',
+        resumen: 'Dos espacios, Personal y Hogar, con las mismas secciones.',
+        icono: HomeIcon,
+        bloques: [
+          {
+            parrafos: [
+              '**Personal** es solo tuyo: nadie más ve tus datos. **Hogar** es compartido por todos los usuarios para los gastos de la casa, y lo activa un administrador.',
+              'Cambias de espacio con el selector **Personal | Hogar** del menú lateral o tocando el logo. Cada espacio tiene su color, para que sepas siempre dónde estás.',
+            ],
+          },
+          {
+            titulo: 'Roles en Hogar',
+            lista: [
+              '**Administrador**: todo lo que hace un editor, y además crea usuarios, cambia roles y contraseñas, activa Hogar y hace sus copias de seguridad.',
+              '**Editor**: apunta y cambia gastos, ingresos, presupuesto, módulos y categorías de Hogar.',
+              '**Visor**: consulta Hogar sin poder cambiar nada.',
+            ],
+          },
+          {
+            titulo: 'El menú',
+            lista: [
+              'Arriba, **Resumen**, **Mes** y **Presupuesto**: lo que usarás cada día.',
+              '**Módulos**: Huchas, Recurrentes y, en Hogar, Registros.',
+              '**Ajustes**: Estadísticas y Categorías y bancos.',
+              'Abajo, **Avisos**, **Configuración** y esta **Ayuda**. El botón junto al logo contrae el menú y deja solo los iconos.',
+              'En el móvil, las secciones están en la barra de abajo, y el cambio entre Personal y Hogar, en el menú de tu avatar.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'empezar-pasos',
+        titulo: 'Por dónde empezar',
+        resumen: 'Los pasos para dejar la aplicación lista en unos minutos.',
+        icono: TargetIcon,
+        bloques: [
+          {
+            pasos: [
+              'Crea tus **categorías y bancos**: en el menú, Ajustes › Categorías y bancos, o con el botón del Presupuesto. Los usarás al apuntar cualquier cosa.',
+              'Rellena el **Presupuesto** con tus ingresos y gastos fijos de cada mes, con su día de cobro.',
+              'Añade tus **Recurrentes** (suscripciones, seguros…) y crea tus **Huchas** con lo que ya tienes ahorrado.',
+              'Crea el **Mes** e importa el Presupuesto: se rellena solo.',
+              'Durante el mes, apunta lo que gastas o **importa el extracto** del banco, y marca lo que ya ha venido.',
+              'Al acabar el mes, **ciérralo** y decide qué hacer con lo que sobró.',
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'cada-mes',
+    titulo: 'Cada mes',
+    temas: [
+      {
+        id: 'resumen',
+        titulo: 'Resumen',
+        resumen: 'Tu mes de un vistazo: lo que queda en cuenta, el presupuesto, el ahorro y los próximos pagos.',
+        icono: GridIcon,
+        bloques: [
+          {
+            parrafos: [
+              'Arriba ves lo que **queda en cuenta** este mes, el **Presupuesto**, los **Recurrentes**, el **ahorro del mes** y el **total ahorrado** en tus huchas. Toca cualquier cifra para ir a su sección.',
+              'Debajo están el **calendario** del mes con los cobros de cada día, los **próximos pagos**, la gráfica de ahorro y las categorías en las que más gastas. En Hogar también aparecen los registros de luz y agua.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'presupuesto',
+        titulo: 'Presupuesto',
+        resumen: 'Tus ingresos y gastos fijos de cada mes. Es la base del Mes.',
+        icono: ReceiptIcon,
+        bloques: [
+          {
+            parrafos: [
+              'Apunta tus **ingresos fijos** (nómina…) y tus **gastos fijos** (alquiler, luz, préstamos…) con su categoría, su banco y su día de cobro. Al crear un Mes, todo esto se copia en él.',
+              'Las filas **Modulares** vienen de tus módulos: los Recurrentes y lo que toca aportar a las huchas con objetivo. No se editan aquí, sino en su módulo.',
+              'Un gasto con **vencimiento** (por ejemplo, un préstamo que termina) deja de copiarse cuando pasa esa fecha.',
+            ],
+          },
+          {
+            titulo: 'Ahorro previsto',
+            parrafos: [
+              'El ahorro no es un gasto. En **Ahorro previsto** indicas cuánto quieres apartar cada mes en cada hucha. Al crear el Mes entra como aportación **pendiente**, que marcas cuando la haces.',
+              'Arriba ves cuánto **queda en cuenta** tras los gastos fijos y el ahorro previsto.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mes',
+        titulo: 'Mes',
+        resumen: 'Donde apuntas lo que de verdad entra, sale y ahorras cada mes.',
+        icono: CalendarIcon,
+        bloques: [
+          {
+            parrafos: [
+              'Al crear un mes puedes **importar el Presupuesto**: se rellena con tus fijos, tus recurrentes y el ahorro previsto.',
+              'Apunta cada gasto e ingreso con su fecha, categoría y banco. Marca el **check** de un gasto cuando el cargo ya haya venido; con **Solo pendientes** ves lo que falta por llegar.',
+              'En el bloque **Huchas** apuntas lo que apartas o sacas de cada hucha. El ahorro no cuenta como gasto.',
+            ],
+          },
+          {
+            titulo: 'Bloqueo y borrado',
+            lista: [
+              'El **candado** bloquea el mes para que no se cambie por error. Los meses pasados se bloquean solos.',
+              'Para eliminar un mes, desbloquéalo antes: se pide tu contraseña.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'importar',
+        titulo: 'Importar el extracto del banco',
+        resumen: 'Sube el extracto y la aplicación apunta los movimientos por ti.',
+        icono: UploadIcon,
+        bloques: [
+          {
+            parrafos: [
+              'En el Mes, pulsa **Importar** y sube el extracto en **CSV o Excel**. Reconoce los formatos de **Revolut**, **BBVA** y **Cajamar**.',
+              'Antes de guardar, revisas cada movimiento y eliges qué hacer con él: apuntarlo como gasto o ingreso, como aportación a una hucha, o ignorarlo.',
+            ],
+          },
+          {
+            titulo: 'Sin duplicados',
+            lista: [
+              'Si un movimiento coincide con algo ya apuntado (mismo importe y fecha parecida), se marca como **ya venido** y se ajusta el importe real, en lugar de apuntarlo dos veces.',
+              'La aplicación **recuerda la categoría** de cada concepto y las huchas de tus movimientos de ahorro, para la próxima vez.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'cierre',
+        titulo: 'Queda en cuenta y cierre del mes',
+        resumen: 'Cuánto dinero te queda y qué hacer con lo que sobra al acabar el mes.',
+        icono: LockIcon,
+        bloques: [
+          {
+            parrafos: [
+              '**Queda en cuenta** = saldo del mes anterior + ingresos − gastos − ahorro neto. El ahorro no es un gasto: es dinero que pasa de tu cuenta a tus huchas.',
+              'Cuando acaba un mes, la tarjeta **«Cierra…»** del menú lateral te recuerda cerrarlo. Al cerrarlo decides qué hacer con lo que sobró: mandarlo a una hucha o dejarlo en cuenta.',
+              'Lo que se queda en cuenta aparece en el mes siguiente como **«Saldo del mes anterior»**. Si el mes acabó en negativo, puedes cubrirlo retirando de una hucha.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'avisos',
+        titulo: 'Avisos',
+        resumen: 'Los próximos pagos, para que ninguno te pille por sorpresa.',
+        icono: BellIcon,
+        bloques: [
+          {
+            parrafos: [
+              'Aquí están los pagos de este mes y del siguiente que tienen fecha, sacados del **Presupuesto** y de **Recurrentes**. El número naranja del menú cuenta los de los próximos 7 días.',
+              'Activa las **notificaciones** en Avisos y te avisaremos en ese dispositivo la víspera y el mismo día de cada pago. Se activan en cada dispositivo por separado.',
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'modulos',
+    titulo: 'Módulos',
+    temas: [
+      {
+        id: 'huchas',
+        titulo: 'Huchas',
+        resumen: 'Tu dinero apartado, separado por objetivos: emergencias, vacaciones, coche…',
+        icono: PiggyIcon,
+        bloques: [
+          {
+            parrafos: [
+              'Cada hucha guarda un dinero apartado con su **saldo**. Al crearla, indica cuánto hay hoy en ella.',
+              'Puede tener un **objetivo** con importe y, si quieres, fecha. Con fecha, lo que toca aportar al mes aparece como fila Modular en el Presupuesto.',
+              'Las aportaciones y las retiradas se apuntan en el **Mes**, en el bloque Huchas, y actualizan el saldo al momento.',
+              'La **meta del año** cuenta lo aportado menos lo retirado de todas las huchas durante el año.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'recurrentes',
+        titulo: 'Recurrentes',
+        resumen: 'Pagos que se repiten: suscripciones, seguros, cuotas, impuestos…',
+        icono: RepeatIcon,
+        bloques: [
+          {
+            parrafos: [
+              'Pueden repetirse **cada mes**, **cada 2 meses**, **cada trimestre** o **cada año**. Puedes quitar los meses en que no se cobran.',
+              'Eliges si van al Presupuesto **en una sola línea** (prorrateados si no son mensuales) o **uno a uno**. También salen en Avisos.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'registros',
+        titulo: 'Registros (Hogar)',
+        resumen: 'Facturas y consumos de luz y agua de la casa.',
+        icono: BoltIcon,
+        bloques: [
+          {
+            parrafos: [
+              'Apunta las facturas o lecturas de **luz** y **agua** para ver cómo evoluciona el consumo.',
+              'Con fecha de cobro, el importe pasa solo al **Mes** de esa fecha. Si en el Presupuesto o en Recurrentes marcaste un gasto como **«Se completa con el registro de luz/agua»**, su previsión se cambia por el importe real; si no, se añade como gasto. Así no lo apuntas dos veces.',
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'ajustes',
+    titulo: 'Ajustes',
+    temas: [
+      {
+        id: 'estadisticas',
+        titulo: 'Estadísticas',
+        resumen: 'Cómo evolucionan tus gastos por categoría.',
+        icono: ChartIcon,
+        bloques: [
+          {
+            parrafos: [
+              'En **Filtros** eliges el **periodo** (el último mes, 3, 6 o 12 meses, el año actual, todo o unas fechas a tu medida) y, si quieres, las **categorías** que te interesan.',
+              'Verás el total de cada categoría con su media al mes y su peso sobre el total, una gráfica por meses y el detalle de cada categoría.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'categorias',
+        titulo: 'Categorías y bancos',
+        resumen: 'Las etiquetas que usas al apuntar cualquier gasto o ingreso.',
+        icono: BankIcon,
+        bloques: [
+          {
+            parrafos: [
+              'Crea las **categorías** y los **bancos** que usarás en el Presupuesto, el Mes y las Estadísticas. Cada categoría lleva un **icono** y un **color** que verás en toda la aplicación.',
+              'Personal y Hogar tienen sus propias categorías y bancos.',
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'cuenta',
+    titulo: 'Tu cuenta',
+    temas: [
+      {
+        id: 'configuracion',
+        titulo: 'Configuración',
+        resumen: 'Tu perfil, tu contraseña, la apariencia y tus copias de seguridad.',
+        icono: SettingsIcon,
+        bloques: [
+          {
+            lista: [
+              '**Mi perfil**: tu foto, tu nombre y tu usuario.',
+              '**Mi cuenta**: cambia tu contraseña y vuelve a ver el tutorial de bienvenida.',
+              '**Apariencia**: el tema, el modo claro, oscuro o el del sistema, el color de acento y qué espacio se abre al iniciar sesión.',
+              '**Importar y exportar**: descarga tus datos personales en un archivo JSON o recupéralos. Los administradores también tienen aquí la copia de seguridad de Hogar.',
+              '**Usuarios** y **Actualizaciones** (solo administradores): crea y gestiona usuarios y mantén la aplicación al día.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'preguntas',
+        titulo: 'Preguntas frecuentes',
+        resumen: 'Dudas habituales y cómo resolverlas.',
+        icono: HelpIcon,
+        bloques: [
+          { titulo: '¿Por qué el ahorro no cuenta como gasto?', parrafos: ['Porque el dinero sigue siendo tuyo: solo pasa de tu cuenta a una hucha. Por eso resta de lo que **queda en cuenta**, pero no aparece entre los gastos.'] },
+          { titulo: 'No puedo cambiar nada en un mes', parrafos: ['Está **bloqueado**. Los meses pasados se bloquean solos; ábrelo con el candado del Mes. En Hogar, además, necesitas ser editor o administrador.'] },
+          { titulo: 'No veo Hogar', parrafos: ['Hogar lo activa un **administrador**. Hasta entonces solo lo ven los administradores.'] },
+          { titulo: 'He olvidado mi contraseña', parrafos: ['Pide a un administrador que te la restablezca desde **Configuración › Usuarios**.'] },
+          { titulo: 'Un pago no sale en Avisos', parrafos: ['Solo salen los pagos con **día de cobro**. Añádeselo en el Presupuesto o en Recurrentes.'] },
+        ],
+      },
+    ],
+  },
+];
