@@ -1,7 +1,7 @@
-import { getAhorro, getHuchas, getHogarRecurrentes, getRegistroAgua, getRegistroLuz } from '@/lib/db';
+import { getHuchas, getHogarRecurrentes, getRegistroAgua, getRegistroLuz } from '@/lib/db';
 import { totalMensualRecurrentes } from '@/lib/recurrentes';
 import ModulosHub, { type Modulo } from '@/components/modulos/ModulosHub';
-import { ClipboardIcon, PiggyIcon, RepeatIcon, TargetIcon } from '@/components/icons';
+import { ClipboardIcon, PiggyIcon, RepeatIcon } from '@/components/icons';
 
 export const metadata = { title: 'Hogar · Módulos' };
 
@@ -10,8 +10,6 @@ const fmt = (n: number) => n.toLocaleString('es-ES', { style: 'currency', curren
 export default async function HogarModulosPage() {
   const anio = new Date().getFullYear();
   const recurrentes = getHogarRecurrentes();
-  const ahorro = getAhorro(anio);
-  const aportado = ahorro.meses.reduce((s, m) => s + m.aportado, 0);
   const huchas = getHuchas();
   const nRegistros = getRegistroLuz().filter(r => r.anio === anio).length + getRegistroAgua().filter(r => r.anio === anio).length;
 
@@ -33,23 +31,13 @@ export default async function HogarModulosPage() {
       color: 'var(--accent-mode)',
     },
     {
-      href: '/hogar/modulos/ahorro',
-      titulo: 'Ahorro anual',
-      descripcion: 'El objetivo de ahorro de la casa, anual o mensual.',
-      dato: ahorro.objetivo_anual > 0
-        ? `Ahorro ${anio}: ${Math.round((aportado / ahorro.objetivo_anual) * 100)} % de ${fmt(ahorro.objetivo_anual)}`
-        : 'Sin objetivo anual',
-      icon: <PiggyIcon className="w-5 h-5" />,
-      color: 'var(--saving)',
-    },
-    {
       href: '/hogar/modulos/huchas',
       titulo: 'Huchas',
-      descripcion: 'El dinero apartado de la casa, con objetivo si quieres.',
+      descripcion: 'El dinero apartado de la casa: saldos, objetivos y meta anual.',
       dato: huchas.length
         ? `${huchas.length} hucha${huchas.length !== 1 ? 's' : ''} · ${fmt(huchas.reduce((s, h) => s + h.saldo, 0))}`
         : 'Sin huchas',
-      icon: <TargetIcon className="w-5 h-5" />,
+      icon: <PiggyIcon className="w-5 h-5" />,
       color: 'var(--saving)',
     },
   ];

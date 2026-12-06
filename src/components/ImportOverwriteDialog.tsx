@@ -13,6 +13,7 @@ const LABELS: Record<string, string> = {
   ahorro_mes: 'Aportaciones mensuales de ahorro',
   ahorro_objetivos: 'Objetivos de ahorro',
   huchas: 'Huchas',
+  hucha_movimientos: 'Movimientos de huchas',
   meses: 'Meses',
   gastos_mes: 'Meses con gastos registrados',
   ingresos_mes: 'Meses con ingresos registrados',

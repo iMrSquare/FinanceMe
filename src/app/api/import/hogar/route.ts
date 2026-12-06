@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sugerirIcono } from '@/lib/categoryIcons';
-import { getDb } from '@/lib/db';
+import { convertirGastosAhorro, getDb } from '@/lib/db';
 import { modoAhorro } from '@/lib/ahorro';
 import { parseRegistroTipo } from '@/lib/recurrentes';
 import { getSession, canEdit } from '@/lib/auth';
@@ -23,7 +23,7 @@ function runImport(
   const {
     meses = [], ingresos = [], gastos = [], prestamos = [], categorias = [], fijos = [],
     registro_luz = [], registro_agua = [], ahorro = [], ahorro_mes = [],
-    ahorro_objetivos = [], huchas = [], presupuesto_auto = [], hogar_recurrentes = [],
+    ahorro_objetivos = [], huchas = [], hucha_movimientos = [], presupuesto_auto = [], hogar_recurrentes = [],
   } = data;
 
   const db = getDb();
@@ -77,6 +77,7 @@ function runImport(
           db.prepare('DELETE FROM ingresos WHERE mes_id = ?').run(existing.id);
           db.prepare('DELETE FROM gastos WHERE mes_id = ?').run(existing.id);
           db.prepare('DELETE FROM prestamos WHERE mes_id = ?').run(existing.id);
+          db.prepare('DELETE FROM hucha_movimientos WHERE mes_id = ?').run(existing.id);
           if (m.bloqueado != null) db.prepare('UPDATE meses SET bloqueado = ? WHERE id = ?').run(m.bloqueado, existing.id);
           importado++;
         } else {
@@ -193,6 +194,7 @@ function runImport(
       objetivo: Number(o.objetivo) > 0 ? o.objetivo : null,
       fecha_objetivo: typeof o.fecha_objetivo === 'string' ? o.fecha_objetivo.slice(0, 7) : null,
     }))) as Array<Record<string, unknown>>;
+    const huchaIdMap: Record<number, number> = {};
     for (const h of huchasEntrada) {
       const datos = [h.emoji ?? null, Number(h.saldo_inicial) || 0, h.objetivo ?? null, h.objetivo ? (h.fecha_objetivo ?? null) : null] as const;
       const existing = db.prepare('SELECT id FROM huchas WHERE nombre = ?').get(h.nombre) as { id: number } | undefined;
@@ -202,11 +204,24 @@ function runImport(
           db.prepare('UPDATE huchas SET emoji = ?, saldo_inicial = ?, objetivo = ?, fecha_objetivo = ? WHERE id = ?').run(...datos, existing.id);
           importado++;
         }
+        if (h.id != null) huchaIdMap[Number(h.id)] = existing.id;
       } else {
         const { m } = db.prepare('SELECT COALESCE(MAX(orden), 0) AS m FROM huchas').get() as { m: number };
-        db.prepare('INSERT INTO huchas (nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden) VALUES (?, ?, ?, ?, ?, ?)').run(h.nombre, ...datos, m + 1);
+        const res = db.prepare('INSERT INTO huchas (nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden) VALUES (?, ?, ?, ?, ?, ?)').run(h.nombre, ...datos, m + 1);
+        if (h.id != null) huchaIdMap[Number(h.id)] = Number(res.lastInsertRowid);
         importado++;
       }
+    }
+
+    // ── Aportaciones y retiradas: se omiten si su mes es un duplicado sin sobrescribir ──
+    for (const mv of hucha_movimientos as Array<Record<string, unknown>>) {
+      if (duplicateMonthIds.has(mv.mes_id as number)) continue;
+      const mesId = mesIdMap[mv.mes_id as number];
+      const huchaId = huchaIdMap[mv.hucha_id as number];
+      if (!mesId || !huchaId || !Number.isFinite(Number(mv.importe))) continue;
+      db.prepare('INSERT INTO hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario) VALUES (?, ?, ?, ?, ?)')
+        .run(huchaId, mesId, mv.fecha ?? null, Number(mv.importe), mv.comentario ?? null);
+      importado++;
     }
 
     // ── Presupuesto auto (dedup por tipo) ─────────────────────────────────
@@ -237,6 +252,9 @@ function runImport(
         importado++;
       }
     }
+
+    // Copias anteriores: el ahorro apuntado como gasto pasa a ser aportación a una hucha
+    convertirGastosAhorro(db);
 
     if (!opts.commit) throw new RollbackCheck();
   });

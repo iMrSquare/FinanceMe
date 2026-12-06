@@ -49,3 +49,20 @@ export function parseHuchaBody(b: Record<string, unknown>):
     data: { nombre, emoji, saldo_inicial: saldo, objetivo: objetivo && objetivo > 0 ? objetivo : null, fecha_objetivo: objetivo && objetivo > 0 ? fecha : null },
   };
 }
+
+export type TipoMovimiento = 'aportar' | 'retirar';
+
+/** Valida el cuerpo de una aportación/retirada. El importe llega en positivo; el signo lo da el tipo. */
+export function parseMovimientoBody(b: Record<string, unknown>):
+  { ok: true; data: { hucha_id: number; fecha: string | null; importe: number; comentario: string | null } }
+  | { ok: false; error: string } {
+  const hucha_id = Number(b.hucha_id);
+  if (!Number.isInteger(hucha_id) || hucha_id <= 0) return { ok: false, error: 'Elige una hucha' };
+  const tipo = b.tipo === 'retirar' ? 'retirar' : b.tipo === 'aportar' ? 'aportar' : null;
+  if (!tipo) return { ok: false, error: 'Tipo de movimiento no válido' };
+  const importe = Math.abs(Number(b.importe));
+  if (!Number.isFinite(importe) || importe <= 0) return { ok: false, error: 'El importe debe ser mayor que 0' };
+  const fecha = typeof b.fecha === 'string' && /^\d{4}-\d{2}-\d{2}/.test(b.fecha) ? b.fecha.slice(0, 10) : null;
+  const comentario = typeof b.comentario === 'string' && b.comentario.trim() ? b.comentario.trim() : null;
+  return { ok: true, data: { hucha_id, fecha, importe: tipo === 'retirar' ? -importe : importe, comentario } };
+}

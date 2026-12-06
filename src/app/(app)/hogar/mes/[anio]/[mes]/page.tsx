@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { getMeses, getMes, getGastos, getIngresos, getCategorias, getNombreMes } from '@/lib/db';
+import { getMeses, getMes, getGastos, getIngresos, getCategorias, getNombreMes, getHuchas, getMovimientosMes } from '@/lib/db';
 import { seedDatabase } from '@/lib/seed';
 import { getSession, canEdit } from '@/lib/auth';
 import HogarMesPageClient from './HogarMesPageClient';
@@ -32,6 +32,8 @@ export default async function HogarMesDetallePage({ params }: Props) {
 
   const gastos = mesObj ? getGastos(mesObj.id) : [];
   const ingresos = mesObj ? getIngresos(mesObj.id) : [];
+  const movimientos = mesObj ? getMovimientosMes(mesObj.id) : [];
+  const huchas = getHuchas().map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji, saldo: h.saldo }));
   const categoriasGasto = getCategorias('gasto');
   const categoriasBanco = getCategorias('prestamo');
   const nombre = getNombreMes(mes, anio);
@@ -42,6 +44,8 @@ export default async function HogarMesDetallePage({ params }: Props) {
       mesExists={!!mesObj}
       gastos={gastos}
       ingresos={ingresos}
+      movimientos={movimientos}
+      huchas={huchas}
       categoriasGasto={categoriasGasto}
       categoriasBanco={categoriasBanco}
       meses={meses}

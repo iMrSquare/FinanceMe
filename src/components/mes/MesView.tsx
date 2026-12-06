@@ -18,6 +18,7 @@ import { formatEUR, formatFechaCorta } from '@/lib/format';
 import Link from 'next/link';
 import RegistroBadge from '@/components/registros/RegistroBadge';
 import { REGISTRO_LABEL, type RegistroTipo } from '@/lib/recurrentes';
+import { HuchasMesSection, totalesAhorro, type MesMovimientoRow } from '@/components/mes/HuchasMes';
 
 export const MESES_NOMBRES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
@@ -123,6 +124,34 @@ interface Props {
   onAddIngreso: () => void;
   onEditIngreso: (i: MesIngresoRow) => void;
   onDeleteIngreso: (i: MesIngresoRow) => void;
+  /** Hogar: aportaciones y retiradas de huchas del mes. El ahorro no cuenta como gasto. */
+  huchas?: {
+    movimientos: MesMovimientoRow[];
+    hayHuchas: boolean;
+    onAportar: () => void;
+    onRetirar: () => void;
+    onEdit: (m: MesMovimientoRow) => void;
+    onDelete: (m: MesMovimientoRow) => void;
+  };
+}
+
+/** Frase bajo «Queda en cuenta»: qué ha pasado con el dinero del mes */
+function notaAhorro(balance: number, aportado: number, retirado: number, queda: number): string {
+  const partes: string[] = [];
+  if (balance < 0) {
+    const deficit = -balance;
+    if (retirado >= deficit - 0.005) partes.push(`Déficit de ${formatEUR(deficit)} cubierto con tus huchas`);
+    else if (retirado > 0) partes.push(`Déficit de ${formatEUR(deficit)}: ${formatEUR(retirado)} sale de tus huchas y faltan ${formatEUR(deficit - retirado)}`);
+    else partes.push(`Déficit: has gastado ${formatEUR(deficit)} más de lo que ha entrado`);
+  } else if (retirado > 0) {
+    partes.push(`Has sacado ${formatEUR(retirado)} de tus huchas`);
+  }
+  if (aportado > 0) partes.push(`has apartado ${formatEUR(aportado)} en huchas`);
+  if (balance >= 0 && queda > 0.005) partes.push(`te sobran ${formatEUR(queda)}`);
+  if (balance >= 0 && queda < -0.005) partes.push(`apartas ${formatEUR(-queda)} más de lo que sobra`);
+  if (!partes.length) return 'Ingresos y gastos igualados';
+  const t = partes.join('; ');
+  return t[0].toUpperCase() + t.slice(1);
 }
 
 export default function MesView(p: Props) {
@@ -151,6 +180,8 @@ export default function MesView(p: Props) {
   );
   const balance = totalIngresos - totalGastos;
   const margen = totalIngresos > 0 ? Math.round((balance / totalIngresos) * 100) : null;
+  const ahorro = p.huchas ? totalesAhorro(p.huchas.movimientos) : null;
+  const queda = balance - (ahorro?.neto ?? 0);
 
   return (
     <div>
@@ -187,17 +218,32 @@ export default function MesView(p: Props) {
         </>}
       />
 
-      <Summary
-        label="Balance del mes"
-        value={formatEUR(balance, { signo: true })}
-        tone={balance > 0 ? 'in' : balance < 0 ? 'out' : 'neutral'}
-        note={balance > 0 ? `Superávit: te sobran ${formatEUR(balance)} este mes` : balance < 0 ? `Déficit: has gastado ${formatEUR(-balance)} más de lo que ha entrado` : 'Ingresos y gastos igualados'}
-        stats={[
-          { label: 'Ingresos', value: formatEUR(totalIngresos), tone: 'in', sub: `${p.ingresos.length} entrada${p.ingresos.length !== 1 ? 's' : ''}` },
-          { label: 'Gastos', value: formatEUR(totalGastos), tone: 'out', sub: `${p.gastos.length} concepto${p.gastos.length !== 1 ? 's' : ''}${p.gastos.length ? ` · ${cobrados} ya ${cobrados !== 1 ? 'han' : 'ha'} venido` : ''}` },
-          { label: 'Margen', value: margen === null ? '—' : `${margen} %`, tone: margen !== null && margen < 0 ? 'out' : 'neutral', sub: 'de los ingresos sin gastar' },
-        ]}
-      />
+      {ahorro ? (
+        <Summary
+          label="Queda en cuenta"
+          value={formatEUR(queda, { signo: true })}
+          tone={queda > 0.005 ? 'in' : queda < -0.005 ? 'out' : 'neutral'}
+          note={notaAhorro(balance, ahorro.aportado, ahorro.retirado, queda)}
+          stats={[
+            { label: 'Ingresos', value: formatEUR(totalIngresos), tone: 'in', sub: `${p.ingresos.length} entrada${p.ingresos.length !== 1 ? 's' : ''}` },
+            { label: 'Gastos', value: formatEUR(totalGastos), tone: 'out', sub: `${p.gastos.length} concepto${p.gastos.length !== 1 ? 's' : ''}${p.gastos.length ? ` · ${cobrados} ya ${cobrados !== 1 ? 'han' : 'ha'} venido` : ''}` },
+            { label: 'Ahorro neto', value: formatEUR(ahorro.neto, { signo: ahorro.neto !== 0 }), tone: ahorro.neto < 0 ? 'out' : 'saving',
+              sub: ahorro.aportado || ahorro.retirado ? `${formatEUR(ahorro.aportado)} aportado · ${formatEUR(ahorro.retirado)} retirado` : 'Sin movimientos en huchas' },
+          ]}
+        />
+      ) : (
+        <Summary
+          label="Balance del mes"
+          value={formatEUR(balance, { signo: true })}
+          tone={balance > 0 ? 'in' : balance < 0 ? 'out' : 'neutral'}
+          note={balance > 0 ? `Superávit: te sobran ${formatEUR(balance)} este mes` : balance < 0 ? `Déficit: has gastado ${formatEUR(-balance)} más de lo que ha entrado` : 'Ingresos y gastos igualados'}
+          stats={[
+            { label: 'Ingresos', value: formatEUR(totalIngresos), tone: 'in', sub: `${p.ingresos.length} entrada${p.ingresos.length !== 1 ? 's' : ''}` },
+            { label: 'Gastos', value: formatEUR(totalGastos), tone: 'out', sub: `${p.gastos.length} concepto${p.gastos.length !== 1 ? 's' : ''}${p.gastos.length ? ` · ${cobrados} ya ${cobrados !== 1 ? 'han' : 'ha'} venido` : ''}` },
+            { label: 'Margen', value: margen === null ? '—' : `${margen} %`, tone: margen !== null && margen < 0 ? 'out' : 'neutral', sub: 'de los ingresos sin gastar' },
+          ]}
+        />
+      )}
 
       <Section id="sec-gastos" title="Gastos" count={p.gastos.length} total={formatEUR(totalGastos)} tone="out" toneTotal
         beforeTotal={p.gastos.length > 0 ? <div className="max-sm:hidden">{filtroPendientes}</div> : undefined}
@@ -349,9 +395,14 @@ export default function MesView(p: Props) {
         )}
       </Section>
 
+      {p.huchas && (
+        <HuchasMesSection movimientos={p.huchas.movimientos} hayHuchas={p.huchas.hayHuchas} puedeEditar={puedeEditar}
+          onAportar={p.huchas.onAportar} onRetirar={p.huchas.onRetirar} onEdit={p.huchas.onEdit} onDelete={p.huchas.onDelete} />
+      )}
+
       {eliminar === 'aviso' && (
         <ConfirmDialog message={`¿Eliminar ${p.titulo}?`} confirmLabel="Continuar"
-          detail={`Se borrará el mes con sus ${p.gastos.length} gasto${p.gastos.length !== 1 ? 's' : ''} y ${p.ingresos.length} ingreso${p.ingresos.length !== 1 ? 's' : ''}. El Presupuesto y los módulos no se tocan.`}
+          detail={`Se borrará el mes con sus ${p.gastos.length} gasto${p.gastos.length !== 1 ? 's' : ''} y ${p.ingresos.length} ingreso${p.ingresos.length !== 1 ? 's' : ''}${p.huchas?.movimientos.length ? `, y sus ${p.huchas.movimientos.length} movimiento${p.huchas.movimientos.length !== 1 ? 's' : ''} de huchas (el saldo de las huchas cambiará)` : ''}. El Presupuesto y los módulos no se tocan.`}
           onConfirm={() => setEliminar('password')} onCancel={() => setEliminar(null)} />
       )}
       {eliminar === 'password' && <EliminarMesModal titulo={p.titulo} onClose={() => setEliminar(null)} onConfirm={p.onEliminarMes} />}

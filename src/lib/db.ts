@@ -2,9 +2,7 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
-import { mensualHuchas } from './huchas';
-import { descripcionCuotaAhorro, objetivoMensualAhorro, type ModoAhorro } from './ahorro';
-import { formatEUR } from './format';
+import { type ModoAhorro } from './ahorro';
 import { lineasRecurrentesMes, REGISTRO_LABEL, type RegistroTipo } from './recurrentes';
 import { sugerirIcono } from './categoryIcons';
 import type { SessionUser } from './auth-edge';
@@ -547,6 +545,28 @@ function runMigrations(db: Database.Database) {
     })();
   }
 
+  // v0.2.0: movimientos de las huchas. Cada aportación (+) o retirada (−) se apunta en un Mes de Hogar.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS hucha_movimientos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      hucha_id INTEGER NOT NULL REFERENCES huchas(id) ON DELETE CASCADE,
+      mes_id INTEGER NOT NULL REFERENCES meses(id) ON DELETE CASCADE,
+      fecha TEXT,
+      importe REAL NOT NULL,
+      comentario TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_hucha_mov_mes ON hucha_movimientos(mes_id);
+    CREATE INDEX IF NOT EXISTS idx_hucha_mov_hucha ON hucha_movimientos(hucha_id);
+  `);
+  // Una sola vez: el ahorro apuntado como gasto pasa a ser una aportación a una hucha
+  if (!db.prepare("SELECT value FROM app_settings WHERE key = 'ahorro_gastos_a_huchas'").get()) {
+    db.transaction(() => {
+      convertirGastosAhorro(db);
+      db.prepare("INSERT INTO app_settings (key, value) VALUES ('ahorro_gastos_a_huchas', '1')").run();
+    })();
+  }
+
   // Seed default admin user if no users exist
   const userCount = (db.prepare('SELECT COUNT(*) as n FROM users').get() as { n: number }).n;
   if (userCount === 0) {
@@ -775,11 +795,12 @@ export function deleteFijo(id: number) {
   db.prepare('DELETE FROM fijos WHERE id=?').run(id);
 }
 
-/** Borra el mes de Hogar con todos sus gastos, préstamos e ingresos */
+/** Borra el mes de Hogar con todos sus gastos, préstamos, ingresos y movimientos de huchas */
 export function deleteMes(mesId: number): void {
   const db = getDb();
   db.transaction(() => {
     clearMesData(mesId);
+    db.prepare('DELETE FROM hucha_movimientos WHERE mes_id = ?').run(mesId);
     db.prepare('DELETE FROM meses WHERE id = ?').run(mesId);
   })();
 }
@@ -831,18 +852,7 @@ export function applyFijosToMes(mesId: number, mes: number, anio: number) {
     else insertGasto.run(mesId, l.concepto, l.fecha, l.categoria, l.banco, l.importe, l.comentario);
   }
 
-  const ahorroAnual = getAhorro(anio);
-  const ahorroMensual = objetivoMensualAhorro(ahorroAnual, anio);
-  if (ahorroMensual > 0) {
-    const cfg = autoConfigs.find(c => c.tipo === 'ahorro');
-    insertGasto.run(mesId, 'Ahorro mensual', null, cfg?.categoria ?? null, cfg?.banco ?? null, ahorroMensual, descripcionCuotaAhorro(ahorroAnual, formatEUR));
-  }
-
-  const huchasMensual = mensualHuchas(getHuchas());
-  if (huchasMensual > 0) {
-    const cfg = autoConfigs.find(c => c.tipo === 'objetivos');
-    insertGasto.run(mesId, 'Huchas', null, cfg?.categoria ?? null, cfg?.banco ?? null, huchasMensual, 'Aportación mensual necesaria para llegar a tiempo a los objetivos de las huchas');
-  }
+  // El ahorro ya no es un gasto: las aportaciones a huchas se apuntan aparte en el Mes
 
   // Registros ya apuntados con cobro en este mes: completan sus líneas (o crean la suya)
   vincularRegistrosPendientesMes(mes, anio);
@@ -856,6 +866,9 @@ export interface MesBalance {
   totalIngresos: number;
   totalGastos: number;
   totalPrestamos: number;
+  /** Aportado − retirado de las huchas en el mes */
+  ahorroNeto: number;
+  /** Ingresos − gastos − préstamos (sin contar el ahorro) */
   balance: number;
 }
 
@@ -866,11 +879,12 @@ export function getBalanceHistory(limit = 6): MesBalance[] {
       m.id, m.nombre, m.mes, m.anio,
       COALESCE((SELECT SUM(aportacion) FROM ingresos WHERE mes_id = m.id), 0) AS totalIngresos,
       COALESCE((SELECT SUM(importe)    FROM gastos    WHERE mes_id = m.id), 0) AS totalGastos,
-      COALESCE((SELECT SUM(importe)    FROM prestamos WHERE mes_id = m.id), 0) AS totalPrestamos
+      COALESCE((SELECT SUM(importe)    FROM prestamos WHERE mes_id = m.id), 0) AS totalPrestamos,
+      COALESCE((SELECT SUM(importe)    FROM hucha_movimientos WHERE mes_id = m.id), 0) AS ahorroNeto
     FROM meses m
     ORDER BY m.anio DESC, m.mes DESC
     LIMIT ?
-  `).all(limit) as Array<{ id: number; nombre: string; mes: number; anio: number; totalIngresos: number; totalGastos: number; totalPrestamos: number }>;
+  `).all(limit) as Array<{ id: number; nombre: string; mes: number; anio: number; totalIngresos: number; totalGastos: number; totalPrestamos: number; ahorroNeto: number }>;
   return rows.map(r => ({ ...r, balance: r.totalIngresos - r.totalGastos - r.totalPrestamos })).reverse();
 }
 
@@ -1627,16 +1641,24 @@ export interface Hucha {
   id: number; nombre: string; emoji: string | null;
   saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null;
   orden: number; created_at: string;
-  /** Saldo actual: de momento, el saldo inicial (los movimientos del Mes llegarán después) */
+  /** Saldo actual: saldo inicial + aportaciones − retiradas */
   saldo: number;
+  /** Número de aportaciones y retiradas apuntadas */
+  movimientos: number;
 }
 interface HuchaDatos { nombre: string; emoji: string | null; saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null }
 
+const SELECT_HUCHA = `
+  SELECT h.*,
+    h.saldo_inicial + COALESCE((SELECT SUM(importe) FROM hucha_movimientos WHERE hucha_id = h.id), 0) AS saldo,
+    (SELECT COUNT(*) FROM hucha_movimientos WHERE hucha_id = h.id) AS movimientos
+  FROM huchas h`;
+
 export function getHuchas(): Hucha[] {
-  return getDb().prepare('SELECT *, saldo_inicial AS saldo FROM huchas ORDER BY orden, id').all() as Hucha[];
+  return getDb().prepare(`${SELECT_HUCHA} ORDER BY h.orden, h.id`).all() as Hucha[];
 }
 export function getHucha(id: number): Hucha | undefined {
-  return getDb().prepare('SELECT *, saldo_inicial AS saldo FROM huchas WHERE id = ?').get(id) as Hucha | undefined;
+  return getDb().prepare(`${SELECT_HUCHA} WHERE h.id = ?`).get(id) as Hucha | undefined;
 }
 export function createHucha(d: HuchaDatos): number {
   const db = getDb();
@@ -1652,6 +1674,109 @@ export function updateHucha(id: number, d: HuchaDatos): boolean {
 }
 export function deleteHucha(id: number): boolean {
   return getDb().prepare('DELETE FROM huchas WHERE id = ?').run(id).changes > 0;
+}
+
+// ── Hogar: Movimientos de huchas ───────────────────────────────────────────
+
+export interface HuchaMovimiento {
+  id: number; hucha_id: number; mes_id: number; fecha: string | null;
+  /** Positivo: aportación; negativo: retirada */
+  importe: number; comentario: string | null; created_at: string;
+  hucha_nombre: string; hucha_emoji: string | null;
+}
+interface MovimientoDatos { hucha_id: number; fecha: string | null; importe: number; comentario: string | null }
+
+const SELECT_MOV = `
+  SELECT mv.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji
+  FROM hucha_movimientos mv JOIN huchas h ON h.id = mv.hucha_id`;
+
+export function getMovimientosMes(mesId: number): HuchaMovimiento[] {
+  return getDb().prepare(`${SELECT_MOV} WHERE mv.mes_id = ? ORDER BY mv.fecha IS NULL, mv.fecha, mv.id`).all(mesId) as HuchaMovimiento[];
+}
+export function getMovimiento(id: number): HuchaMovimiento | undefined {
+  return getDb().prepare(`${SELECT_MOV} WHERE mv.id = ?`).get(id) as HuchaMovimiento | undefined;
+}
+export function createMovimiento(mesId: number, d: MovimientoDatos): number {
+  return Number(getDb().prepare(
+    'INSERT INTO hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario) VALUES (?, ?, ?, ?, ?)'
+  ).run(d.hucha_id, mesId, d.fecha, d.importe, d.comentario).lastInsertRowid);
+}
+export function updateMovimiento(id: number, d: MovimientoDatos): void {
+  getDb().prepare('UPDATE hucha_movimientos SET hucha_id = ?, fecha = ?, importe = ?, comentario = ? WHERE id = ?')
+    .run(d.hucha_id, d.fecha, d.importe, d.comentario, id);
+}
+export function deleteMovimiento(id: number): void {
+  getDb().prepare('DELETE FROM hucha_movimientos WHERE id = ?').run(id);
+}
+
+/** Aportado y retirado por hucha y mes (para la gráfica de Huchas) */
+export interface HuchaMesTotal { hucha_id: number; anio: number; mes: number; aportado: number; retirado: number }
+export function getHuchasPorMes(): HuchaMesTotal[] {
+  return getDb().prepare(`
+    SELECT mv.hucha_id, m.anio, m.mes,
+      SUM(CASE WHEN mv.importe > 0 THEN mv.importe ELSE 0 END) AS aportado,
+      SUM(CASE WHEN mv.importe < 0 THEN -mv.importe ELSE 0 END) AS retirado
+    FROM hucha_movimientos mv JOIN meses m ON m.id = mv.mes_id
+    GROUP BY mv.hucha_id, m.anio, m.mes ORDER BY m.anio, m.mes
+  `).all() as HuchaMesTotal[];
+}
+
+/** Aportado − retirado de todas las huchas en los meses de un año */
+export function getAhorroNetoAnio(anio: number): number {
+  const r = getDb().prepare(`
+    SELECT COALESCE(SUM(mv.importe), 0) AS t FROM hucha_movimientos mv JOIN meses m ON m.id = mv.mes_id WHERE m.anio = ?
+  `).get(anio) as { t: number };
+  return r.t;
+}
+
+/**
+ * Convierte en aportaciones a huchas los gastos de Hogar que en realidad eran ahorro: los de la
+ * categoría «Ahorro» (o la configurada para las filas de ahorro del Presupuesto) y las filas
+ * automáticas «Ahorro mensual», «Objetivos» y «Huchas». Cada banco da nombre a su hucha («Ahorro»
+ * si no tiene). Después quita esas categorías de gasto si ya nadie las usa. Devuelve cuántos convirtió.
+ */
+export function convertirGastosAhorro(db: Database.Database = getDb()): number {
+  const autoCats = (db.prepare("SELECT categoria FROM presupuesto_auto WHERE tipo IN ('ahorro', 'objetivos') AND categoria IS NOT NULL").all() as { categoria: string }[])
+    .map(r => r.categoria.toLowerCase());
+  const cats = new Set(['ahorro', ...autoCats]);
+  const conceptos = new Set(['ahorro mensual', 'objetivos', 'huchas']);
+  const gastos = (db.prepare('SELECT id, mes_id, gasto, fecha, importe, categoria, banco, comentario, registro_tipo FROM gastos').all() as
+    Array<{ id: number; mes_id: number; gasto: string; fecha: string | null; importe: number; categoria: string | null; banco: string | null; comentario: string | null; registro_tipo: string | null }>)
+    .filter(g => !g.registro_tipo && ((g.categoria && cats.has(g.categoria.toLowerCase())) || conceptos.has(g.gasto.trim().toLowerCase())));
+  if (!gastos.length) return 0;
+
+  const huchaId = new Map<string, number>();
+  const idHucha = (nombre: string) => {
+    if (huchaId.has(nombre)) return huchaId.get(nombre)!;
+    const ex = db.prepare('SELECT id FROM huchas WHERE nombre = ?').get(nombre) as { id: number } | undefined;
+    let id = ex?.id;
+    if (id == null) {
+      const { m } = db.prepare('SELECT COALESCE(MAX(orden), 0) AS m FROM huchas').get() as { m: number };
+      id = Number(db.prepare('INSERT INTO huchas (nombre, saldo_inicial, orden) VALUES (?, 0, ?)').run(nombre, m + 1).lastInsertRowid);
+    }
+    huchaId.set(nombre, id);
+    return id;
+  };
+  const insert = db.prepare('INSERT INTO hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario) VALUES (?, ?, ?, ?, ?)');
+  const borrar = db.prepare('DELETE FROM gastos WHERE id = ?');
+  for (const g of gastos) {
+    const concepto = g.gasto.trim();
+    // Las filas automáticas solo traían el texto que generaba la app: no se conserva
+    const automatica = conceptos.has(concepto.toLowerCase());
+    const comentario = automatica ? null
+      : [concepto.toLowerCase() === 'ahorro' ? null : concepto, g.comentario?.trim()].filter(Boolean).join(' · ') || null;
+    insert.run(idHucha(g.banco?.trim() || 'Ahorro'), g.mes_id, g.fecha, g.importe, comentario);
+    borrar.run(g.id);
+  }
+  // Las categorías de ahorro dejan de tener sentido como gasto
+  for (const c of db.prepare("SELECT id, nombre FROM categorias WHERE tipo = 'gasto'").all() as { id: number; nombre: string }[]) {
+    if (!cats.has(c.nombre.toLowerCase())) continue;
+    const enUso = db.prepare(`SELECT 1 FROM gastos WHERE categoria = ? UNION ALL SELECT 1 FROM fijos WHERE categoria = ?
+      UNION ALL SELECT 1 FROM hogar_recurrentes WHERE categoria = ? LIMIT 1`).get(c.nombre, c.nombre, c.nombre);
+    if (!enUso) db.prepare('DELETE FROM categorias WHERE id = ?').run(c.id);
+  }
+  db.prepare("UPDATE presupuesto_auto SET categoria = NULL WHERE tipo IN ('ahorro', 'objetivos')").run();
+  return gastos.length;
 }
 
 // ── Personal: Gastos de mes ────────────────────────────────────────────────

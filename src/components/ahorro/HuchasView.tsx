@@ -15,6 +15,7 @@ import { Barra, EMOJI_PRESETS, Estado, PlusIcon } from '@/components/ahorro/Ahor
 import { fmtMesAnio, type EstadoObjetivo } from '@/lib/ahorroObjetivos';
 import { estadoHucha, mensualHucha, mensualHuchas } from '@/lib/huchas';
 import { formatEUR } from '@/lib/format';
+import HuchasChart, { type HuchaMesTotal } from '@/components/ahorro/HuchasChart';
 import type { Hucha } from '@/lib/db';
 
 const ESTADO: Record<EstadoObjetivo, { t: string; tone: 'ok' | 'mal' | 'neutro' }> = {
@@ -67,7 +68,7 @@ function HuchaModal({ form, setForm, onClose, onSave, saving }: {
         <div className="mb-3.5">
           <label htmlFor="hucha-saldo" className="fm-label">Saldo inicial (€)</label>
           <input id="hucha-saldo" className="fm-input" type="number" step="0.01" inputMode="decimal" value={form.saldo_inicial} onChange={e => setForm({ ...form, saldo_inicial: e.target.value })} placeholder="0,00" />
-          <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>Lo que ya hay hoy en esta hucha. A partir de aquí, las aportaciones y retiradas se apuntarán desde el Mes.</p>
+          <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>Lo que había en la hucha antes de apuntar movimientos. Lo que aportes o retires después se apunta en el Mes.</p>
         </div>
         <label className="flex items-center gap-2 mb-3.5 text-sm cursor-pointer" style={{ color: 'var(--text-primary)' }}>
           <input type="checkbox" checked={form.conObjetivo} onChange={e => setForm({ ...form, conObjetivo: e.target.checked })} />
@@ -93,15 +94,82 @@ function HuchaModal({ form, setForm, onClose, onSave, saving }: {
   );
 }
 
+/** Meta de ahorro del año: aportado − retirado de todas las huchas */
+function MetaAnual({ anio, ahorrado, meta, canEdit, onEditar }: { anio: number; ahorrado: number; meta: number; canEdit: boolean; onEditar: () => void }) {
+  const pct = meta > 0 ? (ahorrado / meta) * 100 : 0;
+  return (
+    <div className="fm-card p-5 mb-6 flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="fm-label-sm">Ahorrado en {anio}</p>
+          <p className="text-2xl font-semibold tabular-nums mt-0.5" style={{ color: ahorrado < 0 ? 'var(--money-out)' : 'var(--saving)' }}>{formatEUR(ahorrado, { signo: ahorrado < 0 })}</p>
+        </div>
+        {canEdit && <Button size="sm" variant="ghost" icon={<PencilIcon />} onClick={onEditar}>{meta > 0 ? 'Cambiar meta' : 'Poner meta'}</Button>}
+      </div>
+      {meta > 0 ? <>
+        <div>
+          <div className="flex items-baseline justify-between mb-1.5 text-sm">
+            <span style={{ color: 'var(--text-muted)' }}>Meta del año: {formatEUR(meta)}</span>
+            <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>{Math.max(0, Math.round(pct))} %</span>
+          </div>
+          <Barra pct={pct} />
+        </div>
+        <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+          {ahorrado >= meta ? 'Meta del año conseguida' : `Faltan ${formatEUR(meta - ahorrado)}; cuenta lo aportado menos lo retirado en los meses de ${anio}.`}
+        </p>
+      </> : (
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Lo aportado menos lo retirado de todas las huchas en los meses de {anio}. Pon una meta para ver cuánto te falta.</p>
+      )}
+    </div>
+  );
+}
+
+function MetaModal({ anio, inicial, onClose, onSave }: { anio: number; inicial: number; onClose: () => void; onSave: (n: number) => Promise<void> }) {
+  const [valor, setValor] = useState(inicial ? String(inicial) : '');
+  const [saving, setSaving] = useState(false);
+  const num = valor === '' ? 0 : parseFloat(valor);
+  const valido = !isNaN(num) && num >= 0;
+  async function guardar() { if (!valido) return; setSaving(true); await onSave(num); }
+  return (
+    <Modal title={`Meta de ahorro de ${anio}`} onClose={onClose} width="400px"
+      footer={<>
+        <Button onClick={onClose}>Cancelar</Button>
+        <Button variant="primary" onClick={guardar} disabled={saving || !valido}>{saving ? 'Guardando…' : 'Guardar'}</Button>
+      </>}>
+      <form onSubmit={e => { e.preventDefault(); guardar(); }}>
+        <label htmlFor="meta-valor" className="fm-label">Cuánto quieres ahorrar en {anio} (€)</label>
+        <input id="meta-valor" className="fm-input" type="number" step="0.01" min="0" inputMode="decimal" value={valor} onChange={e => setValor(e.target.value)} placeholder="0,00" autoFocus />
+        <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>Déjalo en 0 para no tener meta. Cuenta lo aportado menos lo retirado de todas las huchas.</p>
+        <button type="submit" hidden />
+      </form>
+    </Modal>
+  );
+}
+
 export default function HuchasView({ canEdit = true }: { canEdit?: boolean }) {
   const toast = useToast();
+  const anio = new Date().getFullYear();
   const [items, setItems] = useState<Hucha[] | null>(null);
+  const [historial, setHistorial] = useState<{ movimientos: HuchaMesTotal[]; meses: { anio: number; mes: number }[] }>({ movimientos: [], meses: [] });
+  const [meta, setMeta] = useState(0);
+  const [editMeta, setEditMeta] = useState(false);
   const [form, setForm] = useState<HuchaForm | null>(null);
   const [saving, setSaving] = useState(false);
   const [borrar, setBorrar] = useState<Hucha | null>(null);
 
-  const cargar = useCallback(() => fetch('/api/huchas').then(r => r.json()).then(d => setItems(Array.isArray(d) ? d : [])).catch(() => setItems([])), []);
+  const cargar = useCallback(() => Promise.all([
+    fetch('/api/huchas').then(r => r.json()).then(d => setItems(Array.isArray(d) ? d : [])).catch(() => setItems([])),
+    fetch('/api/huchas/historial').then(r => r.json()).then(d => d?.movimientos && setHistorial(d)).catch(() => {}),
+    fetch(`/api/ahorro?year=${anio}`).then(r => r.json()).then(d => setMeta(Number(d?.objetivo_anual) || 0)).catch(() => {}),
+  ]), [anio]);
   useEffect(() => { cargar(); }, [cargar]);
+
+  async function guardarMeta(n: number) {
+    const res = await fetch('/api/ahorro', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ year: anio, objetivoAnual: n, modo: 'anual' }) });
+    setEditMeta(false);
+    if (!res.ok) { toast('No se pudo guardar la meta', 'error'); return; }
+    setMeta(n); toast(n > 0 ? 'Meta guardada' : 'Meta quitada');
+  }
 
   async function guardar() {
     if (!form) return;
@@ -126,6 +194,7 @@ export default function HuchasView({ canEdit = true }: { canEdit?: boolean }) {
   const total = lista.reduce((s, h) => s + h.saldo, 0);
   const conObjetivo = lista.filter(h => h.objetivo != null);
   const mensualTotal = mensualHuchas(lista);
+  const ahorradoAnio = historial.movimientos.filter(m => m.anio === anio).reduce((s, m) => s + m.aportado - m.retirado, 0);
   const nueva = () => setForm({ ...vacia });
 
   return (
@@ -136,7 +205,8 @@ export default function HuchasView({ canEdit = true }: { canEdit?: boolean }) {
         info={
           <InfoExpand title="¿Qué son las Huchas?">
             <p>Cada hucha es un dinero apartado (fondo de emergencia, vacaciones, coche…). Puede tener un objetivo con importe y, si quieres, fecha; con fecha, lo que toca aportar al mes aparece como fila Modular en el Presupuesto.</p>
-            <p className="mt-2">Al crear una hucha indica cuánto hay hoy en ella. Las aportaciones y las retiradas se apuntarán desde el Mes, para que quede claro cuándo ahorras y cuándo tiras de ahorros.</p>
+            <p className="mt-2">Al crear una hucha indica cuánto hay hoy en ella. Las aportaciones y las retiradas se apuntan en el Mes, en la sección Huchas: el ahorro no cuenta como gasto y queda claro cuándo ahorras y cuándo tiras de ahorros.</p>
+            <p className="mt-2">La meta del año cuenta lo aportado menos lo retirado de todas las huchas.</p>
           </InfoExpand>
         } />
 
@@ -147,6 +217,8 @@ export default function HuchasView({ canEdit = true }: { canEdit?: boolean }) {
             { label: 'Aportación mensual', value: formatEUR(mensualTotal), tone: 'saving', sub: 'para cumplir los objetivos a tiempo' },
           ]} />
       )}
+
+      {lista.length > 0 && <MetaAnual anio={anio} ahorrado={ahorradoAnio} meta={meta} canEdit={canEdit} onEditar={() => setEditMeta(true)} />}
 
       {items === null ? <div className="fm-card"><SkeletonRows rows={3} /></div> : lista.length === 0 ? (
         <div className="fm-card">
@@ -169,6 +241,7 @@ export default function HuchasView({ canEdit = true }: { canEdit?: boolean }) {
                     </h3>
                     <p className="text-[13px] mt-0.5 first-letter:uppercase" style={{ color: 'var(--text-muted)' }}>
                       {h.objetivo == null ? 'Sin objetivo' : h.fecha_objetivo ? `Objetivo para ${fmtMesAnio(h.fecha_objetivo)}` : 'Objetivo sin fecha'}
+                      {h.movimientos > 0 && ` · ${h.movimientos} movimiento${h.movimientos !== 1 ? 's' : ''}`}
                     </p>
                   </div>
                   <div className="flex items-center gap-0.5 shrink-0">
@@ -202,8 +275,12 @@ export default function HuchasView({ canEdit = true }: { canEdit?: boolean }) {
         </ul>
       )}
 
+      {lista.length > 0 && <div className="mt-6"><HuchasChart huchas={lista} movimientos={historial.movimientos} meses={historial.meses} /></div>}
+
+      {editMeta && <MetaModal anio={anio} inicial={meta} onClose={() => setEditMeta(false)} onSave={guardarMeta} />}
       {form && <HuchaModal form={form} setForm={setForm} onClose={() => setForm(null)} onSave={guardar} saving={saving} />}
-      {borrar && <ConfirmDialog message={`¿Eliminar la hucha «${borrar.nombre}»? Se perderá su saldo (${formatEUR(borrar.saldo)}).`} onConfirm={() => eliminar(borrar)} onCancel={() => setBorrar(null)} />}
+      {borrar && <ConfirmDialog message={`¿Eliminar la hucha «${borrar.nombre}»?`}
+        detail={`Se perderá su saldo (${formatEUR(borrar.saldo)})${borrar.movimientos ? ` y se borrarán sus ${borrar.movimientos} aportaciones y retiradas de los meses, que cambiarán sus resúmenes` : ''}.`} onConfirm={() => eliminar(borrar)} onCancel={() => setBorrar(null)} />}
     </div>
   );
 }

@@ -1,9 +1,6 @@
-import { getSession, canEdit } from '@/lib/auth';
-import AhorroView from '@/components/ahorro/AhorroView';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Hogar · Ahorro anual' };
-
-export default async function HogarAhorroPage() {
-  const session = await getSession();
-  return <AhorroView scope="hogar" vista="anual" canEdit={canEdit(session?.role ?? 'visor')} />;
+// El Ahorro anual de Hogar ahora es la meta anual de Huchas
+export default function HogarAhorroPage() {
+  redirect('/hogar/modulos/huchas');
 }
