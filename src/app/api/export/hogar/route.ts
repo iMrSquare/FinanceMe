@@ -34,6 +34,7 @@ export async function GET() {
       presupuesto_auto: db.prepare('SELECT * FROM presupuesto_auto ORDER BY id').all(),
       hogar_recurrentes: db.prepare('SELECT * FROM hogar_recurrentes ORDER BY id').all(),
       presupuesto_categorias: exportarPresupuesto(HOGAR),
+      transferencias: db.prepare('SELECT * FROM transferencias ORDER BY fecha, id').all(),
     },
   };
 

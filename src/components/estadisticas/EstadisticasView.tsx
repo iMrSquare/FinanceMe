@@ -81,6 +81,8 @@ export default function EstadisticasView({ scope, initial }: Props) {
   const [hasta, setHasta] = useState(disponibles[disponibles.length - 1] ?? '');
   const [seleccion, setSeleccion] = useState<string[]>([]);
   const [verCategorias, setVerCategorias] = useState(false);
+  /** Ver el reparto y el detalle por categoría o por grupo de categorías */
+  const [vista, setVista] = useState<'categoria' | 'grupo'>('categoria');
   const [cargando, setCargando] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -126,8 +128,21 @@ export default function EstadisticasView({ scope, initial }: Props) {
   const maxMes = Math.max(...porMes, 1);
   const iMax = porMes.indexOf(Math.max(...porMes));
   const principal = cats.reduce<typeof cats[number] | null>((m, c) => (!m || c.total > m.total ? c : m), null);
-  const ordenadas = [...cats].sort((a, b) => b.total - a.total);
+  const grupos = data.grupos ?? [];
+  const hayGrupos = grupos.length > 0;
+  const porGrupo = vista === 'grupo' && hayGrupos;
+  // Por grupo: se suman sus categorías; las que no tienen grupo van juntas en «Sin grupo»
+  const agrupadas = porGrupo
+    ? [...grupos, { id: null, nombre: 'Sin grupo', color: '#94a3b8', icono: null }].map(g => {
+      const suyas = cats.filter(c => (grupos.some(x => x.id === c.grupo_id) ? c.grupo_id : null) === g.id);
+      const totalesPorMes = labels.map((_, i) => suyas.reduce((s, c) => s + (c.totalesPorMes[i] ?? 0), 0));
+      const total = suyas.reduce((s, c) => s + c.total, 0);
+      return { categoria: g.nombre, color: g.color, icono: g.icono, totalesPorMes, total, promedio: n > 0 ? total / n : 0, nCats: suyas.length };
+    }).filter(g => g.total > 0)
+    : null;
+  const ordenadas = [...(agrupadas ?? cats)].sort((a, b) => b.total - a.total);
   const maxCat = ordenadas[0]?.total || 1;
+  const nombreVista = porGrupo ? 'grupo' : 'categoría';
   const variosAnios = new Set(claves.map(k => k.slice(0, 4))).size > 1;
   const corto = (i: number) => {
     const k = claves[i];
@@ -283,9 +298,16 @@ export default function EstadisticasView({ scope, initial }: Props) {
 
                   {/* ── Reparto por categoría ── */}
                   <section className="fm-card p-5 sm:p-6" aria-labelledby="est-reparto">
-                    <div className="flex items-baseline justify-between gap-3 mb-4">
-                      <h2 id="est-reparto" className="font-semibold text-lg" style={{ color: 'var(--text-primary)' }}>Reparto por categoría</h2>
-                      <span className="text-[13px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{fmt(totalPeriodo)}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                      <h2 id="est-reparto" className="font-semibold text-lg" style={{ color: 'var(--text-primary)' }}>Reparto por {nombreVista}</h2>
+                      {hayGrupos ? (
+                        <div className="fm-est-periodos" role="group" aria-label="Ver por">
+                          <button type="button" aria-pressed={!porGrupo} onClick={() => setVista('categoria')}>Categorías</button>
+                          <button type="button" aria-pressed={porGrupo} onClick={() => setVista('grupo')}>Grupos</button>
+                        </div>
+                      ) : (
+                        <span className="text-[13px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{fmt(totalPeriodo)}</span>
+                      )}
                     </div>
                     <div className="fm-est-reparto" aria-hidden="true">
                       {ordenadas.map(c => <i key={c.categoria} style={{ flexGrow: c.total, background: c.color }} title={`${c.categoria}: ${pct(c.total, totalPeriodo)} %`} />)}
@@ -296,7 +318,10 @@ export default function EstadisticasView({ scope, initial }: Props) {
                           <CategoryBadge color={c.color} icono={c.icono} />
                           <span className="flex-1 min-w-0">
                             <span className="flex items-baseline justify-between gap-3">
-                              <span className="text-[15px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>{c.categoria}</span>
+                              <span className="text-[15px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                                {c.categoria}
+                                {'nCats' in c && <span className="text-[13px] font-normal ml-1.5" style={{ color: 'var(--text-muted)' }}>{c.nCats as number} categoría{c.nCats !== 1 ? 's' : ''}</span>}
+                              </span>
                               <span className="text-[15px] font-semibold tabular-nums shrink-0" style={{ color: 'var(--text-primary)' }}>{fmt(c.total)}</span>
                             </span>
                             <span className="flex items-center gap-2 mt-1.5">
@@ -312,7 +337,7 @@ export default function EstadisticasView({ scope, initial }: Props) {
 
                 {/* ── Detalle por categoría: minicolumnas rayadas ── */}
                 <section aria-labelledby="est-detalle">
-                  <h2 id="est-detalle" className="font-semibold text-lg mb-4" style={{ color: 'var(--text-primary)' }}>Detalle por categoría</h2>
+                  <h2 id="est-detalle" className="font-semibold text-lg mb-4" style={{ color: 'var(--text-primary)' }}>Detalle por {nombreVista}</h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-4 lg:gap-6">
                     {ordenadas.map(c => {
                       const max = Math.max(...c.totalesPorMes, 1);

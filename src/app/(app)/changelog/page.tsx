@@ -28,9 +28,39 @@ const TIPO_META: Record<Tipo, { color: string; Icon: LucideIcon }> = {
 
 const RELEASES: Release[] = [
   {
+    version: 'v0.2.0',
+    fecha: '8 de diciembre de 2026',
+    destacado: true,
+    intro: 'Cuentas con su saldo y transferencias, categorías con grupos, Presupuesto por categoría y mes, y el Previsto (antes Presupuesto) con Recurrentes que terminan. Todo en Personal y en Hogar.',
+    grupos: [
+      {
+        tipo: 'Novedades',
+        items: [
+          'Cuentas: los bancos pasan a ser cuentas con saldo inicial, saldo actual y proyectado, gráfica de evolución y todos sus movimientos. Los gastos e ingresos del Mes con su banco son los movimientos de la cuenta.',
+          'Transferencias entre cuentas propias: mueven saldo sin contar como gasto ni ingreso. El asistente de importar extractos las detecta.',
+          'Huchas en una cuenta (como los Pockets de Revolut): aportar o retirar pasa dinero de la cuenta principal a la de la hucha.',
+          'Cuentas también en Hogar, con las aportaciones de cada persona entrando en la cuenta principal.',
+          'Categorías con grupos, icono y color, y opciones para ocultarlas, tratarlas como transferencia o ignorarlas. Luz y Agua son categorías fijas que completa el Registro de Suministros.',
+          'Presupuesto por categoría y mes: eliges las categorías y su importe, ves lo gastado y lo que queda, y puedes copiar el del mes anterior.',
+          'Estadísticas por grupo de categorías, además de por categoría.',
+          'La IA conectada puede consultar cuentas, presupuesto y recurrentes, apuntar transferencias y poner el presupuesto de una categoría.',
+        ],
+      },
+      {
+        tipo: 'Mejoras',
+        items: [
+          'El antiguo Presupuesto se llama ahora Previsto: ingresos, gastos fijos y ahorro que se copian en cada Mes nuevo. Los ingresos fijos de Personal llevan su cuenta.',
+          'Recurrentes con fecha de fin: al pasarla quedan como «Terminado». Pueden ir en su propia línea en el Mes. Los fijos con vencimiento pasan a Recurrentes.',
+          'Menú lateral reorganizado: Presupuesto, Huchas, Recurrentes y Estadísticas en Módulos; Categorías y Cuentas en Ajustes. Registros pasa a llamarse Suministros.',
+          'Los movimientos de un mes bloqueado se pueden cambiar desde su hucha, con aviso.',
+          'Las copias de seguridad incluyen cuentas, transferencias y presupuestos.',
+        ],
+      },
+    ],
+  },
+  {
     version: 'v0.1.6',
     fecha: '7 de diciembre de 2026',
-    destacado: true,
     intro: 'Huchas de ahorro en Hogar y Personal, asistente para importar extractos del banco, nuevo diseño de escritorio, verificación en dos pasos y conexión con aplicaciones de IA, más una revisión de seguridad. Tras actualizar hay que volver a iniciar sesión una vez.',
     grupos: [
       {

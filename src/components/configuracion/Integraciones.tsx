@@ -146,7 +146,7 @@ export default function Integraciones({ url }: { url: string }) {
     <>
       <SettingsCard
         title="Aplicaciones de IA"
-        description="Conecta Claude u otra IA compatible con MCP para que consulte tus meses, gastos y huchas, o apunte, cambie y borre movimientos por ti si le das permiso."
+        description="Conecta Claude u otra IA compatible con MCP para que consulte tus meses, gastos, cuentas, huchas y presupuesto, o apunte, cambie y borre movimientos por ti si le das permiso."
         icon={<ModulesIcon />}
         actions={<Button size="sm" variant="primary" onClick={abrir}>Nueva clave</Button>}
       >

@@ -1421,11 +1421,15 @@ export interface CategoriaStats {
   totalesPorMes: number[];
   total: number;
   promedio: number;
+  /** Grupo de la categoría (null = sin grupo) */
+  grupo_id?: number | null;
 }
 
 export interface EstadisticasData {
   mesesLabels: string[];
   categorias: CategoriaStats[];
+  /** Grupos de categorías del ámbito, para ver el gasto por grupo */
+  grupos?: { id: number; nombre: string; color: string; icono: string | null }[];
   /** YYYY-MM de cada columna de mesesLabels */
   mesesKeys?: string[];
   /** Todos los meses con datos (YYYY-MM, ascendente), para los filtros */
@@ -1463,16 +1467,18 @@ function construirEstadisticas<T extends { anio: number; mes: number }>(
   meses: T[],
   label: (m: T) => string,
   rows: Array<{ anio: number; mes: number; categoria: string; total: number }>,
-  cats: Array<{ nombre: string; color: string; icono?: string | null }>,
+  cats: Array<{ nombre: string; color: string; icono?: string | null; grupo_id?: number | null }>,
   palette: string[],
   f: EstadisticasFiltro,
   excluir: Set<string> = new Set(),
+  grupos: EstadisticasData['grupos'] = [],
 ): EstadisticasData {
   // Las categorías tratadas como transferencia o ignoradas no cuentan
   cats = cats.filter(c => !excluir.has(c.nombre));
   rows = rows.filter(r => !excluir.has(r.categoria));
   const colorMap = Object.fromEntries(cats.map(c => [c.nombre, c.color]));
   const iconoMap = Object.fromEntries(cats.map(c => [c.nombre, c.icono ?? null]));
+  const grupoMap = Object.fromEntries(cats.map(c => [c.nombre, c.grupo_id ?? null]));
   const catNames = [...new Set([...cats.map(c => c.nombre), ...rows.map(r => r.categoria)])];
   const colorDe = (cat: string, i: number) => colorMap[cat] ?? palette[i % palette.length];
   const seleccion = f.categorias?.length ? new Set(f.categorias) : null;
@@ -1481,7 +1487,7 @@ function construirEstadisticas<T extends { anio: number; mes: number }>(
     .map((cat, i) => {
       const totalesPorMes = meses.map(m => rows.find(r => r.anio === m.anio && r.mes === m.mes && r.categoria === cat)?.total ?? 0);
       const total = totalesPorMes.reduce((s, v) => s + v, 0);
-      return { categoria: cat, color: colorDe(cat, i), icono: iconoMap[cat] ?? null, totalesPorMes, total, promedio: meses.length > 0 ? total / meses.length : 0 };
+      return { categoria: cat, color: colorDe(cat, i), icono: iconoMap[cat] ?? null, grupo_id: grupoMap[cat] ?? null, totalesPorMes, total, promedio: meses.length > 0 ? total / meses.length : 0 };
     })
     .filter(c => c.total > 0 && (!seleccion || seleccion.has(c.categoria)))
     .sort((a, b) => b.total - a.total);
@@ -1491,6 +1497,7 @@ function construirEstadisticas<T extends { anio: number; mes: number }>(
     mesesLabels: meses.map(label),
     mesesKeys: meses.map(m => ymKey(m.anio, m.mes)),
     categorias,
+    grupos,
     disponibles: mesesAsc.map(m => ymKey(m.anio, m.mes)),
     categoriasDisponibles: [
       ...cats.map((c, i) => ({ nombre: c.nombre, color: colorDe(c.nombre, i), icono: c.icono ?? null })),
@@ -1505,7 +1512,8 @@ export function getEstadisticasGastos(filtro: EstadisticasFiltro | number = 12):
   const mesesAsc = db.prepare('SELECT id, nombre, anio, mes FROM meses ORDER BY anio ASC, mes ASC')
     .all() as Array<{ id: number; nombre: string; anio: number; mes: number }>;
   const meses = filtrarMeses(mesesAsc, f);
-  const cats = db.prepare("SELECT nombre, color, icono FROM categorias WHERE tipo='gasto' ORDER BY nombre").all() as Array<{ nombre: string; color: string; icono: string | null }>;
+  const cats = db.prepare("SELECT nombre, color, icono, grupo_id FROM categorias WHERE tipo='gasto' ORDER BY nombre").all() as Array<{ nombre: string; color: string; icono: string | null; grupo_id: number | null }>;
+  const grupos = db.prepare('SELECT id, nombre, color, icono FROM categoria_grupos ORDER BY orden, id').all() as NonNullable<EstadisticasData['grupos']>;
   const PALETTE = ['#6366f1','#0ea5e9','#10b981','#f97316','#f59e0b','#ec4899','#8b5cf6','#06b6d4'];
 
   let rows: Array<{ anio: number; mes: number; categoria: string; total: number }> = [];
@@ -1519,7 +1527,7 @@ export function getEstadisticasGastos(filtro: EstadisticasFiltro | number = 12):
     `).all(...meses.map(m => m.id)) as Array<{ mes_id: number; categoria: string; total: number }>)
       .map(r => ({ anio: byId.get(r.mes_id)!.anio, mes: byId.get(r.mes_id)!.mes, categoria: r.categoria, total: r.total }));
   }
-  return construirEstadisticas(mesesAsc, meses, m => m.nombre, rows, cats, PALETTE, f, categoriasFueraDeInformes(null));
+  return construirEstadisticas(mesesAsc, meses, m => m.nombre, rows, cats, PALETTE, f, categoriasFueraDeInformes(null), grupos);
 }
 
 export function getPersonalEstadisticas(userId: number, filtro: EstadisticasFiltro | number = 12): EstadisticasData {
@@ -1528,7 +1536,8 @@ export function getPersonalEstadisticas(userId: number, filtro: EstadisticasFilt
   const mesesAsc = db.prepare('SELECT anio, mes FROM personal_meses WHERE user_id = ? ORDER BY anio ASC, mes ASC')
     .all(userId) as Array<{ anio: number; mes: number }>;
   const meses = filtrarMeses(mesesAsc, f);
-  const cats = db.prepare('SELECT nombre, color, icono FROM personal_categorias WHERE user_id = ? ORDER BY nombre').all(userId) as Array<{ nombre: string; color: string; icono: string | null }>;
+  const cats = db.prepare('SELECT nombre, color, icono, grupo_id FROM personal_categorias WHERE user_id = ? ORDER BY nombre').all(userId) as Array<{ nombre: string; color: string; icono: string | null; grupo_id: number | null }>;
+  const grupos = db.prepare('SELECT id, nombre, color, icono FROM personal_categoria_grupos WHERE user_id = ? ORDER BY orden, id').all(userId) as NonNullable<EstadisticasData['grupos']>;
   const PALETTE = ['#f97316','#10b981','#8b5cf6','#0ea5e9','#f59e0b','#ec4899','#6366f1','#06b6d4'];
 
   let rows: Array<{ anio: number; mes: number; categoria: string; total: number }> = [];
@@ -1542,7 +1551,7 @@ export function getPersonalEstadisticas(userId: number, filtro: EstadisticasFilt
       GROUP BY anio, mes, categoria
     `).all(userId, ...keys) as Array<{ anio: number; mes: number; categoria: string; total: number }>;
   }
-  return construirEstadisticas(mesesAsc, meses, m => `${MESES_NOMBRES_ES[m.mes - 1]} ${m.anio}`, rows, cats, PALETTE, f, categoriasFueraDeInformes({ userId }));
+  return construirEstadisticas(mesesAsc, meses, m => `${MESES_NOMBRES_ES[m.mes - 1]} ${m.anio}`, rows, cats, PALETTE, f, categoriasFueraDeInformes({ userId }), grupos);
 }
 
 export function getRegistroLuz(): RegistroLuz[] {

@@ -1,10 +1,14 @@
 import {
   getDb, getMes, getMeses, getGastos, getIngresos, getPrestamos, getMovimientosMes, getHuchas,
-  getCategorias, getPersonalCategorias, getPersonalBancos, getPersonalMes, getPersonalMeses,
+  getCategorias, getPersonalCategorias, getPersonalMes, getPersonalMeses,
   getPersonalGastosMes, getPersonalIngresosMes, getEstadisticasGastos, getPersonalEstadisticas,
   createMovimiento, updateMovimiento, deleteMovimiento, getMovimiento, getHucha, isMesBloqueado, isPersonalMesBloqueado,
-  isHogarActivated, getNombreMes, type Ambito, type DbUser,
+  isHogarActivated, getNombreMes, getHogarRecurrentes, getPersonalSuscripciones, type Ambito, type DbUser,
 } from './db';
+import { getResumenCuentas, getCuentaDetalle, validarTransferencia, createTransferencia } from './cuentas';
+import { getPresupuestoMes, setPresupuestoCategoria } from './presupuestoCategorias';
+import { terminado } from './recurrentes';
+import { monthlyEquivalent } from './billing';
 import { mensualHucha } from './huchas';
 import { canEdit } from './auth';
 import type { AccesoIntegracion } from './integraciones';
@@ -73,13 +77,43 @@ const HERRAMIENTAS: Herramienta[] = [
     })),
   },
   {
-    name: 'listar_categorias', title: 'Categorías y bancos', nivel: 0,
-    description: 'Categorías de gasto (y bancos en Personal) que se pueden usar al apuntar un gasto.',
+    name: 'listar_categorias', title: 'Categorías y cuentas', nivel: 0,
+    description: 'Categorías de gasto y cuentas (bancos) que se pueden usar al apuntar un gasto.',
     inputSchema: { type: 'object', properties: { ambito: AMBITO } },
     run: (args, ctx) => {
+      const { lugar, a } = ambitoDe(args, ctx, false);
+      const cats = lugar === 'hogar' ? getCategorias('gasto') : getPersonalCategorias(ctx.user.id);
+      return { categorias: cats.filter(c => !c.oculta).map(c => c.nombre), bancos: getResumenCuentas(a).map(b => b.nombre) };
+    },
+  },
+  {
+    name: 'listar_cuentas', title: 'Cuentas y saldos', nivel: 0,
+    description: 'Cuentas (bancos, tarjetas, efectivo) con su saldo actual y el proyectado con lo pendiente de cobrar y pagar. Con «cuenta» devuelve además sus últimos movimientos.',
+    inputSchema: { type: 'object', properties: {
+      ambito: AMBITO,
+      cuenta: { type: ['integer', 'string'], description: 'Id o nombre de una cuenta para ver sus movimientos' },
+      limite: { type: 'integer', minimum: 1, maximum: 200, description: 'Movimientos a devolver (por defecto 30)' },
+    } },
+    run: listarCuentas,
+  },
+  {
+    name: 'presupuesto_mes', title: 'Presupuesto de un mes', nivel: 0,
+    description: 'Presupuesto por categoría de un mes: lo previsto, lo gastado y lo que queda, agrupado por grupo de categorías.',
+    inputSchema: { type: 'object', properties: { ambito: AMBITO, anio: ANIO, mes: MES } },
+    run: presupuestoMes,
+  },
+  {
+    name: 'listar_recurrentes', title: 'Pagos recurrentes', nivel: 0,
+    description: 'Suscripciones, préstamos y pagos que se repiten, con su periodicidad, el equivalente mensual y la fecha de fin si la tienen. «aparte» indica que salen en su propia línea en el Mes.',
+    inputSchema: { type: 'object', properties: { ambito: AMBITO, incluir_terminados: { type: 'boolean', description: 'Incluir los que ya terminaron (por defecto no)' } } },
+    run: (args, ctx) => {
       const { lugar } = ambitoDe(args, ctx, false);
-      if (lugar === 'hogar') return { categorias: getCategorias('gasto').filter(c => !c.oculta).map(c => c.nombre) };
-      return { categorias: getPersonalCategorias(ctx.user.id).filter(c => !c.oculta).map(c => c.nombre), bancos: getPersonalBancos(ctx.user.id).map(b => b.nombre) };
+      const todos = lugar === 'hogar' ? getHogarRecurrentes() : getPersonalSuscripciones(ctx.user.id);
+      return todos.filter(r => args.incluir_terminados === true || !terminado(r)).map(r => ({
+        id: r.id, nombre: r.nombre, importe: r.importe, periodicidad: r.periodicidad, meses: r.meses, cobro: r.cobro,
+        equivalente_mensual: redondea(monthlyEquivalent(r)), categoria: r.categoria, banco: r.banco,
+        fin: r.fin, terminado: terminado(r), aparte: !!r.aparte, comentario: r.comentario,
+      }));
     },
   },
   {
@@ -165,6 +199,21 @@ const HERRAMIENTAS: Herramienta[] = [
     run: moverHucha,
   },
   {
+    name: 'anadir_transferencia', title: 'Apuntar una transferencia', nivel: 1,
+    description: 'Apunta un traspaso de dinero entre dos cuentas propias (de listar_cuentas). No es gasto ni ingreso: solo mueve saldo.',
+    inputSchema: {
+      type: 'object', required: ['origen', 'destino', 'importe'], properties: {
+        ambito: AMBITO,
+        origen: { type: ['integer', 'string'], description: 'Id o nombre de la cuenta de la que sale' },
+        destino: { type: ['integer', 'string'], description: 'Id o nombre de la cuenta a la que llega' },
+        importe: { type: 'number', exclusiveMinimum: 0 },
+        fecha: FECHA,
+        concepto: { type: 'string' }, comentario: { type: 'string' },
+      },
+    },
+    run: anadirTransferencia,
+  },
+  {
     name: 'editar_gasto', title: 'Cambiar un gasto', nivel: 2,
     description: 'Cambia un gasto ya apuntado. Solo se modifican los campos que pases. La fecha tiene que seguir dentro del mismo mes y el mes no puede estar bloqueado.',
     inputSchema: {
@@ -225,6 +274,18 @@ const HERRAMIENTAS: Herramienta[] = [
     description: 'Borra una aportación o retirada de una hucha en un mes no bloqueado. No se puede deshacer: confirma antes con el usuario.',
     inputSchema: { type: 'object', required: ['id'], properties: { ambito: AMBITO, id: { type: 'integer' } } },
     run: eliminarMovimiento,
+  },
+  {
+    name: 'fijar_presupuesto', title: 'Poner el presupuesto de una categoría', nivel: 2,
+    description: 'Pone, cambia o quita (importe null) el presupuesto de una categoría en un mes.',
+    inputSchema: {
+      type: 'object', required: ['categoria'], properties: {
+        ambito: AMBITO, anio: ANIO, mes: MES,
+        categoria: { type: 'string', description: 'Nombre de la categoría (de listar_categorias)' },
+        importe: { type: ['number', 'null'], minimum: 0, description: 'Máximo a gastar ese mes; null para quitarlo' },
+      },
+    },
+    run: fijarPresupuesto,
   },
 ];
 
@@ -291,6 +352,53 @@ function categoriaValida(lugar: Lugar, userId: number, cat: string | null): stri
 }
 
 // ── Consultas ─────────────────────────────────────────────────────────────
+
+/** Cuenta por id o nombre (sin distinguir mayúsculas ni tildes) */
+function cuentaDe(a: Ambito, v: unknown) {
+  const cuentas = getResumenCuentas(a);
+  const c = cuentas.find(x => x.id === entero(v)) ?? cuentas.find(x => typeof v === 'string' && norm(x.nombre) === norm(v));
+  if (!c) fallo(`La cuenta «${String(v)}» no existe. Cuentas: ${cuentas.map(x => x.nombre).join(', ') || 'ninguna'}`);
+  return c!;
+}
+
+function listarCuentas(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, false);
+  const resumen = (c: ReturnType<typeof getResumenCuentas>[number]) => ({
+    id: c.id, nombre: c.nombre, tipo: c.tipo, principal: !!c.principal,
+    saldo_actual: redondea(c.saldo_actual), saldo_proyectado: redondea(c.saldo_proyectado),
+  });
+  if (args.cuenta == null || args.cuenta === '') {
+    const cuentas = getResumenCuentas(a).map(resumen);
+    return { cuentas, saldo_total: redondea(cuentas.reduce((s, c) => s + c.saldo_actual, 0)) };
+  }
+  const det = getCuentaDetalle(a, cuentaDe(a, args.cuenta).id)!;
+  const limite = Math.min(200, Math.max(1, entero(args.limite) ?? 30));
+  return {
+    ...resumen(det.cuenta),
+    movimientos: det.movimientos.slice(-limite).reverse().map(m => ({
+      tipo: m.tipo, id: m.id, fecha: m.conFecha ? m.fecha : null, mes: `${m.anio}-${String(m.mes).padStart(2, '0')}`,
+      concepto: m.concepto, categoria: m.categoria, contraparte: m.contraparte, importe: redondea(m.importe),
+      pendiente: !m.realizado, saldo: redondea(m.saldo), comentario: m.comentario,
+    })),
+  };
+}
+
+function presupuestoMes(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, false);
+  const { anio, mes } = anioMes(args);
+  const p = getPresupuestoMes(a, anio, mes);
+  const conPres = p.categorias.filter(c => c.importe != null);
+  const grupo = (id: number | null) => p.grupos.find(g => g.id === id)?.nombre ?? 'Sin grupo';
+  const previsto = conPres.reduce((s, c) => s + (c.importe ?? 0), 0);
+  const gastado = conPres.reduce((s, c) => s + c.gastado, 0);
+  return {
+    mes: getNombreMes(mes, anio), tiene_presupuesto: conPres.length > 0,
+    totales: { previsto: redondea(previsto), gastado: redondea(gastado), queda: redondea(previsto - gastado) },
+    categorias: conPres.map(c => ({ categoria: c.nombre, grupo: grupo(c.grupo_id), previsto: c.importe, gastado: redondea(c.gastado), queda: redondea((c.importe ?? 0) - c.gastado) })),
+    fuera_del_presupuesto: p.categorias.filter(c => c.importe == null && Math.abs(c.gastado) >= 0.005).map(c => ({ categoria: c.nombre, gastado: redondea(c.gastado) })),
+    sin_categoria: redondea(p.sinCategoria),
+  };
+}
 
 function resumenMes(args: Args, ctx: Contexto) {
   const { lugar, a } = ambitoDe(args, ctx, false);
@@ -433,6 +541,31 @@ function lineaPersonal(tabla: 'personal_gastos_mes' | 'personal_ingresos_mes', i
   if (!fila) fallo(`No existe ningún ${tabla === 'personal_gastos_mes' ? 'gasto' : 'ingreso'} con id ${id} en Personal`);
   if (isPersonalMesBloqueado(userId, fila!.anio, fila!.mes)) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Desbloquéalo en la aplicación para cambiarlo.`);
   return fila!;
+}
+
+function anadirTransferencia(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, true);
+  const { fecha } = fechaDe(args);
+  const origen = cuentaDe(a, args.origen), destino = cuentaDe(a, args.destino);
+  const d = { fecha, origen_id: origen.id, destino_id: destino.id, importe: importeDe(args.importe), concepto: texto(args.concepto), comentario: texto(args.comentario) };
+  const err = validarTransferencia(a, d);
+  if (err) fallo(err);
+  const id = createTransferencia(a, d);
+  return { ok: true, id, transferencia: `${d.importe} € de ${origen.nombre} a ${destino.nombre} el ${fecha}` };
+}
+
+function fijarPresupuesto(args: Args, ctx: Contexto) {
+  const { lugar, a } = ambitoDe(args, ctx, true);
+  const { anio, mes } = anioMes(args);
+  const nombre = categoriaValida(lugar, ctx.user.id, texto(args.categoria));
+  if (!nombre) fallo('Indica la categoría');
+  const cats = lugar === 'hogar' ? getCategorias('gasto') : getPersonalCategorias(ctx.user.id);
+  const cat = cats.find(c => c.nombre === nombre)!;
+  if (cat.transferencia || cat.ignorar) fallo(`«${nombre}» no cuenta como gasto y no lleva presupuesto`);
+  const importe = args.importe == null ? null : Number(args.importe);
+  if (importe != null && !(Number.isFinite(importe) && importe >= 0)) fallo('El importe debe ser un número mayor o igual que 0');
+  setPresupuestoCategoria(a, anio, mes, cat.id, importe == null ? null : redondea(importe));
+  return { ok: true, mes: getNombreMes(mes, anio), categoria: nombre, presupuesto: importe == null ? null : redondea(importe) };
 }
 
 function editarGasto(args: Args, ctx: Contexto) {

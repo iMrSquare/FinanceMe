@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import {
   BankIcon, BellIcon, BoltIcon, CalendarIcon, GridIcon, HelpIcon, HomeIcon, LockIcon, PiggyIcon,
-  PieIcon, ReceiptIcon, RepeatIcon, SettingsIcon, ShieldIcon, TargetIcon, UploadIcon,
+  PieIcon, ReceiptIcon, RepeatIcon, SettingsIcon, ShieldIcon, TagsIcon, TargetIcon, UploadIcon,
 } from '@/components/icons';
 
 const ChartIcon = ({ className }: { className?: string }) => (
@@ -57,7 +57,7 @@ export const GRUPOS: Grupo[] = [
             lista: [
               'Arriba, **Resumen**, **Mes** y **Previsto**: lo que usarás cada día.',
               '**Módulos**: Presupuesto, Huchas, Recurrentes, Estadísticas y, en Hogar, Suministros.',
-              '**Ajustes**: Categorías y, en Personal, Cuentas (en Hogar, Categorías y bancos).',
+              '**Ajustes**: Categorías y Cuentas.',
               'Abajo, **Avisos**, **Configuración** y esta **Ayuda**. El botón junto al logo contrae el menú y deja solo los iconos.',
               'En el móvil, las secciones están en la barra de abajo, y el cambio entre Personal y Hogar, en el menú de tu avatar.',
             ],
@@ -72,7 +72,7 @@ export const GRUPOS: Grupo[] = [
         bloques: [
           {
             pasos: [
-              'Crea tus **categorías** (Ajustes › Categorías, o con el botón del Previsto) y tus **cuentas** con el saldo que tienen hoy (Ajustes › Cuentas; en Hogar, los bancos están en Categorías y bancos). Los usarás al apuntar cualquier cosa.',
+              'Crea tus **categorías** (Ajustes › Categorías, o con el botón del Previsto) y tus **cuentas** con el saldo que tienen hoy (Ajustes › Cuentas). Los usarás al apuntar cualquier cosa.',
               'Rellena el **Previsto** con tus ingresos y gastos fijos de cada mes, con su día de cobro.',
               'Añade tus **Recurrentes** (suscripciones, seguros…) y crea tus **Huchas** con lo que ya tienes ahorrado.',
               'Crea el **Mes** e importa el Previsto: se rellena solo.',
@@ -279,20 +279,21 @@ export const GRUPOS: Grupo[] = [
       {
         id: 'estadisticas',
         titulo: 'Estadísticas',
-        resumen: 'Cómo evolucionan tus gastos por categoría.',
+        resumen: 'Cómo evolucionan tus gastos por categoría y por grupo.',
         icono: ChartIcon,
         bloques: [
           {
             parrafos: [
               'En **Filtros** eliges el **periodo** (el último mes, 3, 6 o 12 meses, el año actual, todo o unas fechas a tu medida) y, si quieres, las **categorías** que te interesan.',
               'Verás el total de cada categoría con su media al mes y su peso sobre el total, una gráfica por meses y el detalle de cada categoría.',
+              'En **Reparto** elige **Grupos** para ver lo mismo sumado por grupo de categorías (Vivienda, Ocio…). Las categorías sin grupo van juntas en «Sin grupo».',
             ],
           },
         ],
       },
       {
         id: 'cuentas',
-        titulo: 'Cuentas (Personal)',
+        titulo: 'Cuentas',
         resumen: 'El saldo de cada cuenta, con sus gastos, ingresos y transferencias.',
         icono: BankIcon,
         bloques: [
@@ -303,23 +304,24 @@ export const GRUPOS: Grupo[] = [
               'Una **transferencia** entre tus cuentas no es un gasto ni un ingreso: solo mueve el saldo de las dos. Si el dinero va a otra persona, apúntalo como gasto.',
               'La **cuenta principal** es la cuenta por defecto de los ingresos nuevos y de la que salen las aportaciones a huchas que están en otra cuenta.',
               'Lo que no tiene cuenta no cuenta en ningún saldo. Puedes elegir su cuenta en el Mes o pasarlo todo a la principal desde Cuentas.',
+              'En **Hogar** funcionan igual: las cuentas son los bancos con los que paga la casa, y las **aportaciones** de cada persona entran en la cuenta principal. Los gastos y aportaciones se apuntan en el Mes; desde la cuenta puedes añadir transferencias. Solo los editores y administradores pueden cambiarlas.',
             ],
           },
         ],
       },
       {
         id: 'categorias',
-        titulo: 'Categorías y bancos',
+        titulo: 'Categorías',
         resumen: 'Las etiquetas que usas al apuntar cualquier gasto o ingreso.',
-        icono: BankIcon,
+        icono: TagsIcon,
         bloques: [
           {
             parrafos: [
-              'Crea las **categorías** y los **bancos** que usarás en el Previsto, el Mes y las Estadísticas. Cada categoría lleva un **icono** y un **color** que verás en toda la aplicación.',
+              'Crea las **categorías** que usarás en el Previsto, el Mes, el Presupuesto y las Estadísticas. Cada categoría lleva un **icono** y un **color** que verás en toda la aplicación.',
               'Ordena las categorías en **grupos** (Vivienda, Transporte, Ocio…), cada uno con su color e icono. Pliega un grupo para verlo más recogido y cambia su orden con las flechas. Al borrar un grupo, sus categorías quedan «Sin grupo».',
               'Opciones de cada categoría: **Tratar como transferencia** (movimientos entre tus cuentas: no cuentan como gasto en las Estadísticas), **Ignorar en los informes** (se quedan en el Mes, pero no salen en las Estadísticas ni en el Resumen) y **Ocultar** (no sale al elegir categoría; lo ya apuntado la conserva).',
               'En Hogar, **Luz** y **Agua** son categorías del sistema: las completan las facturas del módulo Suministros y no se pueden borrar ni renombrar.',
-              'Personal y Hogar tienen sus propias categorías y grupos. En Personal, los bancos son tus **Cuentas**; en Hogar se crean aquí.',
+              'Personal y Hogar tienen sus propias categorías y grupos. Los bancos son tus **Cuentas**, en Ajustes › Cuentas.',
             ],
           },
         ],
@@ -365,9 +367,9 @@ export const GRUPOS: Grupo[] = [
           {
             titulo: 'Permisos',
             lista: [
-              '**Solo consultar**: lee meses, gastos, huchas y estadísticas.',
-              '**Consultar y añadir**: además apunta gastos, ingresos y movimientos de huchas.',
-              '**Añadir, editar y eliminar**: además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos.',
+              '**Solo consultar**: lee meses, gastos, cuentas y sus saldos, huchas, recurrentes, el presupuesto y las estadísticas.',
+              '**Consultar y añadir**: además apunta gastos, ingresos, transferencias entre cuentas y movimientos de huchas.',
+              '**Añadir, editar y eliminar**: además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos, y pone el presupuesto de cada categoría.',
               'En Hogar solo puede cambiar datos si tu usuario es editor o administrador. Revoca una clave o desconecta una aplicación cuando quieras.',
             ],
           },
