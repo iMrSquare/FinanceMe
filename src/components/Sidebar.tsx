@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, useEffect, useRef } from 'react';
-import { BankIcon, CalendarIcon, GridIcon, PieIcon, ReceiptIcon, ModulesIcon, BellIcon, PiggyIcon, RepeatIcon, ClipboardIcon, HelpIcon, LockIcon } from './icons';
+import { BankIcon, TagsIcon, CalendarIcon, GridIcon, PieIcon, ReceiptIcon, ModulesIcon, BellIcon, PiggyIcon, RepeatIcon, ClipboardIcon, HelpIcon, LockIcon } from './icons';
 import { formatEUR } from '@/lib/format';
 import { pedirCierreMes, EVENTO_ACTUALIZAR_MENU } from './mes/CierreMes';
 import type { SessionUser } from '@/lib/auth';
@@ -43,14 +43,6 @@ function StatsIcon({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
-    </svg>
-  );
-}
-
-function TagsIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r=".5"/>
     </svg>
   );
 }

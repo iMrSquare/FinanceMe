@@ -2,7 +2,8 @@
 
 import type { ReactNode } from 'react';
 import { SortableTh, useTableSort, type SortAccessor } from '@/components/SortableTable';
-import { BanknoteIcon, ModulesIcon, PencilIcon, ReceiptIcon, SettingsIcon, TrashIcon } from '@/components/icons';
+import Link from 'next/link';
+import { BankIcon, BanknoteIcon, ModulesIcon, PencilIcon, ReceiptIcon, SettingsIcon, TagsIcon, TrashIcon } from '@/components/icons';
 import Button, { IconButton } from '@/components/ui/Button';
 import PageHeader from '@/components/ui/PageHeader';
 import Summary from '@/components/ui/Summary';
@@ -130,7 +131,10 @@ export default function PresupuestoView(p: Props) {
         subtitle="Lo que entra y sale cada mes, y lo que apartas para ahorrar; se copia en cada Mes nuevo"
         actions={<>
           {p.onGestion && (
-            <button type="button" className="fm-res-btn" onClick={p.onGestion} aria-label={p.scope === 'personal' ? 'Categorías' : 'Categorías y Bancos'}><SettingsIcon /><span>{p.scope === 'personal' ? 'Categorías' : 'Categorías y Bancos'}</span></button>
+            <button type="button" className="fm-res-btn" onClick={p.onGestion} aria-label={p.scope === 'personal' ? 'Categorías' : 'Categorías y Bancos'}><TagsIcon /><span>{p.scope === 'personal' ? 'Categorías' : 'Categorías y Bancos'}</span></button>
+          )}
+          {p.scope === 'personal' && (
+            <Link href="/personal/cuentas" className="fm-res-btn" aria-label="Cuentas"><BankIcon /><span>Cuentas</span></Link>
           )}
           {p.canEdit && <Button variant="add" onClick={p.onAddFijo} icon={<PlusIcon />} compactOnMobile>Nuevo gasto fijo</Button>}
         </>}
