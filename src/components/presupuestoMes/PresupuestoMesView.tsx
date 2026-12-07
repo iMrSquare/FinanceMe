@@ -269,8 +269,13 @@ export default function PresupuestoMesView({ scope, canEdit = true }: { scope: S
             text={`Elige las categorías que quieres controlar en ${nombreMesMin} y cuánto prevés gastar en cada una${anterior ? `, o copia el de ${nombreMes(anterior.anio, anterior.mes).toLowerCase()}` : ''}.`}
             action={canEdit ? (
               <span className="flex flex-wrap justify-center gap-2">
-                <Button variant="primary" icon={<Plus aria-hidden="true" />} onClick={() => setEditar({})}>Crear presupuesto</Button>
-                {anterior && <Button icon={<Copy aria-hidden="true" />} onClick={copiar} disabled={copiando}>Copiar {nombreMes(anterior.anio, anterior.mes).toLowerCase()}</Button>}
+                {/* Los mismos botones que la cabecera */}
+                {anterior && (
+                  <button type="button" className="fm-res-btn fm-res-btn-texto" onClick={copiar} disabled={copiando}>
+                    <Copy aria-hidden="true" /><span>Copiar {nombreMes(anterior.anio, anterior.mes).toLowerCase()}</span>
+                  </button>
+                )}
+                <Button variant="add" icon={<Plus aria-hidden="true" />} onClick={() => setEditar({})}>Crear presupuesto</Button>
               </span>
             ) : undefined} />
           <p className="px-4 pb-4 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>

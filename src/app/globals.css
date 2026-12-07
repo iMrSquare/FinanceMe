@@ -936,6 +936,9 @@ select.fm-input {
   .fm-res-btn { width: 40px; padding: 0; }
   .fm-res-btn > span { display: none; }
   .fm-mes-sel.fm-mes-sel-fila { flex-basis: 100%; }
+  /* Fuera de la cabecera (p. ej. en un aviso vacío) el botón conserva su texto */
+  .fm-res-btn.fm-res-btn-texto { width: auto; padding: 0 14px; }
+  .fm-res-btn.fm-res-btn-texto > span { display: inline; }
 }
 
 /* Pastilla de variación frente al mes anterior */
