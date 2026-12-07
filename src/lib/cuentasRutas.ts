@@ -3,7 +3,8 @@ import { requireEditor, requireHogar, requireSession, type SessionUser } from '.
 import { createCuenta, deleteCuenta, getCuenta, getCuentas, getCategorias, getHuchas, getMeses, getPersonalCategorias, getPersonalMeses, updateCuenta } from './db';
 import { aplicarPorCuenta, proponerPorCuenta, type AccionImport, type LineaImport, type TipoExistente } from './importacion';
 import type { MovimientoExtracto } from './extractos';
-import { getInicioMes, ingresosFijos, leerInicioMes, setInicioMes } from './inicioMes';
+import { getCortes, getInicioMes, ingresosFijos, leerInicioMes, setInicioMes } from './inicioMes';
+import { desmarcarNomina, marcarNomina, planNomina } from './nomina';
 import {
   asignarSinCuenta, createTransferencia, deleteTransferencia, getCuentaDetalle, getResumenCuentas, getSinCuenta, getTransferencia,
   updateTransferencia, validarTransferencia, type AmbitoCuentas,
@@ -45,7 +46,8 @@ export function rutasCuentas(scope: Scope) {
       if (!detalle) return noEncontrada();
       // Los meses creados: para apuntar desde la cuenta hace falta que exista el mes y no esté bloqueado
       const meses = (s.a ? getPersonalMeses(s.a.userId) : getMeses()).map(m => ({ anio: m.anio, mes: m.mes, bloqueado: m.bloqueado }));
-      return NextResponse.json({ ...detalle, meses });
+      // Los cobros de nómina que marcan el inicio de cada mes (mes natural → fecha)
+      return NextResponse.json({ ...detalle, meses, cortes: getCortes(s.a) });
     },
     /**
      * Asistente para importar el extracto de esta cuenta: { paso: 'proponer', movimientos } devuelve qué hacer
@@ -164,4 +166,20 @@ export function rutasTransferencias(scope: Scope) {
       return NextResponse.json({ ok: true });
     },
   };
+}
+
+/**
+ * /personal/nomina: { ingreso_id, paso: 'plan' | 'marcar' | 'quitar' }. Marcar un ingreso como la nómina hace
+ * que desde ese día empiece el mes siguiente. Solo en Personal: en Hogar los ingresos no llevan fecha.
+ */
+export async function rutaNomina(req: Request) {
+  const s = await sesion('personal', true); if (s instanceof NextResponse) return s;
+  const userId = s.a!.userId;
+  const b = await json(req);
+  const id = Number(b.ingreso_id);
+  if (!Number.isInteger(id)) return NextResponse.json({ error: 'Petición no válida' }, { status: 400 });
+  if (b.paso === 'quitar') return desmarcarNomina(userId, id) ? NextResponse.json({ ok: true }) : noEncontrada();
+  const r = b.paso === 'marcar' ? marcarNomina(userId, id) : planNomina(userId, id);
+  if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 });
+  return NextResponse.json(r);
 }

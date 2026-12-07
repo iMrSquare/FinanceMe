@@ -27,11 +27,17 @@ const claveCortes = (a: Ambito) => `${clave(a)}:cortes`;
  * Los cobros ya vistos en un extracto (mes natural YYYY-MM → fecha del cobro): así el extracto de otra cuenta,
  * donde no entra la nómina, corta el mes el mismo día.
  */
-function getCortes(a: Ambito): Record<string, string> {
+export function getCortes(a: Ambito): Record<string, string> {
   try { return JSON.parse(getAppSetting(claveCortes(a)) ?? '{}') as Record<string, string>; } catch { return {}; }
 }
-function guardarCortes(a: Ambito, nuevos: Record<string, string>): void {
+export function guardarCortes(a: Ambito, nuevos: Record<string, string>): void {
   if (Object.keys(nuevos).length) setAppSetting(claveCortes(a), JSON.stringify({ ...getCortes(a), ...nuevos }));
+}
+/** Olvida el cobro de un mes natural (YYYY-MM) */
+export function quitarCorte(a: Ambito, mes: string): void {
+  const c = getCortes(a);
+  delete c[mes];
+  setAppSetting(claveCortes(a), JSON.stringify(c));
 }
 
 export function getInicioMes(a: Ambito): InicioMes {

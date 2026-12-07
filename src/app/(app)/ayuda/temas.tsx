@@ -305,6 +305,7 @@ export const GRUPOS: Grupo[] = [
               'Una **transferencia** entre tus cuentas no es un gasto ni un ingreso: solo mueve el saldo de las dos. Si el dinero va a otra persona, apúntalo como gasto.',
               'La **cuenta principal** es la cuenta por defecto de los ingresos nuevos y de la que salen las aportaciones a huchas que están en otra cuenta.',
               'Lo que no tiene cuenta no cuenta en ningún saldo. Puedes elegir su cuenta en el Mes o pasarlo todo a la principal desde Cuentas.',
+              'Si cobras a final de mes, en los movimientos de la cuenta pulsa **Es la nómina** junto al ingreso: desde ese día empieza el mes siguiente. Lo ya apuntado desde ese día (de todas tus cuentas) pasa a ese mes, completando lo que esperaba el Previsto, y al importar extractos el mes también empezará ese día. Los meses bloqueados no se tocan.',
               'En **Hogar** funcionan igual: las cuentas son los bancos con los que paga la casa, y las **aportaciones** de cada persona entran en la cuenta principal. Los gastos y aportaciones se apuntan en el Mes; desde la cuenta puedes añadir transferencias. Solo los editores y administradores pueden cambiarlas.',
             ],
           },

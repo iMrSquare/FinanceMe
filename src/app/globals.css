@@ -1169,3 +1169,15 @@ html.dark { color-scheme: dark; }
 .fm-config-tab:hover:not([aria-current="page"]) { background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
 .fm-side-item:hover:not([aria-current="page"]) { background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
 .fm-side-task-btn:hover, .fm-side-round:hover { border-color: color-mix(in srgb, var(--text-primary) 28%, transparent); }
+
+/* ── Cuentas: marcar un ingreso como la nómina (inicio del mes) ── */
+.fm-nomina {
+  display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  color: var(--text-muted); border: 1px dashed var(--btn-border); cursor: pointer; transition: color .15s ease, border-color .15s ease, background-color .15s ease;
+}
+.fm-nomina:hover { color: var(--accent-mode); border-color: var(--accent-mode); }
+.fm-nomina:focus-visible { outline: 2px solid var(--accent-mode); outline-offset: 2px; }
+.fm-nomina.is-marcada { color: var(--accent-mode); border-style: solid; border-color: color-mix(in srgb, var(--accent-mode) 45%, transparent); background: color-mix(in srgb, var(--accent-mode) 10%, transparent); }
+.fm-list-con-nomina { display: flex; align-items: center; gap: 8px; }
+.fm-list-con-nomina > .fm-list-item { flex: 1; min-width: 0; }
+.fm-list-con-nomina > .fm-nomina { margin-right: 12px; }

@@ -27,7 +27,11 @@ interface Mov {
   clave: string; tipo: TipoMov; id: number; fecha: string; conFecha: boolean; anio: number; mes: number;
   concepto: string; categoria: string | null; contraparte: string | null; importe: number; realizado: boolean; saldo: number; comentario: string | null;
 }
-interface Detalle { cuenta: Cuenta; movimientos: Mov[]; meses: { anio: number; mes: number; bloqueado: number }[] }
+interface Detalle {
+  cuenta: Cuenta; movimientos: Mov[]; meses: { anio: number; mes: number; bloqueado: number }[];
+  /** Cobros de nómina que marcan el inicio de mes: mes natural (YYYY-MM) → fecha */
+  cortes?: Record<string, string>;
+}
 type Periodo = 'mes' | '3m' | '12m' | 'todo';
 const PERIODOS: { id: Periodo; label: string }[] = [
   { id: 'mes', label: 'Este mes' }, { id: '3m', label: 'Últimos 3 meses' }, { id: '12m', label: 'Últimos 12 meses' }, { id: 'todo', label: 'Todo' },
@@ -104,7 +108,7 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
   const [formGasto, setFormGasto] = useState<GastoForm | null>(null);
   const [formIngreso, setFormIngreso] = useState<IngresoForm | null>(null);
   const [importar, setImportar] = useState(false);
-  const [confirm, setConfirm] = useState<{ msg: string; detail?: string; fn: () => void } | null>(null);
+  const [confirm, setConfirm] = useState<{ msg: string; detail?: string; label?: string; fn: () => void } | null>(null);
   const { saving, conGuardando } = useGuardando();
 
   const cargar = useCallback(() => Promise.all([
@@ -214,6 +218,49 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
   }
 
   const enlace = (m: Mov) => (m.tipo === 'hucha' ? `/${scope}/modulos/huchas` : `/${scope}/mes/${m.anio}/${m.mes}`);
+  /** La nómina marca el inicio del mes siguiente (solo Personal: en Hogar los ingresos no llevan fecha) */
+  const esNomina = (m: Mov) => m.tipo === 'ingreso' && m.conFecha && datos?.cortes?.[m.fecha.slice(0, 7)] === m.fecha.slice(0, 10);
+  const puedeNomina = (m: Mov) => scope === 'personal' && canEdit && m.tipo === 'ingreso' && m.conFecha && m.importe > 0;
+  const mesSiguiente = (f: string) => { const mm = Number(f.slice(5, 7)); return MESES[mm % 12]; };
+
+  async function nomina(m: Mov) {
+    const enviarNomina = (paso: string) => fetch('/api/personal/nomina', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ingreso_id: m.id, paso }) })
+      .then(async r => ({ ok: r.ok, d: await r.json().catch(() => ({})) }));
+    if (esNomina(m)) {
+      setConfirm({
+        msg: `¿Dejar de usar «${m.concepto}» como inicio de mes?`,
+        detail: `${mesSiguiente(m.fecha).replace(/^./, c => c.toUpperCase())} volverá a empezar el día 1 al importar extractos. Lo que ya pasó a ${mesSiguiente(m.fecha)} se queda allí.`,
+        label: 'Quitar', fn: async () => {
+          setConfirm(null);
+          const r = await enviarNomina('quitar');
+          if (!r.ok) { toast(r.d.error ?? 'No se pudo quitar', 'error'); return; }
+          toast('Ya no es la nómina'); cargar();
+        },
+      });
+      return;
+    }
+    const r = await enviarNomina('plan');
+    if (!r.ok) { toast(r.d.error ?? 'No se pudo preparar', 'error'); return; }
+    const p = r.d as { fecha: string; origen: { nombre: string }; destino: { nombre: string }; crearDestino: boolean; mover: number; bloqueado: string | null };
+    if (p.bloqueado) { toast(`${p.bloqueado} está bloqueado: desbloquéalo para marcar la nómina`, 'error'); return; }
+    const dia = formatFechaCorta(p.fecha);
+    setConfirm({
+      msg: `¿Es tu nómina? ${p.destino.nombre} empezará el ${dia}`,
+      detail: [
+        p.mover ? `Pasan de ${p.origen.nombre} a ${p.destino.nombre} ${p.mover} movimiento${p.mover !== 1 ? 's' : ''} del ${dia} en adelante, de todas tus cuentas (la nómina incluida). Si en ${p.destino.nombre} hay una línea del Previsto que los esperaba, se completa con ellos.` : `No hay movimientos que pasar a ${p.destino.nombre}.`,
+        p.crearDestino ? `${p.destino.nombre} se creará con su Previsto.` : '',
+        'Al importar extractos, el mes también empezará ese día.',
+      ].filter(Boolean).join(' '),
+      label: 'Es la nómina', fn: async () => {
+        setConfirm(null);
+        const res = await enviarNomina('marcar');
+        if (!res.ok) { toast(res.d.error ?? 'No se pudo marcar', 'error'); return; }
+        toast(`${p.destino.nombre} empieza el ${dia}${res.d.movidos ? ` · ${res.d.movidos} movimiento${res.d.movidos !== 1 ? 's' : ''} pasado${res.d.movidos !== 1 ? 's' : ''}` : ''}`);
+        cargar();
+      },
+    });
+  }
+
   const accion = (m: Mov) => (canEdit && m.tipo === 'transferencia' ? () => editarTransf(m.id) : undefined);
   const lista = [...enPeriodo].reverse();
 
@@ -261,6 +308,7 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
                 <tr>
                   <th>Fecha</th><th>Concepto</th><th>Tipo</th>
                   <th className="fm-num">Importe</th><th className="fm-num">Saldo</th>
+                  {scope === 'personal' && canEdit && <th><span className="sr-only">Nómina</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -277,9 +325,15 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
                       </td>
                       <td style={{ color: 'var(--text-secondary)' }}>
                         {TIPO_MOV[m.tipo]}{!m.realizado && <span className="ml-1.5 text-[12px]" style={{ color: 'var(--text-muted)' }}>· pendiente</span>}
+                        {esNomina(m) && scope === 'personal' && !canEdit && <span className="fm-nomina is-marcada ml-1.5">Nómina</span>}
                       </td>
                       <td className={`fm-num ${m.importe >= 0 ? 'text-money-in' : 'text-money-out'}`}>{formatEUR(m.importe, { signo: true })}</td>
                       <td className="fm-num">{formatEUR(m.saldo)}</td>
+                      {scope === 'personal' && canEdit && (
+                        <td className="w-px whitespace-nowrap">
+                          {puedeNomina(m) && <BotonNomina marcada={esNomina(m)} mes={mesSiguiente(m.fecha)} onClick={() => nomina(m)} />}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -294,6 +348,7 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
                       <span className="fm-list-title">{m.concepto}</span>
                       <span className="fm-list-meta">
                         {m.conFecha ? formatFechaCorta(m.fecha) : `${MESES[m.mes - 1].slice(0, 3)} ${m.anio}`} · {TIPO_MOV[m.tipo]}{m.realizado ? '' : ' · pendiente'}
+                        {esNomina(m) && !puedeNomina(m) && ` · Nómina, empieza ${mesSiguiente(m.fecha)}`}
                       </span>
                     </span>
                     <span className="text-right">
@@ -303,10 +358,11 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
                   </>
                 );
                 return (
-                  <li key={m.clave} style={m.realizado ? undefined : { opacity: 0.65 }}>
+                  <li key={m.clave} style={m.realizado ? undefined : { opacity: 0.65 }} className={puedeNomina(m) ? 'fm-list-con-nomina' : undefined}>
                     {act
                       ? <button type="button" className="fm-list-item" onClick={act}>{contenido}</button>
                       : <Link href={enlace(m)} className="fm-list-item">{contenido}</Link>}
+                    {puedeNomina(m) && <BotonNomina marcada={esNomina(m)} mes={mesSiguiente(m.fecha)} onClick={() => nomina(m)} />}
                   </li>
                 );
               })}
@@ -322,7 +378,18 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
         onDelete={formTransf.id ? () => borrarTransf(formTransf.id!) : undefined} saving={saving} />}
       {formGasto && <GastoFormModal form={formGasto} setForm={setFormGasto} categorias={categorias} bancos={cuentas} onClose={() => setFormGasto(null)} onSave={onGuardarGasto} saving={saving} />}
       {formIngreso && <IngresoFormModal form={formIngreso} setForm={setFormIngreso} conFecha cuentas={cuentas} onClose={() => setFormIngreso(null)} onSave={onGuardarIngreso} saving={saving} />}
-      {confirm && <ConfirmDialog message={confirm.msg} detail={confirm.detail} onConfirm={confirm.fn} onCancel={() => setConfirm(null)} />}
+      {confirm && <ConfirmDialog message={confirm.msg} detail={confirm.detail} confirmLabel={confirm.label} danger={!confirm.label || confirm.label === 'Quitar'} onConfirm={confirm.fn} onCancel={() => setConfirm(null)} />}
     </div>
+  );
+}
+
+/** «Nómina»: marcada, el mes siguiente empieza en ese cobro; sin marcar, la opción de marcarla */
+function BotonNomina({ marcada, mes, onClick }: { marcada: boolean; mes: string; onClick: () => void }) {
+  return (
+    <button type="button" className={`fm-nomina${marcada ? ' is-marcada' : ''}`} onClick={onClick}
+      title={marcada ? `Nómina: ${mes} empieza aquí. Pulsa para quitarla` : `Marcar como nómina: ${mes} empezaría aquí`}
+      aria-label={marcada ? `Nómina, ${mes} empieza aquí. Quitar` : 'Es la nómina'}>
+      {marcada ? `Nómina · empieza ${mes}` : 'Es la nómina'}
+    </button>
   );
 }
