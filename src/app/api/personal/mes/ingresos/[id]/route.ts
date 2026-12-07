@@ -11,13 +11,14 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (ref && isPersonalMesBloqueado(session.id, ref.anio, ref.mes)) {
     return NextResponse.json({ error: 'Este mes está bloqueado' }, { status: 403 });
   }
-  const { concepto, importe, fecha, comentario } = await request.json();
+  const { concepto, importe, fecha, comentario, banco } = await request.json();
 
   updatePersonalIngresoMes(Number(id), session.id, {
     concepto: concepto.trim(),
     importe: Number(importe),
     fecha: fecha || null,
     comentario: comentario || null,
+    banco: typeof banco === 'string' && banco ? banco : null,
   });
 
   return NextResponse.json({ ok: true });

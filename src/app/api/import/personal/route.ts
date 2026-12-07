@@ -24,7 +24,7 @@ function runImport(
     categorias = [], categoria_grupos = [], bancos = [], gastos_fijos = [], ingresos_fijos = [], suscripciones = [],
     ahorro = [], ahorro_mes = [], ahorro_objetivos = [],
     meses = [], gastos_mes = [], ingresos_mes = [], presupuesto_auto = [],
-    huchas = [], hucha_movimientos = [], ahorro_previsto = [],
+    huchas = [], hucha_movimientos = [], ahorro_previsto = [], transferencias = [],
   } = data;
 
   const db = getDb();
@@ -67,17 +67,41 @@ function runImport(
       }
     }
 
-    // ── Bancos (dedup por user_id+nombre) ────────────────────────────────
+    // ── Cuentas (bancos; dedup por user_id+nombre) + mapeo de ids para huchas y transferencias ──
+    const cuentaIdMap: Record<number, number> = {};
+    const TIPOS = ['corriente', 'ahorro', 'tarjeta', 'inversion', 'efectivo', 'otra'];
+    let principalImportada: number | null = null;
     for (const b of bancos as Array<Record<string, unknown>>) {
+      const datos = [
+        TIPOS.includes(String(b.tipo)) ? String(b.tipo) : 'corriente',
+        Number(b.saldo_inicial) || 0,
+        typeof b.fecha_saldo === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.fecha_saldo) ? b.fecha_saldo : null,
+      ] as const;
       const existing = db.prepare('SELECT id FROM personal_bancos WHERE user_id = ? AND nombre = ?').get(userId, b.nombre) as { id: number } | undefined;
+      let id: number;
       if (existing) {
         bump('bancos');
-        if (opts.overwrite) { db.prepare('UPDATE personal_bancos SET color = ? WHERE id = ?').run(b.color, existing.id); importado++; }
+        id = existing.id;
+        if (opts.overwrite) {
+          db.prepare('UPDATE personal_bancos SET color = ?, tipo = ?, saldo_inicial = ?, fecha_saldo = ? WHERE id = ?').run(b.color, ...datos, id);
+          if (b.principal) principalImportada = id;
+          importado++;
+        }
       } else {
-        db.prepare('INSERT INTO personal_bancos (user_id, nombre, color) VALUES (?, ?, ?)').run(userId, b.nombre, b.color);
+        id = Number(db.prepare('INSERT INTO personal_bancos (user_id, nombre, color, tipo, saldo_inicial, fecha_saldo) VALUES (?, ?, ?, ?, ?, ?)').run(userId, b.nombre, b.color, ...datos).lastInsertRowid);
+        if (b.principal) principalImportada = id;
         importado++;
       }
+      if (b.id != null) cuentaIdMap[Number(b.id)] = id;
     }
+    // Siempre una sola cuenta principal: la de la copia si se importó, o la que ya hubiera, o la primera
+    const hayPrincipal = db.prepare('SELECT 1 FROM personal_bancos WHERE user_id = ? AND principal = 1').get(userId);
+    if (principalImportada != null && (opts.overwrite || !hayPrincipal)) {
+      db.prepare('UPDATE personal_bancos SET principal = CASE WHEN id = ? THEN 1 ELSE 0 END WHERE user_id = ?').run(principalImportada, userId);
+    } else if (!hayPrincipal) {
+      db.prepare('UPDATE personal_bancos SET principal = 1 WHERE id = (SELECT id FROM personal_bancos WHERE user_id = ? ORDER BY id LIMIT 1)').run(userId);
+    }
+    const cuentaDe = (v: unknown) => (v != null ? cuentaIdMap[Number(v)] ?? null : null);
 
     // ── Gastos fijos (dedup por user_id+gasto) ───────────────────────────
     for (const g of gastos_fijos as Array<Record<string, unknown>>) {
@@ -101,9 +125,9 @@ function runImport(
       const existing = db.prepare('SELECT id FROM personal_ingresos_fijos WHERE user_id = ? AND concepto = ?').get(userId, i.concepto) as { id: number } | undefined;
       if (existing) {
         bump('ingresos_fijos');
-        if (opts.overwrite) { db.prepare('UPDATE personal_ingresos_fijos SET importe = ?, comentario = ? WHERE id = ?').run(i.importe, i.comentario ?? null, existing.id); importado++; }
+        if (opts.overwrite) { db.prepare('UPDATE personal_ingresos_fijos SET importe = ?, comentario = ?, banco = ? WHERE id = ?').run(i.importe, i.comentario ?? null, i.banco ?? null, existing.id); importado++; }
       } else {
-        db.prepare('INSERT INTO personal_ingresos_fijos (user_id, concepto, importe, comentario) VALUES (?, ?, ?, ?)').run(userId, i.concepto, i.importe, i.comentario ?? null);
+        db.prepare('INSERT INTO personal_ingresos_fijos (user_id, concepto, importe, comentario, banco) VALUES (?, ?, ?, ?, ?)').run(userId, i.concepto, i.importe, i.comentario ?? null, i.banco ?? null);
         importado++;
       }
     }
@@ -220,8 +244,8 @@ function runImport(
           ingresosDupMonths.add(`cleared:${key}`);
         }
       }
-      db.prepare('INSERT INTO personal_ingresos_mes (user_id, anio, mes, concepto, importe, fecha, comentario) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(userId, i.anio, i.mes, i.concepto, i.importe, i.fecha ?? null, i.comentario ?? null);
+      db.prepare('INSERT INTO personal_ingresos_mes (user_id, anio, mes, concepto, importe, fecha, comentario, banco) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(userId, i.anio, i.mes, i.concepto, i.importe, i.fecha ?? null, i.comentario ?? null, i.banco ?? null);
       importado++;
     }
 
@@ -239,13 +263,13 @@ function runImport(
       if (existing) {
         bump('huchas');
         if (opts.overwrite) {
-          db.prepare('UPDATE personal_huchas SET emoji = ?, saldo_inicial = ?, objetivo = ?, fecha_objetivo = ? WHERE id = ?').run(...datos, existing.id);
+          db.prepare('UPDATE personal_huchas SET emoji = ?, saldo_inicial = ?, objetivo = ?, fecha_objetivo = ?, cuenta_id = ? WHERE id = ?').run(...datos, cuentaDe(h.cuenta_id), existing.id);
           importado++;
         }
         if (h.id != null) huchaIdMap[Number(h.id)] = existing.id;
       } else {
         const { m } = db.prepare('SELECT COALESCE(MAX(orden), 0) AS m FROM personal_huchas WHERE user_id = ?').get(userId) as { m: number };
-        const res = db.prepare('INSERT INTO personal_huchas (user_id, nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, h.nombre, ...datos, m + 1);
+        const res = db.prepare('INSERT INTO personal_huchas (user_id, nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden, cuenta_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(userId, h.nombre, ...datos, m + 1, cuentaDe(h.cuenta_id));
         if (h.id != null) huchaIdMap[Number(h.id)] = Number(res.lastInsertRowid);
         importado++;
       }
@@ -266,8 +290,19 @@ function runImport(
         db.prepare('DELETE FROM personal_hucha_movimientos WHERE mes_id = ?').run(destino.id);
         movsLimpios.add(destino.id);
       }
-      db.prepare('INSERT INTO personal_hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario, hecho) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(huchaId, destino.id, mv.fecha ?? null, Number(mv.importe), mv.comentario ?? null, mv.hecho === 0 ? 0 : 1);
+      db.prepare('INSERT INTO personal_hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario, hecho, cuenta_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(huchaId, destino.id, mv.fecha ?? null, Number(mv.importe), mv.comentario ?? null, mv.hecho === 0 ? 0 : 1, cuentaDe(mv.cuenta_id));
+      importado++;
+    }
+
+    // ── Transferencias entre cuentas (dedup por fecha, cuentas e importe) ──
+    for (const t of transferencias as Array<Record<string, unknown>>) {
+      const origen = cuentaDe(t.origen_id), destino = cuentaDe(t.destino_id), importe = Number(t.importe);
+      if (!origen || !destino || origen === destino || !(importe > 0) || typeof t.fecha !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(t.fecha)) continue;
+      const existing = db.prepare('SELECT id FROM personal_transferencias WHERE user_id = ? AND fecha = ? AND origen_id = ? AND destino_id = ? AND abs(importe - ?) < 0.005').get(userId, t.fecha, origen, destino, importe);
+      if (existing) { bump('transferencias'); continue; }
+      db.prepare('INSERT INTO personal_transferencias (user_id, fecha, origen_id, destino_id, importe, concepto, comentario) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(userId, t.fecha, origen, destino, importe, t.concepto ?? null, t.comentario ?? null);
       importado++;
     }
 

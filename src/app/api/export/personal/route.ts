@@ -37,6 +37,7 @@ export async function GET() {
         SELECT mv.* FROM personal_hucha_movimientos mv JOIN personal_huchas h ON h.id = mv.hucha_id
         WHERE h.user_id = ? ORDER BY mv.mes_id, mv.id
       `).all(userId),
+      transferencias:    db.prepare('SELECT * FROM personal_transferencias WHERE user_id = ? ORDER BY fecha, id').all(userId),
       ahorro_previsto:   db.prepare(`
         SELECT ap.* FROM personal_ahorro_previsto ap JOIN personal_huchas h ON h.id = ap.hucha_id
         WHERE h.user_id = ? ORDER BY ap.orden, ap.id

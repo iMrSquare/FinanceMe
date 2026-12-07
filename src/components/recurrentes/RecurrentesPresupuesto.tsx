@@ -97,9 +97,9 @@ export function RecurrenteAjustesModal({ recurrente, apiBase, recurrentesHref, c
           </select>
         </div>
         <div>
-          <label htmlFor="ra-banco" className="fm-label">Banco</label>
+          <label htmlFor="ra-banco" className="fm-label">Cuenta</label>
           <select id="ra-banco" className="fm-input" value={banco} onChange={e => setBanco(e.target.value)}>
-            <option value="">Sin banco</option>
+            <option value="">Sin cuenta</option>
             {bancos.map(b => <option key={b.nombre} value={b.nombre}>{b.nombre}</option>)}
           </select>
         </div>

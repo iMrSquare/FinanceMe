@@ -451,11 +451,22 @@ export default function GestionView({ scope, canEdit = true }: { scope: Scope; c
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
         Volver a Presupuesto
       </Link>
-      <PageHeader title="Categorías y Bancos" subtitle="Agrupa tus categorías; las usan el Presupuesto, el Mes y las Estadísticas" />
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
-        <div className="xl:col-span-2"><Categorias scope={scope} canEdit={canEdit} /></div>
-        <Bancos scope={scope} canEdit={canEdit} />
-      </div>
+      {scope === 'personal' ? (
+        <>
+          {/* En Personal los bancos son Cuentas, con su propia página */}
+          <PageHeader title="Categorías" subtitle="Agrupa tus categorías; las usan el Presupuesto, el Mes y las Estadísticas"
+            actions={<Button href="/personal/cuentas">Cuentas</Button>} />
+          <div className="max-w-4xl"><Categorias scope={scope} canEdit={canEdit} /></div>
+        </>
+      ) : (
+        <>
+          <PageHeader title="Categorías y Bancos" subtitle="Agrupa tus categorías; las usan el Presupuesto, el Mes y las Estadísticas" />
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
+            <div className="xl:col-span-2"><Categorias scope={scope} canEdit={canEdit} /></div>
+            <Bancos scope={scope} canEdit={canEdit} />
+          </div>
+        </>
+      )}
     </div>
   );
 }

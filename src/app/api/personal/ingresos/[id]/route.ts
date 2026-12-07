@@ -6,8 +6,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
   const { id } = await params;
-  const { concepto, importe, comentario } = await request.json();
-  updatePersonalIngresoFijo(Number(id), session.id, { concepto: concepto.trim(), importe: Number(importe), comentario: comentario || null });
+  const { concepto, importe, comentario, banco } = await request.json();
+  updatePersonalIngresoFijo(Number(id), session.id, { concepto: concepto.trim(), importe: Number(importe), comentario: comentario || null, banco: typeof banco === 'string' && banco ? banco : null });
   return NextResponse.json({ ok: true });
 }
 

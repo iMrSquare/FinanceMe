@@ -3,7 +3,7 @@
 
   # FinanceMe
 
-  Aplicación web de gestión financiera personal y del hogar. Registra gastos, ingresos, préstamos, pagos recurrentes y servicios (luz, agua), con presupuesto, huchas de ahorro, importación de extractos del banco, avisos de próximos pagos, estadísticas mes a mes y conexión con aplicaciones de IA.
+  Aplicación web de gestión financiera personal y del hogar. Registra gastos, ingresos, préstamos, pagos recurrentes y servicios (luz, agua), con presupuesto, huchas de ahorro, cuentas con su saldo, importación de extractos del banco, avisos de próximos pagos, estadísticas mes a mes y conexión con aplicaciones de IA.
 </div>
 
 ---
@@ -94,6 +94,7 @@ En el primer arranque se crea automáticamente un usuario administrador:
 2. Inicia sesión con las credenciales por defecto (`admin` / `admin123`) y cambia la contraseña cuando se te solicite.
 3. Cambia entre **Personal** (tus finanzas) y **Hogar** (gastos compartidos de la casa) desde el menú lateral; en el móvil, desde el menú de tu cuenta. Hogar lo activa el administrador la primera vez que lo abre.
 4. Ve a **Categorías y bancos** (en el menú lateral) para crear tus categorías y bancos antes de dar de alta tu primer gasto: de ahí se nutren los filtros, las estadísticas y los desplegables del resto de la app. Las categorías se ordenan en **grupos** con color e icono, y cada una puede ocultarse, tratarse como transferencia o ignorarse en los informes. En Hogar, **Luz** y **Agua** son categorías del sistema: cada factura del módulo **Suministros** completa el gasto de esa categoría en su mes.
+   En Personal, los bancos son **Cuentas** (menú lateral): cada una con su tipo y saldo inicial, el saldo de hoy y el proyectado, gráfica y movimientos con saldo. Las transferencias entre tus cuentas no cuentan como gasto ni ingreso, las huchas pueden estar en una cuenta y el importador detecta las transferencias.
 5. Recomendado: activa la **verificación en dos pasos** en **Configuración › Cuenta**. Desde **Configuración › Usuarios**, el administrador puede hacerla obligatoria para cada usuario.
 
 En **Ayuda** tienes la guía de cada sección y las preguntas frecuentes.

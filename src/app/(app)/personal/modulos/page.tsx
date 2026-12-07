@@ -1,9 +1,10 @@
 import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
 import { getHuchas, getPersonalSuscripciones } from '@/lib/db';
+import { getResumenCuentas } from '@/lib/cuentas';
 import { totalMensualRecurrentes } from '@/lib/recurrentes';
 import ModulosHub, { type Modulo } from '@/components/modulos/ModulosHub';
-import { PiggyIcon, RepeatIcon } from '@/components/icons';
+import { BankIcon, PiggyIcon, RepeatIcon } from '@/components/icons';
 
 export const metadata = { title: 'Personal · Módulos' };
 
@@ -16,7 +17,16 @@ export default async function PersonalModulosPage() {
   const recurrentes = getPersonalSuscripciones(session.id);
   const huchas = getHuchas({ userId: session.id });
 
+  const cuentas = getResumenCuentas(session.id);
   const modulos: Modulo[] = [
+    {
+      href: '/personal/cuentas',
+      titulo: 'Cuentas',
+      descripcion: 'El saldo de cada cuenta, sus movimientos y transferencias.',
+      dato: cuentas.length ? `${cuentas.length} cuenta${cuentas.length !== 1 ? 's' : ''} · ${fmt(cuentas.reduce((s, c) => s + c.saldo_actual, 0))}` : 'Sin cuentas',
+      icon: <BankIcon className="w-5 h-5" />,
+      color: 'var(--accent-personal)',
+    },
     {
       href: '/personal/modulos/recurrentes',
       titulo: 'Recurrentes',

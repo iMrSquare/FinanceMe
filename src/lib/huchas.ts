@@ -34,7 +34,7 @@ export function mensualHuchas(huchas: HuchaLike[]): number {
 
 /** Valida el cuerpo de una petición de alta/edición de hucha. */
 export function parseHuchaBody(b: Record<string, unknown>):
-  { ok: true; data: { nombre: string; emoji: string | null; saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null } }
+  { ok: true; data: { nombre: string; emoji: string | null; saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null; cuenta_id?: number | null } }
   | { ok: false; error: string } {
   const nombre = typeof b.nombre === 'string' ? b.nombre.trim() : '';
   if (!nombre) return { ok: false, error: 'El nombre es obligatorio' };
@@ -46,7 +46,11 @@ export function parseHuchaBody(b: Record<string, unknown>):
   const emoji = typeof b.emoji === 'string' && b.emoji.trim() ? b.emoji.trim() : null;
   return {
     ok: true,
-    data: { nombre, emoji, saldo_inicial: saldo, objetivo: objetivo && objetivo > 0 ? objetivo : null, fecha_objetivo: objetivo && objetivo > 0 ? fecha : null },
+    data: {
+      nombre, emoji, saldo_inicial: saldo, objetivo: objetivo && objetivo > 0 ? objetivo : null, fecha_objetivo: objetivo && objetivo > 0 ? fecha : null,
+      // Personal: la cuenta donde está el dinero de la hucha (sin el campo, no se cambia)
+      ...('cuenta_id' in b ? { cuenta_id: Number(b.cuenta_id) > 0 ? Number(b.cuenta_id) : null } : {}),
+    },
   };
 }
 
@@ -54,7 +58,7 @@ export type TipoMovimiento = 'aportar' | 'retirar';
 
 /** Valida el cuerpo de una aportación/retirada. El importe llega en positivo; el signo lo da el tipo. */
 export function parseMovimientoBody(b: Record<string, unknown>):
-  { ok: true; data: { hucha_id: number; fecha: string | null; importe: number; comentario: string | null } }
+  { ok: true; data: { hucha_id: number; fecha: string | null; importe: number; comentario: string | null; cuenta_id?: number | null } }
   | { ok: false; error: string } {
   const hucha_id = Number(b.hucha_id);
   if (!Number.isInteger(hucha_id) || hucha_id <= 0) return { ok: false, error: 'Elige una hucha' };
@@ -64,7 +68,9 @@ export function parseMovimientoBody(b: Record<string, unknown>):
   if (!Number.isFinite(importe) || importe <= 0) return { ok: false, error: 'El importe debe ser mayor que 0' };
   const fecha = typeof b.fecha === 'string' && /^\d{4}-\d{2}-\d{2}/.test(b.fecha) ? b.fecha.slice(0, 10) : null;
   const comentario = typeof b.comentario === 'string' && b.comentario.trim() ? b.comentario.trim() : null;
-  return { ok: true, data: { hucha_id, fecha, importe: tipo === 'retirar' ? -importe : importe, comentario } };
+  // Personal: de qué cuenta sale (o a cuál vuelve) el dinero; sin el campo, la principal
+  const cuenta = 'cuenta_id' in b ? { cuenta_id: Number(b.cuenta_id) > 0 ? Number(b.cuenta_id) : null } : {};
+  return { ok: true, data: { hucha_id, fecha, importe: tipo === 'retirar' ? -importe : importe, comentario, ...cuenta } };
 }
 
 /** Valida una línea de ahorro previsto del Presupuesto */

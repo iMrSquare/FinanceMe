@@ -177,9 +177,9 @@ function RecurrenteModal({ form, setForm, onClose, onSave, saving, placeholder, 
             {form.registro_tipo && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Previsión: en el Mes se cambia por el importe de la factura de Suministros.</p>}
           </div>
           <div>
-            <label htmlFor="rec-banco" className="fm-label">Banco</label>
+            <label htmlFor="rec-banco" className="fm-label">Cuenta</label>
             <select id="rec-banco" className="fm-input" value={form.banco} onChange={set('banco')}>
-              <option value="">Sin banco</option>
+              <option value="">Sin cuenta</option>
               {bancos.map(b => <option key={b.nombre} value={b.nombre}>{b.nombre}</option>)}
             </select>
           </div>
@@ -321,7 +321,7 @@ export default function RecurrentesClient({ scope, canEdit = true }: { scope: 'p
                   <SortableTh label="Periodicidad" sortKey="periodicidad" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} />
                   <SortableTh label="Próximo cobro" sortKey="cobro" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} />
                   {conCatBanco && <th>Categoría</th>}
-                  {conCatBanco && <th>Banco</th>}
+                  {conCatBanco && <th>Cuenta</th>}
                   <SortableTh label="Importe" sortKey="importe" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} align="right" className="fm-num" />
                   {canEdit && <th style={{ width: 96 }} aria-label="Acciones" />}
                 </tr>

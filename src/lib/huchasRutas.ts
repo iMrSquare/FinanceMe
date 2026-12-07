@@ -276,10 +276,11 @@ export function rutaImportar(lugar: Lugar) {
           return {
             fecha: fechaOk(l.fecha) ? String(l.fecha) : '', importe: Number(l.importe),
             concepto: texto(l.concepto, 120), concepto_banco: texto(l.concepto_banco), detalle: texto(l.detalle),
-            accion: (['gasto', 'ingreso', 'hucha', 'existente', 'ignorar'].includes(String(l.accion)) ? l.accion : 'ignorar') as AccionImport,
+            accion: (['gasto', 'ingreso', 'hucha', 'transferencia', 'existente', 'ignorar'].includes(String(l.accion)) ? l.accion : 'ignorar') as AccionImport,
             categoria: texto(l.categoria, 80) || null,
             hucha_id: l.hucha_id != null ? Number(l.hucha_id) : null,
-            existente: ex && ['gasto', 'prestamo', 'ingreso', 'movimiento'].includes(String(ex.tipo)) ? { tipo: ex.tipo as TipoExistente, id: Number(ex.id) } : null,
+            cuenta_id: l.cuenta_id != null ? Number(l.cuenta_id) : null,
+            existente: ex && ['gasto', 'prestamo', 'ingreso', 'movimiento', 'transferencia'].includes(String(ex.tipo)) ? { tipo: ex.tipo as TipoExistente, id: Number(ex.id) } : null,
             recordar: l.recordar === true,
           };
         });
@@ -292,11 +293,18 @@ export function rutaImportar(lugar: Lugar) {
         .filter(m => fechaOk(m.fecha) && Number.isFinite(Number(m.importe)))
         .map(m => ({ fecha: String(m.fecha), importe: Number(m.importe), concepto: texto(m.concepto), detalle: texto(m.detalle) }));
       const userId = a?.userId;
+      const bancos = userId != null ? getPersonalBancos(userId).map(b => ({ id: b.id, nombre: b.nombre })) : getCategorias('prestamo').map(b => ({ id: b.id, nombre: b.nombre }));
+      // El banco del extracto: el que se haya elegido o, si no, el que encaje con el formato reconocido
+      const formato = texto(body.formato, 40).toLowerCase();
+      const banco = texto(body.banco, 80) || (formato && formato !== 'generico' ? bancos.find(b => b.nombre.toLowerCase().includes(formato))?.nombre : '') || null;
       return NextResponse.json({
-        propuestas: proponerImportacion(mesId, a, movs),
+        propuestas: proponerImportacion(mesId, a, movs, banco),
         huchas: getHuchas(a).map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji })),
         categorias: (userId != null ? getPersonalCategorias(userId) : getCategorias('gasto')).filter(c => !c.oculta).map(c => c.nombre),
-        bancos: (userId != null ? getPersonalBancos(userId) : getCategorias('prestamo')).map(b => b.nombre),
+        bancos: bancos.map(b => b.nombre),
+        banco,
+        // En Personal las cuentas sirven para las transferencias entre ellas
+        cuentas: userId != null ? bancos : [],
       });
     },
   };

@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, useEffect, useRef } from 'react';
-import { CalendarIcon, GridIcon, ReceiptIcon, ModulesIcon, BellIcon, PiggyIcon, RepeatIcon, ClipboardIcon, HelpIcon, LockIcon } from './icons';
+import { BankIcon, CalendarIcon, GridIcon, ReceiptIcon, ModulesIcon, BellIcon, PiggyIcon, RepeatIcon, ClipboardIcon, HelpIcon, LockIcon } from './icons';
 import { formatEUR } from '@/lib/format';
 import { pedirCierreMes, EVENTO_ACTUALIZAR_MENU } from './mes/CierreMes';
 import type { SessionUser } from '@/lib/auth';
@@ -87,7 +87,8 @@ function gruposEscritorio(base: '/hogar' | '/personal'): { titulo: string | null
     ] },
     { titulo: 'Ajustes', items: [
       { href: `${base}/estadisticas`, label: 'Estadísticas', icon: <StatsIcon className={ico} /> },
-      { href: `${base}/gestion`, label: 'Categorías y bancos', icon: <TagsIcon className={ico} /> },
+      { href: `${base}/gestion`, label: base === '/personal' ? 'Categorías' : 'Categorías y bancos', icon: <TagsIcon className={ico} /> },
+      ...(base === '/personal' ? [{ href: '/personal/cuentas', label: 'Cuentas', icon: <BankIcon className={ico} /> }] : []),
     ] },
   ];
 }

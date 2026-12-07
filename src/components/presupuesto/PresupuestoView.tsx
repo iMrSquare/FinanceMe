@@ -138,7 +138,7 @@ export default function PresupuestoView(p: Props) {
         subtitle="Gastos e ingresos fijos que se importan al crear cada mes"
         actions={<>
           {p.onGestion && (
-            <button type="button" className="fm-res-btn" onClick={p.onGestion} aria-label="Categorías y Bancos"><SettingsIcon /><span>Categorías y Bancos</span></button>
+            <button type="button" className="fm-res-btn" onClick={p.onGestion} aria-label={p.scope === 'personal' ? 'Categorías' : 'Categorías y Bancos'}><SettingsIcon /><span>{p.scope === 'personal' ? 'Categorías' : 'Categorías y Bancos'}</span></button>
           )}
           {p.canEdit && <Button variant="add" onClick={p.onAddFijo} icon={<PlusIcon />} compactOnMobile>Nuevo gasto fijo</Button>}
         </>}
@@ -201,7 +201,7 @@ export default function PresupuestoView(p: Props) {
                   <SortableTh label="Concepto" sortKey="concepto" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} />
                   <SortableTh label="Cobro" sortKey="cobro" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} />
                   <SortableTh label="Categoría" sortKey="categoria" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} />
-                  <SortableTh label="Banco" sortKey="banco" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} />
+                  <SortableTh label="Cuenta" sortKey="banco" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} />
                   <SortableTh label="Vencimiento" sortKey="vencimiento" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} />
                   <SortableTh label="Importe" sortKey="importe" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} align="right" className="fm-num" />
                   {p.canEdit && <th style={{ width: 96 }} aria-label="Acciones" />}
@@ -391,9 +391,9 @@ export function FijoFormModal({ form, setForm, categorias, bancos, onClose, onSa
               <OpcionesCategoria categorias={categorias} valor={form.categoria} />
             </select>
           ))}
-          {campo('pf-banco', 'Banco', (
+          {campo('pf-banco', 'Cuenta', (
             <select id="pf-banco" className="fm-input" value={form.banco} onChange={set('banco')}>
-              <option value="">Sin banco</option>
+              <option value="">Sin cuenta</option>
               {bancos.map(b => <option key={b.nombre} value={b.nombre}>{b.nombre}</option>)}
             </select>
           ))}

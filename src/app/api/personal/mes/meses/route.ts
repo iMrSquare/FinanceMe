@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
     const ingresosFijos = getPersonalIngresosFijos(session.id);
     for (const i of ingresosFijos) {
       createPersonalIngresoMes(session.id, anioNum, mesNum, {
-        concepto: i.concepto, importe: i.importe, fecha: null, comentario: i.comentario,
+        concepto: i.concepto, importe: i.importe, fecha: null, comentario: i.comentario, banco: i.banco,
       });
     }
     applyVirtualRows(session.id, anioNum, mesNum);
@@ -98,7 +98,7 @@ export async function POST(request: NextRequest) {
     const ingresosFijos = getPersonalIngresosFijos(session.id);
     for (const i of ingresosFijos) {
       createPersonalIngresoMes(session.id, anioNum, mesNum, {
-        concepto: i.concepto, importe: i.importe, fecha: null, comentario: i.comentario,
+        concepto: i.concepto, importe: i.importe, fecha: null, comentario: i.comentario, banco: i.banco,
       });
     }
   }

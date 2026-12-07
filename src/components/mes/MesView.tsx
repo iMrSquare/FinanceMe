@@ -30,7 +30,8 @@ export interface MesGastoRow { id: number; concepto: string; comentario: string 
   registro_vinculado?: boolean;
   importe_previsto?: number | null;
 }
-export interface MesIngresoRow { id: number; concepto: string; comentario: string | null; fecha?: string | null; importe: number }
+/** banco: la cuenta donde se cobra (Personal); undefined donde no hay cuentas */
+export interface MesIngresoRow { id: number; concepto: string; comentario: string | null; fecha?: string | null; importe: number; banco?: string | null }
 
 /** Distintivo de la línea vinculada a un Registro y, si cambió, el importe previsto */
 function RegistroInfo({ g }: { g: MesGastoRow }) {
@@ -170,6 +171,7 @@ export default function MesView(p: Props) {
   const sortGas = useTableSort(p.gastos, SORT_GASTOS, { defaultKey: 'fecha', storageKey: `sort:${p.scope}-mes-gastos`, tieBreak: byId });
   const sortIng = useTableSort(p.ingresos, SORT_INGRESOS, { defaultKey: 'concepto', storageKey: `sort:${p.scope}-mes-ingresos`, tieBreak: byId });
   const conFecha = p.ingresos.some(i => i.fecha !== undefined);
+  const conCuenta = p.ingresos.some(i => i.banco !== undefined);
 
   const cat = (n: string | null) => p.categorias.find(c => c.nombre === n);
   const banco = (n: string | null) => p.bancos.find(b => b.nombre === n);
@@ -281,7 +283,7 @@ export default function MesView(p: Props) {
                   <SortableTh label="Concepto" sortKey="concepto" activeKey={sortGas.sortKey} asc={sortGas.sortAsc} onSort={sortGas.toggleSort} />
                   <SortableTh label="Fecha" sortKey="fecha" activeKey={sortGas.sortKey} asc={sortGas.sortAsc} onSort={sortGas.toggleSort} />
                   <SortableTh label="Categoría" sortKey="categoria" activeKey={sortGas.sortKey} asc={sortGas.sortAsc} onSort={sortGas.toggleSort} />
-                  <SortableTh label="Banco" sortKey="banco" activeKey={sortGas.sortKey} asc={sortGas.sortAsc} onSort={sortGas.toggleSort} />
+                  <SortableTh label="Cuenta" sortKey="banco" activeKey={sortGas.sortKey} asc={sortGas.sortAsc} onSort={sortGas.toggleSort} />
                   <SortableTh label="Importe" sortKey="importe" activeKey={sortGas.sortKey} asc={sortGas.sortAsc} onSort={sortGas.toggleSort} align="right" className="fm-num" />
                   {puedeEditar && <th style={{ width: 96 }} aria-label="Acciones" />}
                 </tr>
@@ -365,6 +367,7 @@ export default function MesView(p: Props) {
                 <tr>
                   <SortableTh label="Concepto" sortKey="concepto" activeKey={sortIng.sortKey} asc={sortIng.sortAsc} onSort={sortIng.toggleSort} />
                   {conFecha && <SortableTh label="Fecha" sortKey="fecha" activeKey={sortIng.sortKey} asc={sortIng.sortAsc} onSort={sortIng.toggleSort} />}
+                  {conCuenta && <th>Cuenta</th>}
                   <SortableTh label="Importe" sortKey="importe" activeKey={sortIng.sortKey} asc={sortIng.sortAsc} onSort={sortIng.toggleSort} align="right" className="fm-num" />
                   {puedeEditar && <th style={{ width: 96 }} aria-label="Acciones" />}
                 </tr>
@@ -377,6 +380,7 @@ export default function MesView(p: Props) {
                       {i.comentario && <span className="block text-[13px] truncate max-w-xs" style={{ color: 'var(--text-muted)' }}>{i.comentario}</span>}
                     </td>
                     {conFecha && <td className="whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{formatFechaCorta(i.fecha)}</td>}
+                    {conCuenta && <td><BankChip nombre={i.banco ?? null} color={p.bancos.find(b => b.nombre === i.banco)?.color} /></td>}
                     <td className="fm-num text-money-in">{formatEUR(i.importe)}</td>
                     {puedeEditar && (
                       <td>
@@ -480,14 +484,14 @@ export function SinMeses({ canEdit, texto, onCrear, children }: { canEdit: boole
 export interface GastoForm { id?: number; concepto: string; importe: string; fecha: string; categoria: string; banco: string; comentario: string;
   /** El importe lo pone un Registro: no se edita aquí */
   registro?: { tipo: RegistroTipo; href: string } | null }
-export interface IngresoForm { id?: number; concepto: string; importe: string; fecha: string; comentario: string }
+export interface IngresoForm { id?: number; concepto: string; importe: string; fecha: string; comentario: string; banco?: string }
 
 const hoyISO = () => new Date().toISOString().split('T')[0];
 export const gastoVacio = (): GastoForm => ({ concepto: '', importe: '', fecha: hoyISO(), categoria: '', banco: '', comentario: '' });
 export const gastoAForm = (g: MesGastoRow): GastoForm => ({ id: g.id, concepto: g.concepto, importe: String(g.importe), fecha: g.fecha?.split('T')[0] ?? '', categoria: g.categoria ?? '', banco: g.banco ?? '', comentario: g.comentario ?? '',
   registro: g.registro_tipo && g.registro_vinculado ? { tipo: g.registro_tipo, href: `/hogar/modulos/registros#sec-${g.registro_tipo}` } : null });
-export const ingresoVacio = (): IngresoForm => ({ concepto: '', importe: '', fecha: '', comentario: '' });
-export const ingresoAForm = (i: MesIngresoRow): IngresoForm => ({ id: i.id, concepto: i.concepto, importe: String(i.importe), fecha: i.fecha?.split('T')[0] ?? '', comentario: i.comentario ?? '' });
+export const ingresoVacio = (banco = ''): IngresoForm => ({ concepto: '', importe: '', fecha: '', comentario: '', banco });
+export const ingresoAForm = (i: MesIngresoRow): IngresoForm => ({ id: i.id, concepto: i.concepto, importe: String(i.importe), fecha: i.fecha?.split('T')[0] ?? '', comentario: i.comentario ?? '', banco: i.banco ?? '' });
 
 function Campo({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return <div className="mb-3.5"><label htmlFor={id} className="fm-label">{label}</label>{children}</div>;
@@ -518,9 +522,9 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
               <OpcionesCategoria categorias={categorias} valor={form.categoria} />
             </select>
           </Campo>
-          <Campo id="g-banco" label="Banco">
+          <Campo id="g-banco" label="Cuenta">
             <select id="g-banco" className="fm-input" value={form.banco} onChange={set('banco')}>
-              <option value="">Sin banco</option>
+              <option value="">Sin cuenta</option>
               {bancos.map(b => <option key={b.nombre} value={b.nombre}>{b.nombre}</option>)}
             </select>
           </Campo>
@@ -539,10 +543,13 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
   );
 }
 
-export function IngresoFormModal({ form, setForm, conFecha, onClose, onSave, saving }: {
-  form: IngresoForm; setForm: (f: IngresoForm) => void; conFecha: boolean; onClose: () => void; onSave: () => void; saving: boolean;
+export function IngresoFormModal({ form, setForm, conFecha, cuentas, onClose, onSave, saving }: {
+  form: IngresoForm; setForm: (f: IngresoForm) => void; conFecha: boolean;
+  /** Personal: la cuenta donde se cobra */
+  cuentas?: Opcion[];
+  onClose: () => void; onSave: () => void; saving: boolean;
 }) {
-  const set = (k: keyof IngresoForm) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
+  const set = (k: keyof IngresoForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
   const valido = form.concepto.trim() && form.importe !== '';
   return (
     <Modal title={form.id ? 'Editar ingreso' : 'Nuevo ingreso'} onClose={onClose}
@@ -556,6 +563,14 @@ export function IngresoFormModal({ form, setForm, conFecha, onClose, onSave, sav
           <Campo id="i-importe" label="Importe (€)"><input id="i-importe" className="fm-input" type="number" step="0.01" min="0" inputMode="decimal" value={form.importe} onChange={set('importe')} placeholder="0,00" /></Campo>
           {conFecha && <Campo id="i-fecha" label="Fecha"><input id="i-fecha" className="fm-input" type="date" value={form.fecha} onChange={set('fecha')} /></Campo>}
         </div>
+        {cuentas && (
+          <Campo id="i-cuenta" label="Cuenta">
+            <select id="i-cuenta" className="fm-input" value={form.banco ?? ''} onChange={set('banco')}>
+              <option value="">Sin cuenta</option>
+              {cuentas.map(c => <option key={c.nombre} value={c.nombre}>{c.nombre}</option>)}
+            </select>
+          </Campo>
+        )}
         <Campo id="i-coment" label="Comentario"><input id="i-coment" className="fm-input" value={form.comentario} onChange={set('comentario')} placeholder="Opcional" /></Campo>
         <button type="submit" hidden />
       </form>

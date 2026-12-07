@@ -10,7 +10,7 @@ import MesView, {
   type GastoForm, type IngresoForm, type MesGastoRow, type MesIngresoRow,
 } from '@/components/mes/MesView';
 import {
-  MovimientoFormModal, movimientoVacio, movimientoAForm, totalesAhorro,
+  MovimientoFormModal, movimientoVacio, movimientoAForm, totalesAhorro, cuentaDelMovimiento,
   type HuchaOpcion, type MesMovimientoRow, type MovimientoForm,
 } from '@/components/mes/HuchasMes';
 import { CierreAviso, CierreModal, useCierreDesdeMenu, esCierreDelMenu, type CierreInfo } from '@/components/mes/CierreMes';
@@ -139,7 +139,7 @@ export default function MesPersonalClient({
   async function guardarIngreso() {
     if (!ingresoForm) return;
     setSaving(true);
-    const body = { anio, mes, concepto: ingresoForm.concepto.trim(), fecha: ingresoForm.fecha || null, importe: parseFloat(ingresoForm.importe) || 0, comentario: ingresoForm.comentario || null };
+    const body = { anio, mes, concepto: ingresoForm.concepto.trim(), fecha: ingresoForm.fecha || null, importe: parseFloat(ingresoForm.importe) || 0, comentario: ingresoForm.comentario || null, banco: ingresoForm.banco || null };
     const res = await fetch(ingresoForm.id ? `/api/personal/mes/ingresos/${ingresoForm.id}` : '/api/personal/mes/ingresos', {
       method: ingresoForm.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
@@ -197,7 +197,7 @@ export default function MesPersonalClient({
     if (!movForm || mesId == null) return;
     setSaving(true);
     const body = { mes_id: mesId, hucha_id: Number(movForm.hucha_id), tipo: movForm.tipo, importe: Number(movForm.importe),
-      fecha: movForm.fecha || null, comentario: movForm.comentario || null };
+      fecha: movForm.fecha || null, comentario: movForm.comentario || null, ...cuentaDelMovimiento(movForm) };
     const res = await fetch(movForm.id ? `${API}/movimientos/${movForm.id}` : `${API}/movimientos`, {
       method: movForm.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
@@ -253,7 +253,7 @@ export default function MesPersonalClient({
         onSelectMes={v => router.push(`/personal/mes/${v}`)}
         onNuevoMes={() => setNuevoMes(true)}
         gastos={gastos}
-        ingresos={ingresos.map(i => ({ id: i.id, concepto: i.concepto, comentario: i.comentario, fecha: i.fecha, importe: i.importe }))}
+        ingresos={ingresos.map(i => ({ id: i.id, concepto: i.concepto, comentario: i.comentario, fecha: i.fecha, importe: i.importe, banco: i.banco ?? null }))}
         categorias={categorias}
         bancos={bancos}
         onAddGasto={() => setGastoForm(gastoVacio())}
@@ -261,7 +261,7 @@ export default function MesPersonalClient({
         onToggleCobrado={toggleCobrado}
         onEliminarMes={eliminarMes}
         onDeleteGasto={borrarGasto}
-        onAddIngreso={() => setIngresoForm(ingresoVacio())}
+        onAddIngreso={() => setIngresoForm(ingresoVacio(bancos.find(b => b.principal)?.nombre ?? ''))}
         onEditIngreso={i => setIngresoForm(ingresoAForm(i))}
         onDeleteIngreso={borrarIngreso}
         huchas={mesId != null ? {
@@ -280,10 +280,10 @@ export default function MesPersonalClient({
         onDone={msg => { setCierre(null); if (cierre.mes_id === mesId) setBloqueado(true); toast(msg); recargarHuchas(); router.refresh(); }} />}
       {importar && mesId != null && <ImportarExtracto url={`/api/personal/mes/${mesId}/importar`} mes={mes} anio={anio} onClose={() => setImportar(false)}
         onDone={msg => { setImportar(false); toast(msg); recargarHuchas(); router.refresh(); }} />}
-      {movForm && <MovimientoFormModal form={movForm} setForm={setMovForm} huchas={huchas} onClose={() => setMovForm(null)} onSave={guardarMovimiento} saving={saving}
+      {movForm && <MovimientoFormModal form={movForm} setForm={setMovForm} huchas={huchas} cuentas={bancos} onClose={() => setMovForm(null)} onSave={guardarMovimiento} saving={saving}
         onDelete={movForm.id ? () => { const m = movimientos.find(x => x.id === movForm.id); if (m) { setMovForm(null); borrarMovimiento(m); } } : undefined} />}
       {gastoForm && <GastoFormModal form={gastoForm} setForm={setGastoForm} categorias={categorias} bancos={bancos} onClose={() => setGastoForm(null)} onSave={guardarGasto} saving={saving} />}
-      {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
+      {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha cuentas={bancos} onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
       {modalNuevoMes}
       {confirm && <ConfirmDialog message={confirm.msg} onConfirm={async () => { await confirm.fn(); setConfirm(null); }} onCancel={() => setConfirm(null)} />}
     </>

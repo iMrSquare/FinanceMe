@@ -15,8 +15,13 @@ export interface MesMovimientoRow {
   fecha: string | null; importe: number; comentario: string | null;
   /** 0: prevista desde el Presupuesto y aún sin hacer */
   hecho: number;
+  /** Personal: cuenta de donde sale el dinero (null: la principal) */
+  cuenta_id?: number | null;
 }
-export interface HuchaOpcion { id: number; nombre: string; emoji: string | null; saldo: number }
+/** cuenta_id (Personal): cuenta donde está el dinero de la hucha */
+export interface HuchaOpcion { id: number; nombre: string; emoji: string | null; saldo: number; cuenta_id?: number | null }
+/** Cuenta de Personal para elegir de dónde sale una aportación */
+export interface CuentaOpcion { id: number; nombre: string; principal: number }
 
 export interface MovimientoForm {
   id?: number; tipo: TipoMovimiento; hucha_id: string; importe: string; fecha: string; comentario: string;
@@ -24,7 +29,12 @@ export interface MovimientoForm {
   mes_id?: string;
   /** Importe original del movimiento que se edita (con signo), para calcular lo disponible */
   original?: { hucha_id: number; importe: number };
+  /** Personal: cuenta de donde sale (o a la que vuelve) el dinero; '' = la principal */
+  cuenta_id?: string;
 }
+
+/** Campo cuenta_id para guardar un movimiento (solo si el formulario lo lleva) */
+export const cuentaDelMovimiento = (f: MovimientoForm) => (f.cuenta_id === undefined ? {} : { cuenta_id: f.cuenta_id ? Number(f.cuenta_id) : null });
 
 /** Hoy si el Mes abierto es el actual; si no, sin fecha (para no apuntarla fuera de su mes) */
 function fechaPorDefecto(mes: number, anio: number): string {
@@ -41,6 +51,7 @@ export const movimientoAForm = (m: MesMovimientoRow): MovimientoForm => ({
   fecha: m.fecha?.split('T')[0] ?? '', comentario: m.comentario ?? '',
   // Solo una hecha cuenta ya en el saldo de la hucha
   original: m.hecho ? { hucha_id: m.hucha_id, importe: m.importe } : undefined,
+  ...(m.cuenta_id !== undefined ? { cuenta_id: m.cuenta_id ? String(m.cuenta_id) : '' } : {}),
 });
 
 /** Resumen del ahorro del mes: aportado, retirado y neto (con lo previsto) y lo que falta por hacer */
@@ -71,8 +82,10 @@ function HechoCheck({ m, onToggle }: { m: MesMovimientoRow; onToggle?: () => voi
 
 const nombreHucha = (h: { emoji: string | null; nombre: string }) => `${h.emoji ? `${h.emoji} ` : ''}${h.nombre}`;
 
-export function MovimientoFormModal({ form, setForm, huchas, onClose, onSave, onDelete, saving, conMes }: {
+export function MovimientoFormModal({ form, setForm, huchas, cuentas, onClose, onSave, onDelete, saving, conMes }: {
   form: MovimientoForm; setForm: (f: MovimientoForm) => void; huchas: HuchaOpcion[];
+  /** Personal: si la hucha está en una cuenta, se elige de cuál sale el dinero (la principal por defecto) */
+  cuentas?: CuentaOpcion[];
   onClose: () => void; onSave: () => void; saving: boolean;
   /** Al editar: borra el movimiento (en móvil y en columnas estrechas no hay botón en la fila) */
   onDelete?: () => void;
@@ -86,6 +99,8 @@ export function MovimientoFormModal({ form, setForm, huchas, onClose, onSave, on
   const excede = form.tipo === 'retirar' && hucha != null && importe > disponible + 0.005;
   const valido = hucha && importe > 0 && !excede;
   const retirar = form.tipo === 'retirar';
+  const cuentaHucha = hucha?.cuenta_id ? cuentas?.find(c => c.id === hucha.cuenta_id) : undefined;
+  const principal = cuentas?.find(c => c.principal);
   return (
     <Modal title={form.id ? 'Editar movimiento' : retirar ? 'Retirar de una hucha' : 'Aportar a una hucha'} onClose={onClose}
       footer={<>
@@ -132,6 +147,18 @@ export function MovimientoFormModal({ form, setForm, huchas, onClose, onSave, on
             : retirar ? `En ${hucha.nombre} hay ${formatEUR(disponible)}; el dinero vuelve a la cuenta.`
             : `${hucha.nombre} tiene ${formatEUR(disponible)}.`}
         </p>
+        {cuentaHucha && (
+          <div className="mb-3.5">
+            <label htmlFor="mv-cuenta" className="fm-label">{retirar ? 'Vuelve a la cuenta' : 'Sale de la cuenta'}</label>
+            <select id="mv-cuenta" className="fm-input" value={form.cuenta_id ?? ''} onChange={e => setForm({ ...form, cuenta_id: e.target.value })}>
+              <option value="">{principal ? `${principal.nombre} (principal)` : 'La principal'}</option>
+              {cuentas!.filter(c => !c.principal).map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+            </select>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+              {hucha!.nombre} está en {cuentaHucha.nombre}: el dinero pasa de una cuenta a la otra. Si es la misma cuenta, no cambia su saldo.
+            </p>
+          </div>
+        )}
         <div>
           <label htmlFor="mv-coment" className="fm-label">Comentario</label>
           <input id="mv-coment" className="fm-input" value={form.comentario} onChange={e => setForm({ ...form, comentario: e.target.value })}

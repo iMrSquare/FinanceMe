@@ -810,6 +810,53 @@ function runMigrations(db: Database.Database) {
     );
   `);
 
+  // v0.2.0 fase 2: los bancos de Personal pasan a ser Cuentas (tipo, saldo inicial a una fecha y
+  // cuenta principal), los ingresos y las huchas llevan cuenta y hay transferencias entre cuentas propias.
+  for (const col of [
+    "ALTER TABLE personal_bancos ADD COLUMN tipo TEXT NOT NULL DEFAULT 'corriente'",
+    'ALTER TABLE personal_bancos ADD COLUMN saldo_inicial REAL NOT NULL DEFAULT 0',
+    'ALTER TABLE personal_bancos ADD COLUMN fecha_saldo TEXT',
+    'ALTER TABLE personal_bancos ADD COLUMN principal INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE personal_ingresos_mes ADD COLUMN banco TEXT',
+    'ALTER TABLE personal_ingresos_fijos ADD COLUMN banco TEXT',
+    'ALTER TABLE personal_huchas ADD COLUMN cuenta_id INTEGER',
+    'ALTER TABLE personal_hucha_movimientos ADD COLUMN cuenta_id INTEGER',
+    // Regla del importador «es una transferencia a/desde esta cuenta»
+    'ALTER TABLE import_reglas ADD COLUMN cuenta_id INTEGER',
+  ]) {
+    try { db.exec(col); } catch { /* ya existe */ }
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS personal_transferencias (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      fecha TEXT NOT NULL,
+      origen_id INTEGER NOT NULL REFERENCES personal_bancos(id) ON DELETE CASCADE,
+      destino_id INTEGER NOT NULL REFERENCES personal_bancos(id) ON DELETE CASCADE,
+      importe REAL NOT NULL,
+      concepto TEXT,
+      comentario TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_ptransf_user ON personal_transferencias(user_id, fecha);
+  `);
+  if (!db.prepare("SELECT value FROM app_settings WHERE key = 'cuentas_v1'").get()) {
+    db.transaction(() => {
+      // Cuenta principal: la más usada en los gastos; saldo inicial 0 al empezar el primer mes
+      const usuarios = db.prepare('SELECT DISTINCT user_id FROM personal_bancos').all() as { user_id: number }[];
+      for (const { user_id } of usuarios) {
+        const primero = db.prepare('SELECT anio, mes FROM personal_meses WHERE user_id = ? ORDER BY anio, mes LIMIT 1').get(user_id) as { anio: number; mes: number } | undefined;
+        const fecha = primero ? `${primero.anio}-${String(primero.mes).padStart(2, '0')}-01` : todayIso();
+        db.prepare('UPDATE personal_bancos SET fecha_saldo = ? WHERE user_id = ? AND fecha_saldo IS NULL').run(fecha, user_id);
+        const masUsada = db.prepare(`SELECT b.id FROM personal_bancos b
+          LEFT JOIN personal_gastos_mes g ON g.user_id = b.user_id AND g.banco = b.nombre
+          WHERE b.user_id = ? GROUP BY b.id ORDER BY COUNT(g.id) DESC, b.id LIMIT 1`).get(user_id) as { id: number } | undefined;
+        if (masUsada) db.prepare('UPDATE personal_bancos SET principal = 1 WHERE id = ?').run(masUsada.id);
+      }
+      db.prepare("INSERT INTO app_settings (key, value) VALUES ('cuentas_v1', '1')").run();
+    })();
+  }
+
   // Seed default admin user if no users exist
   const userCount = (db.prepare('SELECT COUNT(*) as n FROM users').get() as { n: number }).n;
   if (userCount === 0) {
@@ -1925,26 +1972,69 @@ export function categoriasFueraDeInformes(a: AmbitoCat): Set<string> {
 
 // ── Personal: Bancos ───────────────────────────────────────────────────────
 
-export interface PersonalBanco { id: number; user_id: number; nombre: string; color: string; }
+export type TipoCuenta = 'corriente' | 'ahorro' | 'tarjeta' | 'inversion' | 'efectivo' | 'otra';
+export const TIPOS_CUENTA: TipoCuenta[] = ['corriente', 'ahorro', 'tarjeta', 'inversion', 'efectivo', 'otra'];
+
+/** Cuenta de Personal (antes «banco»): los gastos e ingresos con su nombre son sus movimientos */
+export interface PersonalBanco {
+  id: number; user_id: number; nombre: string; color: string;
+  tipo: TipoCuenta;
+  /** Saldo al empezar el día `fecha_saldo`; lo anterior a esa fecha no cuenta */
+  saldo_inicial: number;
+  fecha_saldo: string | null;
+  /** 1: de aquí salen por defecto las aportaciones a huchas que están en otra cuenta */
+  principal: number;
+}
+export interface DatosCuenta { nombre: string; color: string; tipo?: TipoCuenta; saldo_inicial?: number; fecha_saldo?: string | null; principal?: boolean }
 
 export function getPersonalBancos(userId: number): PersonalBanco[] {
-  return getDb().prepare('SELECT * FROM personal_bancos WHERE user_id = ? ORDER BY nombre').all(userId) as PersonalBanco[];
+  return getDb().prepare('SELECT * FROM personal_bancos WHERE user_id = ? ORDER BY principal DESC, nombre').all(userId) as PersonalBanco[];
 }
-export function createPersonalBanco(userId: number, nombre: string, color: string): void {
-  getDb().prepare('INSERT INTO personal_bancos (user_id, nombre, color) VALUES (?, ?, ?)').run(userId, nombre, color);
+export function getPersonalBanco(id: number, userId: number): PersonalBanco | undefined {
+  return getDb().prepare('SELECT * FROM personal_bancos WHERE id = ? AND user_id = ?').get(id, userId) as PersonalBanco | undefined;
 }
-export function updatePersonalBanco(id: number, userId: number, nombre: string, color: string): void {
+const tipoValido = (t: unknown): TipoCuenta => (TIPOS_CUENTA.includes(t as TipoCuenta) ? t as TipoCuenta : 'corriente');
+
+export function createPersonalBanco(userId: number, d: DatosCuenta): number {
   const db = getDb();
-  const prev = db.prepare('SELECT nombre FROM personal_bancos WHERE id = ? AND user_id = ?').get(id, userId) as { nombre: string } | undefined;
-  db.prepare('UPDATE personal_bancos SET nombre = ?, color = ? WHERE id = ? AND user_id = ?').run(nombre, color, id, userId);
-  if (prev && prev.nombre !== nombre) {
-    db.prepare('UPDATE personal_gastos_fijos SET banco = ? WHERE banco = ? AND user_id = ?').run(nombre, prev.nombre, userId);
-    db.prepare('UPDATE personal_gastos_mes SET banco = ? WHERE banco = ? AND user_id = ?').run(nombre, prev.nombre, userId);
-    db.prepare('UPDATE personal_presupuesto_auto SET banco = ? WHERE banco = ? AND user_id = ?').run(nombre, prev.nombre, userId);
-  }
+  return db.transaction(() => {
+    const hay = db.prepare('SELECT 1 FROM personal_bancos WHERE user_id = ?').get(userId);
+    const principal = d.principal || !hay;
+    if (principal) db.prepare('UPDATE personal_bancos SET principal = 0 WHERE user_id = ?').run(userId);
+    return Number(db.prepare('INSERT INTO personal_bancos (user_id, nombre, color, tipo, saldo_inicial, fecha_saldo, principal) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(userId, d.nombre, d.color, tipoValido(d.tipo), d.saldo_inicial ?? 0, d.fecha_saldo || todayIso(), principal ? 1 : 0).lastInsertRowid);
+  })();
 }
+export function updatePersonalBanco(id: number, userId: number, d: DatosCuenta): void {
+  const db = getDb();
+  db.transaction(() => {
+    const prev = getPersonalBanco(id, userId);
+    if (!prev) return;
+    if (d.principal) db.prepare('UPDATE personal_bancos SET principal = 0 WHERE user_id = ?').run(userId);
+    db.prepare('UPDATE personal_bancos SET nombre = ?, color = ?, tipo = ?, saldo_inicial = ?, fecha_saldo = ?, principal = ? WHERE id = ? AND user_id = ?')
+      .run(d.nombre, d.color, tipoValido(d.tipo ?? prev.tipo), d.saldo_inicial ?? prev.saldo_inicial, d.fecha_saldo ?? prev.fecha_saldo,
+        d.principal === undefined ? prev.principal : d.principal || prev.principal ? 1 : 0, id, userId);
+    if (prev.nombre !== d.nombre) {
+      for (const t of ['personal_gastos_fijos', 'personal_gastos_mes', 'personal_presupuesto_auto', 'personal_ingresos_mes', 'personal_ingresos_fijos', 'personal_suscripciones']) {
+        db.prepare(`UPDATE ${t} SET banco = ? WHERE banco = ? AND user_id = ?`).run(d.nombre, prev.nombre, userId);
+      }
+    }
+  })();
+}
+/** Borra la cuenta y sus transferencias; si era la principal, pasa a serlo otra */
 export function deletePersonalBanco(id: number, userId: number): void {
-  getDb().prepare('DELETE FROM personal_bancos WHERE id = ? AND user_id = ?').run(id, userId);
+  const db = getDb();
+  db.transaction(() => {
+    const prev = getPersonalBanco(id, userId);
+    if (!prev) return;
+    db.prepare('UPDATE personal_huchas SET cuenta_id = NULL WHERE cuenta_id = ? AND user_id = ?').run(id, userId);
+    db.prepare('UPDATE personal_hucha_movimientos SET cuenta_id = NULL WHERE cuenta_id = ?').run(id);
+    db.prepare('DELETE FROM personal_transferencias WHERE user_id = ? AND (origen_id = ? OR destino_id = ?)').run(userId, id, id);
+    db.prepare('DELETE FROM personal_bancos WHERE id = ? AND user_id = ?').run(id, userId);
+    if (prev.principal) {
+      db.prepare('UPDATE personal_bancos SET principal = 1 WHERE id = (SELECT id FROM personal_bancos WHERE user_id = ? ORDER BY id LIMIT 1)').run(userId);
+    }
+  })();
 }
 
 // ── Personal: Gastos Fijos ─────────────────────────────────────────────────
@@ -1980,6 +2070,8 @@ export function deletePersonalGasto(id: number, userId: number): void {
 export interface PersonalIngresoFijo {
   id: number; user_id: number; concepto: string; importe: number;
   comentario: string | null; created_at: string;
+  /** Cuenta donde se cobra */
+  banco: string | null;
 }
 
 export function getPersonalIngresosFijos(userId: number): PersonalIngresoFijo[] {
@@ -1987,13 +2079,13 @@ export function getPersonalIngresosFijos(userId: number): PersonalIngresoFijo[] 
 }
 export function createPersonalIngresoFijo(userId: number, data: Omit<PersonalIngresoFijo, 'id' | 'user_id' | 'created_at'>): void {
   getDb().prepare(
-    'INSERT INTO personal_ingresos_fijos (user_id, concepto, importe, comentario) VALUES (?, ?, ?, ?)'
-  ).run(userId, data.concepto, data.importe, data.comentario);
+    'INSERT INTO personal_ingresos_fijos (user_id, concepto, importe, comentario, banco) VALUES (?, ?, ?, ?, ?)'
+  ).run(userId, data.concepto, data.importe, data.comentario, data.banco ?? null);
 }
 export function updatePersonalIngresoFijo(id: number, userId: number, data: Omit<PersonalIngresoFijo, 'id' | 'user_id' | 'created_at'>): void {
   getDb().prepare(
-    'UPDATE personal_ingresos_fijos SET concepto = ?, importe = ?, comentario = ? WHERE id = ? AND user_id = ?'
-  ).run(data.concepto, data.importe, data.comentario, id, userId);
+    'UPDATE personal_ingresos_fijos SET concepto = ?, importe = ?, comentario = ?, banco = ? WHERE id = ? AND user_id = ?'
+  ).run(data.concepto, data.importe, data.comentario, data.banco ?? null, id, userId);
 }
 export function deletePersonalIngresoFijo(id: number, userId: number): void {
   getDb().prepare('DELETE FROM personal_ingresos_fijos WHERE id = ? AND user_id = ?').run(id, userId);
@@ -2171,12 +2263,16 @@ export interface Hucha {
   id: number; nombre: string; emoji: string | null;
   saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null;
   orden: number; created_at: string;
+  /** Personal: cuenta donde está el dinero de la hucha */
+  cuenta_id?: number | null;
   /** Saldo actual: saldo inicial + aportaciones − retiradas ya hechas (las pendientes no cuentan) */
   saldo: number;
   /** Número de aportaciones y retiradas apuntadas */
   movimientos: number;
 }
-interface HuchaDatos { nombre: string; emoji: string | null; saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null }
+interface HuchaDatos { nombre: string; emoji: string | null; saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null; cuenta_id?: number | null }
+/** La cuenta es del usuario; si no, null */
+const cuentaDe = (a: Ambito, id: number | null | undefined) => (a && id ? getPersonalBanco(id, a.userId)?.id ?? null : null);
 
 const selectHucha = (a: Ambito) => `
   SELECT h.*,
@@ -2195,14 +2291,15 @@ export function createHucha(d: HuchaDatos, a: Ambito = HOGAR): number {
   const { m } = db.prepare(`SELECT COALESCE(MAX(orden), 0) AS m FROM ${T(a).h} h WHERE 1 = 1${deUsuario(a)}`).get() as { m: number };
   if (a) {
     return Number(db.prepare(
-      'INSERT INTO personal_huchas (user_id, nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).run(a.userId, d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, m + 1).lastInsertRowid);
+      'INSERT INTO personal_huchas (user_id, nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden, cuenta_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(a.userId, d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, m + 1, cuentaDe(a, d.cuenta_id)).lastInsertRowid);
   }
   return Number(db.prepare(
     'INSERT INTO huchas (nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden) VALUES (?, ?, ?, ?, ?, ?)'
   ).run(d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, m + 1).lastInsertRowid);
 }
 export function updateHucha(id: number, d: HuchaDatos, a: Ambito = HOGAR): boolean {
+  if (a && d.cuenta_id !== undefined) getDb().prepare('UPDATE personal_huchas SET cuenta_id = ? WHERE id = ? AND user_id = ?').run(cuentaDe(a, d.cuenta_id), id, a.userId);
   return getDb().prepare(
     `UPDATE ${T(a).h} AS h SET nombre = ?, emoji = ?, saldo_inicial = ?, objetivo = ?, fecha_objetivo = ? WHERE id = ?${deUsuario(a)}`
   ).run(d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, id).changes > 0;
@@ -2220,11 +2317,13 @@ export interface HuchaMovimiento {
   /** 0: prevista desde el Presupuesto y aún sin hacer (no cuenta en el saldo) */
   hecho: number;
   hucha_nombre: string; hucha_emoji: string | null;
+  /** Personal: cuenta de donde sale el dinero (null: la principal) y cuenta donde está la hucha */
+  cuenta_id?: number | null; hucha_cuenta_id?: number | null;
 }
-interface MovimientoDatos { hucha_id: number; fecha: string | null; importe: number; comentario: string | null; hecho?: boolean }
+interface MovimientoDatos { hucha_id: number; fecha: string | null; importe: number; comentario: string | null; hecho?: boolean; cuenta_id?: number | null }
 
 const selectMov = (a: Ambito) => `
-  SELECT mv.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji
+  SELECT mv.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji${a ? ', h.cuenta_id AS hucha_cuenta_id' : ''}
   FROM ${T(a).mv} mv JOIN ${T(a).h} h ON h.id = mv.hucha_id WHERE 1 = 1${deUsuario(a)}`;
 
 export function getMovimientosMes(mesId: number, a: Ambito = HOGAR): HuchaMovimiento[] {
@@ -2233,7 +2332,7 @@ export function getMovimientosMes(mesId: number, a: Ambito = HOGAR): HuchaMovimi
 /** Todos los movimientos de una hucha, con su mes, del más reciente al más antiguo (página de la hucha) */
 export function getMovimientosHucha(huchaId: number, a: Ambito = HOGAR): (HuchaMovimiento & { anio: number; mes: number; bloqueado: number })[] {
   return getDb().prepare(`
-    SELECT mv.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji, m.anio, m.mes, m.bloqueado
+    SELECT mv.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji${a ? ', h.cuenta_id AS hucha_cuenta_id' : ''}, m.anio, m.mes, m.bloqueado
     FROM ${T(a).mv} mv JOIN ${T(a).h} h ON h.id = mv.hucha_id JOIN ${T(a).meses} m ON m.id = mv.mes_id
     WHERE mv.hucha_id = ?${deUsuario(a)}
     ORDER BY m.anio DESC, m.mes DESC, mv.fecha IS NULL, mv.fecha DESC, mv.id DESC`).all(huchaId) as (HuchaMovimiento & { anio: number; mes: number; bloqueado: number })[];
@@ -2243,14 +2342,17 @@ export function getMovimiento(id: number, a: Ambito = HOGAR): HuchaMovimiento | 
 }
 /** Quien llama comprueba antes que la hucha y el mes son del ámbito */
 export function createMovimiento(mesId: number, d: MovimientoDatos, a: Ambito = HOGAR): number {
-  return Number(getDb().prepare(
+  const id = Number(getDb().prepare(
     `INSERT INTO ${T(a).mv} (hucha_id, mes_id, fecha, importe, comentario, hecho) VALUES (?, ?, ?, ?, ?, ?)`
   ).run(d.hucha_id, mesId, d.fecha, d.importe, d.comentario, d.hecho === false ? 0 : 1).lastInsertRowid);
+  if (a && d.cuenta_id) getDb().prepare('UPDATE personal_hucha_movimientos SET cuenta_id = ? WHERE id = ?').run(cuentaDe(a, d.cuenta_id), id);
+  return id;
 }
 /** Con `mesId`, lo pasa también a ese mes (quien llama comprueba que es del ámbito y no está bloqueado) */
 export function updateMovimiento(id: number, d: MovimientoDatos, a: Ambito = HOGAR, mesId?: number): void {
   getDb().prepare(`UPDATE ${T(a).mv} SET hucha_id = ?, fecha = ?, importe = ?, comentario = ?, mes_id = COALESCE(?, mes_id) WHERE id = ?`)
     .run(d.hucha_id, d.fecha, d.importe, d.comentario, mesId ?? null, id);
+  if (a && d.cuenta_id !== undefined) getDb().prepare('UPDATE personal_hucha_movimientos SET cuenta_id = ? WHERE id = ?').run(cuentaDe(a, d.cuenta_id), id);
 }
 export function setMovimientoHecho(id: number, hecho: boolean, a: Ambito = HOGAR): void {
   getDb().prepare(`UPDATE ${T(a).mv} SET hecho = ? WHERE id = ?`).run(hecho ? 1 : 0, id);
@@ -2595,6 +2697,8 @@ export interface PersonalIngresoMes {
   fecha: string | null;
   comentario: string | null;
   created_at: string;
+  /** Cuenta donde se cobra */
+  banco: string | null;
 }
 
 export function getPersonalIngresosMes(userId: number, anio: number, mes: number): PersonalIngresoMes[] {
@@ -2605,20 +2709,20 @@ export function getPersonalIngresosMes(userId: number, anio: number, mes: number
 
 export function createPersonalIngresoMes(
   userId: number, anio: number, mes: number,
-  data: Pick<PersonalIngresoMes, 'concepto' | 'importe' | 'fecha' | 'comentario'>
+  data: Pick<PersonalIngresoMes, 'concepto' | 'importe' | 'fecha' | 'comentario'> & { banco?: string | null }
 ): void {
   getDb().prepare(
-    'INSERT INTO personal_ingresos_mes (user_id, anio, mes, concepto, importe, fecha, comentario) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  ).run(userId, anio, mes, data.concepto, data.importe, data.fecha, data.comentario);
+    'INSERT INTO personal_ingresos_mes (user_id, anio, mes, concepto, importe, fecha, comentario, banco) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(userId, anio, mes, data.concepto, data.importe, data.fecha, data.comentario, data.banco ?? null);
 }
 
 export function updatePersonalIngresoMes(
   id: number, userId: number,
-  data: Pick<PersonalIngresoMes, 'concepto' | 'importe' | 'fecha' | 'comentario'>
+  data: Pick<PersonalIngresoMes, 'concepto' | 'importe' | 'fecha' | 'comentario'> & { banco?: string | null }
 ): void {
   getDb().prepare(
-    'UPDATE personal_ingresos_mes SET concepto = ?, importe = ?, fecha = ?, comentario = ? WHERE id = ? AND user_id = ?'
-  ).run(data.concepto, data.importe, data.fecha, data.comentario, id, userId);
+    'UPDATE personal_ingresos_mes SET concepto = ?, importe = ?, fecha = ?, comentario = ?, banco = ? WHERE id = ? AND user_id = ?'
+  ).run(data.concepto, data.importe, data.fecha, data.comentario, data.banco ?? null, id, userId);
 }
 
 export function deletePersonalIngresoMes(id: number, userId: number): void {

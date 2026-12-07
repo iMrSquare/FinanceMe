@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
 
-  const { anio, mes, concepto, importe, fecha, comentario } = await request.json();
+  const { anio, mes, concepto, importe, fecha, comentario, banco } = await request.json();
   if (!anio || !mes || !concepto?.trim() || importe == null) {
     return NextResponse.json({ error: 'Campos requeridos' }, { status: 400 });
   }
@@ -31,6 +31,7 @@ export async function POST(request: NextRequest) {
     importe: Number(importe),
     fecha: fecha || null,
     comentario: comentario || null,
+    banco: typeof banco === 'string' && banco ? banco : null,
   });
 
   return NextResponse.json({ ok: true });

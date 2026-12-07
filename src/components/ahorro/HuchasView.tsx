@@ -15,7 +15,7 @@ import { fmtMesAnio, type EstadoObjetivo } from '@/lib/ahorroObjetivos';
 import { estadoHucha, mensualHucha, mensualHuchas } from '@/lib/huchas';
 import { formatEUR, formatFechaCorta } from '@/lib/format';
 import { MESES } from '@/lib/mesesResumen';
-import { MovimientoFormModal, type MovimientoForm } from '@/components/mes/HuchasMes';
+import { MovimientoFormModal, cuentaDelMovimiento, type CuentaOpcion, type MovimientoForm } from '@/components/mes/HuchasMes';
 import type { TipoMovimiento } from '@/lib/huchas';
 import HuchasChart, { type HuchaMesTotal } from '@/components/ahorro/HuchasChart';
 import type { Hucha } from '@/lib/db';
@@ -27,15 +27,18 @@ const ESTADO: Record<EstadoObjetivo, { t: string; tone: 'ok' | 'mal' | 'neutro' 
 interface HuchaForm {
   id?: number; nombre: string; emoji: string; saldo_inicial: string;
   conObjetivo: boolean; objetivo: string; fecha_objetivo: string;
+  /** Personal: cuenta donde está el dinero ('' = ninguna) */
+  cuenta_id: string;
 }
-const vacia: HuchaForm = { nombre: '', emoji: '', saldo_inicial: '', conObjetivo: false, objetivo: '', fecha_objetivo: '' };
+const vacia: HuchaForm = { nombre: '', emoji: '', saldo_inicial: '', conObjetivo: false, objetivo: '', fecha_objetivo: '', cuenta_id: '' };
 const aForm = (h: Hucha): HuchaForm => ({
   id: h.id, nombre: h.nombre, emoji: h.emoji ?? '', saldo_inicial: String(h.saldo_inicial),
   conObjetivo: h.objetivo != null, objetivo: h.objetivo != null ? String(h.objetivo) : '', fecha_objetivo: h.fecha_objetivo ?? '',
+  cuenta_id: h.cuenta_id ? String(h.cuenta_id) : '',
 });
 
-function HuchaModal({ form, setForm, onClose, onSave, saving }: {
-  form: HuchaForm; setForm: (f: HuchaForm) => void; onClose: () => void; onSave: () => void; saving: boolean;
+function HuchaModal({ form, setForm, cuentas, onClose, onSave, saving }: {
+  form: HuchaForm; setForm: (f: HuchaForm) => void; cuentas?: CuentaOpcion[]; onClose: () => void; onSave: () => void; saving: boolean;
 }) {
   const saldoOk = form.saldo_inicial === '' || !isNaN(parseFloat(form.saldo_inicial));
   const objetivoOk = !form.conObjetivo || parseFloat(form.objetivo) > 0;
@@ -72,6 +75,18 @@ function HuchaModal({ form, setForm, onClose, onSave, saving }: {
           <input id="hucha-saldo" className="fm-input" type="number" step="0.01" inputMode="decimal" value={form.saldo_inicial} onChange={e => setForm({ ...form, saldo_inicial: e.target.value })} placeholder="0,00" />
           <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>Lo que había en la hucha antes de apuntar movimientos. Lo que aportes o retires después se apunta en el Mes.</p>
         </div>
+        {cuentas && cuentas.length > 0 && (
+          <div className="mb-3.5">
+            <label htmlFor="hucha-cuenta" className="fm-label">Cuenta donde está</label>
+            <select id="hucha-cuenta" className="fm-input" value={form.cuenta_id} onChange={e => setForm({ ...form, cuenta_id: e.target.value })}>
+              <option value="">Ninguna</option>
+              {cuentas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+            </select>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+              Por ejemplo, un pocket de Revolut. Aportar desde otra cuenta pasa el dinero de una a la otra; no es un gasto.
+            </p>
+          </div>
+        )}
         <label className="flex items-center gap-2 mb-3.5 text-sm cursor-pointer" style={{ color: 'var(--text-primary)' }}>
           <input type="checkbox" checked={form.conObjetivo} onChange={e => setForm({ ...form, conObjetivo: e.target.checked })} />
           Tiene un objetivo de ahorro
@@ -149,7 +164,7 @@ function MetaModal({ anio, inicial, onClose, onSave }: { anio: number; inicial: 
 }
 
 interface MovHucha {
-  id: number; hucha_id: number; mes_id: number; fecha: string | null; importe: number; comentario: string | null;
+  id: number; hucha_id: number; mes_id: number; fecha: string | null; importe: number; comentario: string | null; cuenta_id?: number | null;
   hecho: number; anio: number; mes: number; bloqueado: number;
 }
 interface MesOpcion { id: number; anio: number; mes: number; bloqueado: boolean }
@@ -157,8 +172,8 @@ const nombreMes = (m: { anio: number; mes: number }) => `${MESES[m.mes - 1]} ${m
 const signo = (n: number) => `${n < 0 ? '−' : '+'}${formatEUR(Math.abs(n))}`;
 
 /** Aportaciones y retiradas de una hucha en todos los meses: se pueden añadir, cambiar y borrar desde aquí */
-function MovimientosHucha({ hucha, huchas, api, canEdit, onClose, onCambio }: {
-  hucha: Hucha; huchas: Hucha[]; api: string; canEdit: boolean; onClose: () => void; onCambio: () => void;
+function MovimientosHucha({ hucha, huchas, api, canEdit, cuentas, onClose, onCambio }: {
+  hucha: Hucha; huchas: Hucha[]; api: string; canEdit: boolean; cuentas?: CuentaOpcion[]; onClose: () => void; onCambio: () => void;
 }) {
   const toast = useToast();
   const [datos, setDatos] = useState<{ movimientos: MovHucha[]; meses: MesOpcion[] } | null>(null);
@@ -181,13 +196,14 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, onClose, onCambio }: {
   const bloqueadosDe = (ids: (number | string | undefined)[]) => [...new Set(ids.map(mesPorId).filter((m): m is MesOpcion => !!m?.bloqueado).map(nombreMes))];
   const textoAviso = (nombres: string[]) => `${nombres.join(' y ')} ${nombres.length > 1 ? 'están bloqueados' : 'está bloqueado'}. El cambio altera su balance y, si ya estaba cerrado, lo que queda en cuenta en los meses siguientes. El mes sigue bloqueado.`;
   // Saldo que ve el formulario: el de la hucha, ya con los cambios recargados por el padre
-  const opcionesHucha = huchas.map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji, saldo: h.saldo }));
+  const opcionesHucha = huchas.map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji, saldo: h.saldo, cuenta_id: h.cuenta_id ?? null }));
 
   const nuevo = (tipo: TipoMovimiento) => setForm({ tipo, hucha_id: String(hucha.id), importe: '', fecha: '', comentario: '', mes_id: mesPorDefecto ? String(mesPorDefecto.id) : '' });
   const editar = (m: MovHucha) => setForm({
     id: m.id, tipo: m.importe < 0 ? 'retirar' : 'aportar', hucha_id: String(m.hucha_id), importe: String(Math.abs(m.importe)),
     fecha: m.fecha?.split('T')[0] ?? '', comentario: m.comentario ?? '', mes_id: String(m.mes_id),
     original: m.hecho ? { hucha_id: m.hucha_id, importe: m.importe } : undefined,
+    ...(cuentas ? { cuenta_id: m.cuenta_id ? String(m.cuenta_id) : '' } : {}),
   });
 
   /** Antes de guardar: si toca un mes bloqueado, avisa primero */
@@ -201,7 +217,7 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, onClose, onCambio }: {
     if (!form) return;
     setAvisoGuardar(null);
     setSaving(true);
-    const body = { mes_id: Number(form.mes_id), hucha_id: Number(form.hucha_id), tipo: form.tipo, importe: Number(form.importe), fecha: form.fecha || null, comentario: form.comentario || null, forzar };
+    const body = { mes_id: Number(form.mes_id), hucha_id: Number(form.hucha_id), tipo: form.tipo, importe: Number(form.importe), fecha: form.fecha || null, comentario: form.comentario || null, forzar, ...cuentaDelMovimiento(form) };
     const res = await fetch(form.id ? `${api}/movimientos/${form.id}` : `${api}/movimientos`, {
       method: form.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
@@ -295,7 +311,7 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, onClose, onCambio }: {
           </div>
         )}
       </Modal>
-      {form && <MovimientoFormModal form={form} setForm={setForm} huchas={opcionesHucha} onClose={() => setForm(null)} onSave={pedirGuardar} saving={saving}
+      {form && <MovimientoFormModal form={form} setForm={setForm} huchas={opcionesHucha} cuentas={cuentas} onClose={() => setForm(null)} onSave={pedirGuardar} saving={saving}
         onDelete={form.id ? () => { const m = movs.find(x => x.id === form.id); if (m) setBorrar(m); } : undefined}
         conMes={{ opciones: meses.map(m => ({ id: m.id, label: nombreMes(m), bloqueado: m.bloqueado })), permitirBloqueados: true }} />}
       {avisoGuardar && <ConfirmDialog message="¿Cambiar un mes bloqueado?" detail={avisoGuardar} confirmLabel="Guardar igualmente"
@@ -321,6 +337,12 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
   const [saving, setSaving] = useState(false);
   const [borrar, setBorrar] = useState<Hucha | null>(null);
   const [verMovs, setVerMovs] = useState<number | null>(null);
+  /** Personal: las cuentas, para elegir dónde está cada hucha */
+  const [cuentas, setCuentas] = useState<CuentaOpcion[] | undefined>(undefined);
+  useEffect(() => {
+    if (scope !== 'personal') return;
+    fetch('/api/personal/bancos').then(r => r.json()).then(d => Array.isArray(d) && setCuentas(d)).catch(() => {});
+  }, [scope]);
 
   const cargar = useCallback(() => Promise.all([
     fetch(api).then(r => r.json()).then(d => setItems(Array.isArray(d) ? d : [])).catch(() => setItems([])),
@@ -342,6 +364,7 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
     const body = {
       nombre: form.nombre.trim(), emoji: form.emoji || null, saldo_inicial: form.saldo_inicial === '' ? 0 : Number(form.saldo_inicial),
       objetivo: form.conObjetivo ? Number(form.objetivo) : null, fecha_objetivo: form.conObjetivo && form.fecha_objetivo ? form.fecha_objetivo : null,
+      ...(cuentas ? { cuenta_id: form.cuenta_id ? Number(form.cuenta_id) : null } : {}),
     };
     const res = await fetch(form.id ? `${api}/${form.id}` : api, { method: form.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     setSaving(false);
@@ -400,6 +423,7 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
                     <p className="text-[13px] mt-0.5 first-letter:uppercase" style={{ color: 'var(--text-muted)' }}>
                       {h.objetivo == null ? 'Sin objetivo' : h.fecha_objetivo ? `Objetivo para ${fmtMesAnio(h.fecha_objetivo)}` : 'Objetivo sin fecha'}
                       {h.movimientos > 0 && ` · ${h.movimientos} movimiento${h.movimientos !== 1 ? 's' : ''}`}
+                      {h.cuenta_id != null && cuentas?.some(c => c.id === h.cuenta_id) && ` · en ${cuentas.find(c => c.id === h.cuenta_id)!.nombre}`}
                     </p>
                   </div>
                   <div className="flex items-center gap-0.5 shrink-0">
@@ -437,10 +461,10 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
       {lista.length > 0 && <div className="mt-6"><HuchasChart huchas={lista} movimientos={historial.movimientos} meses={historial.meses} /></div>}
 
       {verMovs != null && lista.some(h => h.id === verMovs) && (
-        <MovimientosHucha hucha={lista.find(h => h.id === verMovs)!} huchas={lista} api={api} canEdit={canEdit} onClose={() => setVerMovs(null)} onCambio={cargar} />
+        <MovimientosHucha hucha={lista.find(h => h.id === verMovs)!} huchas={lista} api={api} canEdit={canEdit} cuentas={cuentas} onClose={() => setVerMovs(null)} onCambio={cargar} />
       )}
       {editMeta && <MetaModal anio={anio} inicial={meta} onClose={() => setEditMeta(false)} onSave={guardarMeta} />}
-      {form && <HuchaModal form={form} setForm={setForm} onClose={() => setForm(null)} onSave={guardar} saving={saving} />}
+      {form && <HuchaModal form={form} setForm={setForm} cuentas={cuentas} onClose={() => setForm(null)} onSave={guardar} saving={saving} />}
       {borrar && <ConfirmDialog message={`¿Eliminar la hucha «${borrar.nombre}»?`}
         detail={`Se perderá su saldo (${formatEUR(borrar.saldo)})${borrar.movimientos ? ` y se borrarán sus ${borrar.movimientos} aportaciones y retiradas de los meses, que cambiarán sus resúmenes` : ''}.`} onConfirm={() => eliminar(borrar)} onCancel={() => setBorrar(null)} />}
     </div>

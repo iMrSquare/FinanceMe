@@ -83,7 +83,7 @@ export default function PresupuestoClient() {
   async function guardarIngreso() {
     if (!ingresoForm) return;
     setSaving(true);
-    const body = { concepto: ingresoForm.concepto.trim(), importe: Number(ingresoForm.importe) || 0, comentario: ingresoForm.comentario || null };
+    const body = { concepto: ingresoForm.concepto.trim(), importe: Number(ingresoForm.importe) || 0, comentario: ingresoForm.comentario || null, banco: ingresoForm.banco || null };
     const res = await fetch(ingresoForm.id ? `/api/personal/ingresos/${ingresoForm.id}` : '/api/personal/ingresos', {
       method: ingresoForm.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
@@ -121,8 +121,8 @@ export default function PresupuestoClient() {
           const r = a.recurrenteId ? recurrentes.find(x => x.id === a.recurrenteId) : undefined;
           if (r) setRecEdit(r); else setEditingAuto(a.tipo as AutoTipo);
         }}
-        onAddIngreso={() => setIngresoForm(ingresoVacio())}
-        onEditIngreso={i => setIngresoForm({ id: i.id, concepto: i.concepto, importe: String(i.importe), fecha: '', comentario: i.comentario ?? '' })}
+        onAddIngreso={() => setIngresoForm(ingresoVacio(bancos.find(b => b.principal)?.nombre ?? ''))}
+        onEditIngreso={i => setIngresoForm({ id: i.id, concepto: i.concepto, importe: String(i.importe), fecha: '', comentario: i.comentario ?? '', banco: ingresos.find(x => x.id === i.id)?.banco ?? '' })}
         onDeleteIngreso={i => setConfirm({ msg: `¿Eliminar «${i.concepto}»?`, fn: async () => {
           await fetch(`/api/personal/ingresos/${i.id}`, { method: 'DELETE' }); toast('Ingreso fijo eliminado'); fetchAll();
         }})}
@@ -130,7 +130,7 @@ export default function PresupuestoClient() {
       />
 
       {fijoForm && <FijoFormModal form={fijoForm} setForm={setFijoForm} categorias={categorias} bancos={bancos} onClose={() => setFijoForm(null)} onSave={guardarFijo} saving={saving} />}
-      {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha={false} onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
+      {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha={false} cuentas={bancos} onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
       {editingAuto && (
         <AutoConfigModal
           titulo={AUTO_TITULOS[editingAuto]}

@@ -61,9 +61,9 @@ export default function AutoConfigModal({ titulo, current, categorias, bancos, r
             </select>
           </div>
           <div>
-            <label htmlFor="ac-banco" className="fm-label">Banco</label>
+            <label htmlFor="ac-banco" className="fm-label">Cuenta</label>
             <select id="ac-banco" className="fm-input" value={banco} onChange={e => setBanco(e.target.value)}>
-              <option value="">Sin banco</option>
+              <option value="">Sin cuenta</option>
               {bancos.map(b => <option key={b.nombre} value={b.nombre}>{b.nombre}</option>)}
             </select>
           </div>

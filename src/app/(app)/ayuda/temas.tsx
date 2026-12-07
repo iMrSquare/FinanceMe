@@ -57,7 +57,7 @@ export const GRUPOS: Grupo[] = [
             lista: [
               'Arriba, **Resumen**, **Mes** y **Presupuesto**: lo que usarás cada día.',
               '**Módulos**: Huchas, Recurrentes y, en Hogar, Suministros.',
-              '**Ajustes**: Estadísticas y Categorías y bancos.',
+              '**Ajustes**: Estadísticas, Categorías y, en Personal, Cuentas (en Hogar, Categorías y bancos).',
               'Abajo, **Avisos**, **Configuración** y esta **Ayuda**. El botón junto al logo contrae el menú y deja solo los iconos.',
               'En el móvil, las secciones están en la barra de abajo, y el cambio entre Personal y Hogar, en el menú de tu avatar.',
             ],
@@ -72,7 +72,7 @@ export const GRUPOS: Grupo[] = [
         bloques: [
           {
             pasos: [
-              'Crea tus **categorías y bancos**: en el menú, Ajustes › Categorías y bancos, o con el botón del Presupuesto. Los usarás al apuntar cualquier cosa.',
+              'Crea tus **categorías** (Ajustes › Categorías, o con el botón del Presupuesto) y tus **cuentas** con el saldo que tienen hoy (Ajustes › Cuentas; en Hogar, los bancos están en Categorías y bancos). Los usarás al apuntar cualquier cosa.',
               'Rellena el **Presupuesto** con tus ingresos y gastos fijos de cada mes, con su día de cobro.',
               'Añade tus **Recurrentes** (suscripciones, seguros…) y crea tus **Huchas** con lo que ya tienes ahorrado.',
               'Crea el **Mes** e importa el Presupuesto: se rellena solo.',
@@ -156,13 +156,15 @@ export const GRUPOS: Grupo[] = [
           {
             parrafos: [
               'En el Mes, pulsa **Importar** y sube el extracto en **CSV o Excel**. Reconoce los formatos de **Revolut**, **BBVA** y **Cajamar**.',
-              'Antes de guardar, revisas cada movimiento y eliges qué hacer con él: apuntarlo como gasto o ingreso, como aportación a una hucha, o ignorarlo.',
+              'Antes de guardar, revisas cada movimiento y eliges qué hacer con él: apuntarlo como gasto o ingreso, como aportación a una hucha, como **transferencia** a otra de tus cuentas (en Personal), o ignorarlo.',
+              'En Personal, elige la **cuenta del extracto**: los gastos, ingresos y transferencias nuevos se apuntan en ella. Si el concepto nombra otra de tus cuentas, se propone como transferencia (o como aportación, si es la cuenta de una hucha).',
             ],
           },
           {
             titulo: 'Sin duplicados',
             lista: [
               'Si un movimiento coincide con algo ya apuntado (mismo importe y fecha parecida), se marca como **ya venido** y se ajusta el importe real, en lugar de apuntarlo dos veces.',
+              'Una transferencia que ya entró con el extracto de la otra cuenta se marca como **ya registrada**: no se apunta dos veces.',
               'La aplicación **recuerda la categoría** de cada concepto y las huchas de tus movimientos de ahorro, para la próxima vez.',
             ],
           },
@@ -216,6 +218,7 @@ export const GRUPOS: Grupo[] = [
               'Las aportaciones y las retiradas se apuntan en el **Mes**, en el bloque Huchas, y actualizan el saldo al momento.',
               'Con el botón de **movimientos** de cada hucha ves todas sus aportaciones y retiradas mes a mes, y puedes **añadir**, **cambiar** o **eliminar** las de cualquier mes. Si el mes está **bloqueado**, te avisa antes de guardar: el cambio altera su balance y lo que queda en cuenta en los meses siguientes.',
               'La **meta del año** cuenta lo aportado menos lo retirado de todas las huchas durante el año.',
+              'En Personal, una hucha puede estar en una **cuenta** (por ejemplo, un pocket de Revolut). Aportar a ella pasa el dinero de la cuenta principal, o de la que elijas en el movimiento, a la de la hucha.',
             ],
           },
         ],
@@ -270,6 +273,23 @@ export const GRUPOS: Grupo[] = [
         ],
       },
       {
+        id: 'cuentas',
+        titulo: 'Cuentas (Personal)',
+        resumen: 'El saldo de cada cuenta, con sus gastos, ingresos y transferencias.',
+        icono: BankIcon,
+        bloques: [
+          {
+            parrafos: [
+              'Cada cuenta (banco, tarjeta, efectivo…) tiene un **tipo** y un **saldo inicial** al empezar un día. Desde esa fecha, su saldo cambia con los gastos e ingresos del Mes que llevan esa cuenta, con las transferencias y con las huchas que están en otra cuenta.',
+              'En **Cuentas** ves el saldo de hoy de cada una y el **proyectado**, que suma lo que está pendiente de cobrar y pagar. Al abrir una cuenta ves la gráfica de su saldo y sus movimientos con el saldo tras cada uno.',
+              'Una **transferencia** entre tus cuentas no es un gasto ni un ingreso: solo mueve el saldo de las dos. Si el dinero va a otra persona, apúntalo como gasto.',
+              'La **cuenta principal** es la cuenta por defecto de los ingresos nuevos y de la que salen las aportaciones a huchas que están en otra cuenta.',
+              'Lo que no tiene cuenta no cuenta en ningún saldo. Puedes elegir su cuenta en el Mes o pasarlo todo a la principal desde Cuentas.',
+            ],
+          },
+        ],
+      },
+      {
         id: 'categorias',
         titulo: 'Categorías y bancos',
         resumen: 'Las etiquetas que usas al apuntar cualquier gasto o ingreso.',
@@ -281,7 +301,7 @@ export const GRUPOS: Grupo[] = [
               'Ordena las categorías en **grupos** (Vivienda, Transporte, Ocio…), cada uno con su color e icono. Pliega un grupo para verlo más recogido y cambia su orden con las flechas. Al borrar un grupo, sus categorías quedan «Sin grupo».',
               'Opciones de cada categoría: **Tratar como transferencia** (movimientos entre tus cuentas: no cuentan como gasto en las Estadísticas), **Ignorar en los informes** (se quedan en el Mes, pero no salen en las Estadísticas ni en el Resumen) y **Ocultar** (no sale al elegir categoría; lo ya apuntado la conserva).',
               'En Hogar, **Luz** y **Agua** son categorías del sistema: las completan las facturas del módulo Suministros y no se pueden borrar ni renombrar.',
-              'Personal y Hogar tienen sus propias categorías, grupos y bancos.',
+              'Personal y Hogar tienen sus propias categorías y grupos. En Personal, los bancos son tus **Cuentas**; en Hogar se crean aquí.',
             ],
           },
         ],
