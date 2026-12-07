@@ -454,12 +454,12 @@ export default function GestionView({ scope, canEdit = true }: { scope: Scope; c
       {scope === 'personal' ? (
         <>
           {/* En Personal los bancos son Cuentas, con su propia página */}
-          <PageHeader title="Categorías" subtitle="Agrupa tus categorías; las usan el Previsto, el Mes y las Estadísticas" />
+          <PageHeader title="Categorías" subtitle="Clasifica tus gastos en grupos y categorías para seguirlos en el Mes, el Presupuesto y las Estadísticas" />
           <Categorias scope={scope} canEdit={canEdit} />
         </>
       ) : (
         <>
-          <PageHeader title="Categorías y Bancos" subtitle="Agrupa tus categorías; las usan el Previsto, el Mes y las Estadísticas" />
+          <PageHeader title="Categorías y Bancos" subtitle="Clasifica los gastos de la casa en grupos y categorías, y apunta los bancos con los que pagáis" />
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
             <div className="xl:col-span-2"><Categorias scope={scope} canEdit={canEdit} /></div>
             <Bancos scope={scope} canEdit={canEdit} />
