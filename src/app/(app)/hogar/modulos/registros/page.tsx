@@ -5,7 +5,7 @@ import { getRegistroLuz, getRegistroAgua, getCategorias } from '@/lib/db';
 import { seedDatabase } from '@/lib/seed';
 import { getSession, canEdit } from '@/lib/auth';
 
-export const metadata = { title: 'Hogar · Registros' };
+export const metadata = { title: 'Hogar · Suministros' };
 
 export default async function HogarRegistrosPage() {
   seedDatabase();
@@ -16,7 +16,7 @@ export default async function HogarRegistrosPage() {
     <div>
       <div className="mb-3 lg:hidden"><BackToModulos href="/hogar/modulos" /></div>
       <PageHeader
-        title="Registros"
+        title="Suministros"
         subtitle="Facturas y consumos de luz y agua"
       />
       <RegistroServicioView tipo="luz" registros={getRegistroLuz()} companias={getCategorias('luz')} canEdit={editable} />

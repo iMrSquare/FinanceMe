@@ -277,7 +277,7 @@ export function RegistrosResumen({ luz, agua }: { luz: RegistroRes | null; agua:
     </li>
   );
   return (
-    <Section id="res-registros" title="Últimos registros" tone="neutral" actions={ver('/hogar/modulos/registros', 'Registros')}>
+    <Section id="res-registros" title="Últimos registros" tone="neutral" actions={ver('/hogar/modulos/registros', 'Suministros')}>
       <ul>
         {fila('Luz', <BoltIcon />, 'var(--color-warning)', luz)}
         {fila('Agua', <DropletIcon />, 'var(--color-info)', agua)}

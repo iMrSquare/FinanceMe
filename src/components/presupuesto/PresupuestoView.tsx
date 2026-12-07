@@ -67,7 +67,7 @@ function AutoBadge() {
   return (
     <span className="inline-flex items-center gap-1 px-2 py-px rounded-full text-xs font-medium align-middle whitespace-nowrap"
       style={{ background: 'color-mix(in srgb, var(--accent-mode) 12%, transparent)', color: 'var(--accent-mode)' }}
-      title="Viene de un módulo: Recurrentes, Ahorro anual, Objetivos o Registros">
+      title="Viene de un módulo: Recurrentes, Ahorro anual, Objetivos o Suministros">
       <ModulesIcon className="w-3 h-3" />Modular
     </span>
   );

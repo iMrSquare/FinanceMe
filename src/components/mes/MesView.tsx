@@ -530,7 +530,7 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
           <p id="g-importe-registro" className="text-[13px] flex items-center gap-2 flex-wrap" style={{ color: 'var(--text-muted)' }}>
             <RegistroBadge tipo={form.registro.tipo} />
             <span>El importe viene del registro de {REGISTRO_LABEL[form.registro.tipo].toLowerCase()}; cámbialo en{' '}
-              <Link href={form.registro.href} className="font-medium underline" style={{ color: 'var(--accent-mode)' }}>Registros</Link>.</span>
+              <Link href={form.registro.href} className="font-medium underline" style={{ color: 'var(--accent-mode)' }}>Suministros</Link>.</span>
           </p>
         )}
         <button type="submit" hidden />

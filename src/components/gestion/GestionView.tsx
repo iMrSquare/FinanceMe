@@ -119,7 +119,7 @@ function ModalCategoria({ form, setForm, grupos, onClose, onSave, saving }: {
         </div>
         {sistema && (
           <p className="mb-4 text-[13px] p-3 rounded-[var(--radius-control)]" style={{ background: 'var(--row-hover)', color: 'var(--text-secondary)' }}>
-            Categoría del sistema: la completan los Registros de {form.nombre}. Puedes cambiar su grupo, color e icono, pero no su nombre.
+            Categoría del sistema: la completan las facturas de {form.nombre} del módulo Suministros. Puedes cambiar su grupo, color e icono, pero no su nombre.
           </p>
         )}
         <SelectorColor color={form.color} onChange={color => setForm({ ...form, color })} />
@@ -286,7 +286,7 @@ function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
             const nombre = grupo?.nombre ?? 'Sin grupo';
             return (
               <div key={key} className="rounded-[var(--radius-control)] border" style={{ borderColor: 'var(--border-subtle, var(--btn-border))' }}>
-                <div className="flex items-center gap-2 pl-1.5 pr-1 py-1">
+                <div className="flex items-center gap-2 pl-1.5 pr-1 py-1 rounded-t-[var(--radius-control)]" style={{ background: 'var(--row-hover)' }}>
                   <button type="button" onClick={() => plegar(key)} aria-expanded={abierto}
                     className="flex items-center gap-2.5 flex-1 min-w-0 min-h-11 px-1.5 rounded-[var(--radius-control)] text-left cursor-pointer hover:bg-[var(--btn-hover)]">
                     <ChevronDown aria-hidden="true" className="w-4 h-4 shrink-0 transition-transform" style={{ transform: abierto ? undefined : 'rotate(-90deg)', color: 'var(--text-muted)' }} />

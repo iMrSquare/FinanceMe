@@ -56,7 +56,7 @@ export const GRUPOS: Grupo[] = [
             titulo: 'El menú',
             lista: [
               'Arriba, **Resumen**, **Mes** y **Presupuesto**: lo que usarás cada día.',
-              '**Módulos**: Huchas, Recurrentes y, en Hogar, Registros.',
+              '**Módulos**: Huchas, Recurrentes y, en Hogar, Suministros.',
               '**Ajustes**: Estadísticas y Categorías y bancos.',
               'Abajo, **Avisos**, **Configuración** y esta **Ayuda**. El botón junto al logo contrae el menú y deja solo los iconos.',
               'En el móvil, las secciones están en la barra de abajo, y el cambio entre Personal y Hogar, en el menú de tu avatar.',
@@ -236,7 +236,7 @@ export const GRUPOS: Grupo[] = [
       },
       {
         id: 'registros',
-        titulo: 'Registros (Hogar)',
+        titulo: 'Suministros (Hogar)',
         resumen: 'Facturas y consumos de luz y agua de la casa.',
         icono: BoltIcon,
         bloques: [
@@ -280,7 +280,7 @@ export const GRUPOS: Grupo[] = [
               'Crea las **categorías** y los **bancos** que usarás en el Presupuesto, el Mes y las Estadísticas. Cada categoría lleva un **icono** y un **color** que verás en toda la aplicación.',
               'Ordena las categorías en **grupos** (Vivienda, Transporte, Ocio…), cada uno con su color e icono. Pliega un grupo para verlo más recogido y cambia su orden con las flechas. Al borrar un grupo, sus categorías quedan «Sin grupo».',
               'Opciones de cada categoría: **Tratar como transferencia** (movimientos entre tus cuentas: no cuentan como gasto en las Estadísticas), **Ignorar en los informes** (se quedan en el Mes, pero no salen en las Estadísticas ni en el Resumen) y **Ocultar** (no sale al elegir categoría; lo ya apuntado la conserva).',
-              'En Hogar, **Luz** y **Agua** son categorías del sistema: las completan los Registros y no se pueden borrar ni renombrar.',
+              'En Hogar, **Luz** y **Agua** son categorías del sistema: las completan las facturas del módulo Suministros y no se pueden borrar ni renombrar.',
               'Personal y Hogar tienen sus propias categorías, grupos y bancos.',
             ],
           },

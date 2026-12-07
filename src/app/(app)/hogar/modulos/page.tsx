@@ -16,7 +16,7 @@ export default async function HogarModulosPage() {
   const modulos: Modulo[] = [
     {
       href: '/hogar/modulos/registros',
-      titulo: 'Registros',
+      titulo: 'Suministros',
       descripcion: 'Facturas y lecturas de luz y agua.',
       dato: nRegistros ? `${nRegistros} registro${nRegistros !== 1 ? 's' : ''} en ${anio}` : `Sin registros en ${anio}`,
       icon: <ClipboardIcon className="w-5 h-5" />,

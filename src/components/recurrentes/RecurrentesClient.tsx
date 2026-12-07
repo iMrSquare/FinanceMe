@@ -174,7 +174,7 @@ function RecurrenteModal({ form, setForm, onClose, onSave, saving, placeholder, 
               <option value="">Sin categoría</option>
               <OpcionesCategoria categorias={categorias} valor={form.categoria} />
             </select>
-            {form.registro_tipo && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Previsión: en el Mes se cambia por el importe del Registro.</p>}
+            {form.registro_tipo && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Previsión: en el Mes se cambia por el importe de la factura de Suministros.</p>}
           </div>
           <div>
             <label htmlFor="rec-banco" className="fm-label">Banco</label>
