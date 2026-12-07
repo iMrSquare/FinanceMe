@@ -214,7 +214,7 @@ export const GRUPOS: Grupo[] = [
               'Cada hucha guarda un dinero apartado con su **saldo**. Al crearla, indica cuánto hay hoy en ella.',
               'Puede tener un **objetivo** con importe y, si quieres, fecha. Con fecha, lo que toca aportar al mes aparece como fila Modular en el Presupuesto.',
               'Las aportaciones y las retiradas se apuntan en el **Mes**, en el bloque Huchas, y actualizan el saldo al momento.',
-              'Con el botón de **movimientos** de cada hucha ves todas sus aportaciones y retiradas mes a mes, y puedes **añadir**, **cambiar** o **eliminar** las de cualquier mes abierto. Los meses bloqueados se desbloquean desde su página del Mes.',
+              'Con el botón de **movimientos** de cada hucha ves todas sus aportaciones y retiradas mes a mes, y puedes **añadir**, **cambiar** o **eliminar** las de cualquier mes. Si el mes está **bloqueado**, te avisa antes de guardar: el cambio altera su balance y lo que queda en cuenta en los meses siguientes.',
               'La **meta del año** cuenta lo aportado menos lo retirado de todas las huchas durante el año.',
             ],
           },

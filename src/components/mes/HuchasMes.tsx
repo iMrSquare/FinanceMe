@@ -77,7 +77,7 @@ export function MovimientoFormModal({ form, setForm, huchas, onClose, onSave, on
   /** Al editar: borra el movimiento (en móvil y en columnas estrechas no hay botón en la fila) */
   onDelete?: () => void;
   /** Meses donde se puede apuntar (desde la página de una hucha); sin esto va al Mes abierto */
-  conMes?: { opciones: { id: number; label: string; bloqueado?: boolean }[] };
+  conMes?: { opciones: { id: number; label: string; bloqueado?: boolean }[]; permitirBloqueados?: boolean };
 }) {
   const hucha = huchas.find(h => String(h.id) === form.hucha_id);
   // Lo que hay en la hucha sin contar este movimiento (si se está editando)
@@ -103,9 +103,9 @@ export function MovimientoFormModal({ form, setForm, huchas, onClose, onSave, on
             <label htmlFor="mv-mes" className="fm-label">Mes</label>
             <select id="mv-mes" className="fm-input" value={form.mes_id ?? ''} onChange={e => setForm({ ...form, mes_id: e.target.value })}>
               <option value="" disabled>Elige un mes</option>
-              {conMes.opciones.map(m => <option key={m.id} value={m.id} disabled={m.bloqueado}>{m.label}{m.bloqueado ? ' · bloqueado' : ''}</option>)}
+              {conMes.opciones.map(m => <option key={m.id} value={m.id} disabled={m.bloqueado && !conMes.permitirBloqueados}>{m.label}{m.bloqueado ? ' · bloqueado' : ''}</option>)}
             </select>
-            {conMes.opciones.every(m => m.bloqueado) && <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>No hay ningún mes abierto. Crea o desbloquea uno en el Mes.</p>}
+            {conMes.opciones.find(m => String(m.id) === form.mes_id)?.bloqueado && <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>Este mes está bloqueado: al guardar te pediremos confirmación.</p>}
           </div>
         )}
         <div className="mb-3.5">

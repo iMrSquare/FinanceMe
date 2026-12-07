@@ -164,6 +164,8 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, onClose, onCambio }: {
   const [datos, setDatos] = useState<{ movimientos: MovHucha[]; meses: MesOpcion[] } | null>(null);
   const [form, setForm] = useState<MovimientoForm | null>(null);
   const [borrar, setBorrar] = useState<MovHucha | null>(null);
+  /** Guardar en (o desde) un mes bloqueado: se pide confirmación antes */
+  const [avisoGuardar, setAvisoGuardar] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const cargar = useCallback(() => fetch(`${api}/movimientos?hucha_id=${hucha.id}`).then(r => r.json())
@@ -173,7 +175,11 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, onClose, onCambio }: {
   const meses = datos?.meses ?? [];
   const abiertos = meses.filter(m => !m.bloqueado);
   const hoy = new Date();
-  const mesPorDefecto = abiertos.find(m => m.anio === hoy.getFullYear() && m.mes === hoy.getMonth() + 1) ?? abiertos[0];
+  const mesPorDefecto = abiertos.find(m => m.anio === hoy.getFullYear() && m.mes === hoy.getMonth() + 1) ?? abiertos[0] ?? meses[0];
+  const mesPorId = (id: number | string | undefined) => meses.find(m => m.id === Number(id));
+  /** Meses bloqueados que toca un cambio (el de origen y el de destino) */
+  const bloqueadosDe = (ids: (number | string | undefined)[]) => [...new Set(ids.map(mesPorId).filter((m): m is MesOpcion => !!m?.bloqueado).map(nombreMes))];
+  const textoAviso = (nombres: string[]) => `${nombres.join(' y ')} ${nombres.length > 1 ? 'están bloqueados' : 'está bloqueado'}. El cambio altera su balance y, si ya estaba cerrado, lo que queda en cuenta en los meses siguientes. El mes sigue bloqueado.`;
   // Saldo que ve el formulario: el de la hucha, ya con los cambios recargados por el padre
   const opcionesHucha = huchas.map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji, saldo: h.saldo }));
 
@@ -184,10 +190,18 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, onClose, onCambio }: {
     original: m.hecho ? { hucha_id: m.hucha_id, importe: m.importe } : undefined,
   });
 
-  async function guardar() {
+  /** Antes de guardar: si toca un mes bloqueado, avisa primero */
+  function pedirGuardar() {
     if (!form) return;
+    const original = form.id ? movs.find(x => x.id === form.id)?.mes_id : undefined;
+    const nombres = bloqueadosDe([form.mes_id, original]);
+    if (nombres.length) setAvisoGuardar(textoAviso(nombres)); else guardar(false);
+  }
+  async function guardar(forzar: boolean) {
+    if (!form) return;
+    setAvisoGuardar(null);
     setSaving(true);
-    const body = { mes_id: Number(form.mes_id), hucha_id: Number(form.hucha_id), tipo: form.tipo, importe: Number(form.importe), fecha: form.fecha || null, comentario: form.comentario || null };
+    const body = { mes_id: Number(form.mes_id), hucha_id: Number(form.hucha_id), tipo: form.tipo, importe: Number(form.importe), fecha: form.fecha || null, comentario: form.comentario || null, forzar };
     const res = await fetch(form.id ? `${api}/movimientos/${form.id}` : `${api}/movimientos`, {
       method: form.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
@@ -198,7 +212,7 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, onClose, onCambio }: {
   }
   async function eliminar(m: MovHucha) {
     setBorrar(null);
-    const res = await fetch(`${api}/movimientos/${m.id}`, { method: 'DELETE' });
+    const res = await fetch(`${api}/movimientos/${m.id}${m.bloqueado ? '?forzar=1' : ''}`, { method: 'DELETE' });
     if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? 'No se pudo eliminar', 'error'); return; }
     toast(m.importe < 0 ? 'Retirada eliminada' : 'Aportación eliminada');
     setForm(null); cargar(); onCambio();
@@ -224,13 +238,13 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, onClose, onCambio }: {
           </p>
           {canEdit && (
             <div className="flex gap-2">
-              <Button size="sm" variant="ghost" onClick={() => nuevo('retirar')} disabled={!abiertos.length || hucha.saldo <= 0}>Retirar</Button>
-              <Button size="sm" variant="add" icon={<PlusIcon />} onClick={() => nuevo('aportar')} disabled={!abiertos.length}>Aportar</Button>
+              <Button size="sm" variant="ghost" onClick={() => nuevo('retirar')} disabled={!meses.length || hucha.saldo <= 0}>Retirar</Button>
+              <Button size="sm" variant="add" icon={<PlusIcon />} onClick={() => nuevo('aportar')} disabled={!meses.length}>Aportar</Button>
             </div>
           )}
         </div>
-        {canEdit && datos && !abiertos.length && (
-          <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>Todos los meses están bloqueados. Para añadir o cambiar movimientos, desbloquea el mes en su página.</p>
+        {canEdit && datos && !meses.length && (
+          <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>Aún no hay ningún mes creado. Crea uno en el Mes para apuntar movimientos.</p>
         )}
         {datos === null ? <SkeletonRows rows={3} /> : movs.length === 0 ? (
           <EmptyState icon={<PiggyIcon />} title="Esta hucha aún no tiene movimientos" text={canEdit ? 'Aporta o retira dinero en el mes que quieras.' : undefined} />
@@ -241,12 +255,12 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, onClose, onCambio }: {
               return (
                 <section key={g.clave} aria-label={nombreMes(g.mes)}>
                   <h3 className="flex items-center justify-between text-[13px] font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>
-                    <span className="flex items-center gap-1.5">{nombreMes(g.mes)}{!!g.mes.bloqueado && <span title="Mes bloqueado: desbloquéalo para cambiarlo" className="inline-flex w-3.5 h-3.5"><LockIcon /></span>}</span>
+                    <span className="flex items-center gap-1.5">{nombreMes(g.mes)}{!!g.mes.bloqueado && <span title="Mes bloqueado: puedes cambiarlo desde aquí, con aviso" className="inline-flex w-3.5 h-3.5"><LockIcon /></span>}</span>
                     <span className={neto < 0 ? 'text-money-out' : 'text-saving'}>{signo(neto)}</span>
                   </h3>
                   <ul className="fm-list fm-list-always">
                     {g.items.map(m => {
-                      const editable = canEdit && !m.bloqueado;
+                      const editable = canEdit;
                       const contenido = (
                         <>
                           <span className="fm-list-body">
@@ -281,11 +295,14 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, onClose, onCambio }: {
           </div>
         )}
       </Modal>
-      {form && <MovimientoFormModal form={form} setForm={setForm} huchas={opcionesHucha} onClose={() => setForm(null)} onSave={guardar} saving={saving}
+      {form && <MovimientoFormModal form={form} setForm={setForm} huchas={opcionesHucha} onClose={() => setForm(null)} onSave={pedirGuardar} saving={saving}
         onDelete={form.id ? () => { const m = movs.find(x => x.id === form.id); if (m) setBorrar(m); } : undefined}
-        conMes={{ opciones: meses.map(m => ({ id: m.id, label: nombreMes(m), bloqueado: m.bloqueado })) }} />}
+        conMes={{ opciones: meses.map(m => ({ id: m.id, label: nombreMes(m), bloqueado: m.bloqueado })), permitirBloqueados: true }} />}
+      {avisoGuardar && <ConfirmDialog message="¿Cambiar un mes bloqueado?" detail={avisoGuardar} confirmLabel="Guardar igualmente"
+        onConfirm={() => guardar(true)} onCancel={() => setAvisoGuardar(null)} />}
       {borrar && <ConfirmDialog message={`¿Eliminar esta ${borrar.importe < 0 ? 'retirada' : 'aportación'} de ${formatEUR(Math.abs(borrar.importe))}?`}
-        detail={`Es de ${nombreMes(borrar)}; el saldo de la hucha y el resumen de ese mes cambiarán.`} onConfirm={() => eliminar(borrar)} onCancel={() => setBorrar(null)} />}
+        detail={borrar.bloqueado ? textoAviso([nombreMes(borrar)]) : `Es de ${nombreMes(borrar)}; el saldo de la hucha y el resumen de ese mes cambiarán.`}
+        onConfirm={() => eliminar(borrar)} onCancel={() => setBorrar(null)} />}
     </>
   );
 }

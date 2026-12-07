@@ -106,7 +106,8 @@ export function rutasMovimientos(lugar: Lugar) {
       const body = await request.json().catch(() => ({}));
       const mesId = Number(body.mes_id);
       if (!mesId || !mesDelAmbito(mesId, a)) return error('Mes no encontrado', 404);
-      if (isMesBloqueado(mesId, a)) return error('Este mes está bloqueado', 403);
+      // forzar: desde la página de la hucha, tras avisar, se puede apuntar en un mes bloqueado
+      if (body.forzar !== true && isMesBloqueado(mesId, a)) return error('Este mes está bloqueado', 403);
       const parsed = parseMovimientoBody(body);
       if (!parsed.ok) return error(parsed.error);
       const hucha = getHucha(parsed.data.hucha_id, a);
@@ -120,19 +121,21 @@ export function rutasMovimientos(lugar: Lugar) {
 
 // ── /huchas/movimientos/[id] ───────────────────────────────────────────────
 export function rutasMovimiento(lugar: Lugar) {
-  async function cargar(params: Ctx['params'], a: Ambito) {
+  /** forzar: desde la página de la hucha, tras avisar, se cambian también los de meses bloqueados */
+  async function cargar(params: Ctx['params'], a: Ambito, forzar = false) {
     const mov = getMovimiento(Number((await params).id), a);
     if (!mov) return error('Movimiento no encontrado', 404);
-    if (isMesBloqueado(mov.mes_id, a)) return error('Este mes está bloqueado', 403);
+    if (!forzar && isMesBloqueado(mov.mes_id, a)) return error('Este mes está bloqueado', 403);
     return mov;
   }
   return {
     async PUT(request: Request, { params }: Ctx) {
       const a = await ambito(lugar, true);
       if (a instanceof NextResponse) return a;
-      const mov = await cargar(params, a);
-      if (mov instanceof NextResponse) return mov;
       const body = await request.json().catch(() => ({}));
+      const forzar = body.forzar === true;
+      const mov = await cargar(params, a, forzar);
+      if (mov instanceof NextResponse) return mov;
       const parsed = parseMovimientoBody(body);
       if (!parsed.ok) return error(parsed.error);
       const hucha = getHucha(parsed.data.hucha_id, a);
@@ -141,7 +144,7 @@ export function rutasMovimiento(lugar: Lugar) {
       const nuevoMes = body.mes_id != null && Number(body.mes_id) !== mov.mes_id ? Number(body.mes_id) : undefined;
       if (nuevoMes != null) {
         if (!mesDelAmbito(nuevoMes, a)) return error('Mes no encontrado', 404);
-        if (isMesBloqueado(nuevoMes, a)) return error('Ese mes está bloqueado', 403);
+        if (!forzar && isMesBloqueado(nuevoMes, a)) return error('Ese mes está bloqueado', 403);
       }
       // Una aportación prevista aún sin hacer no toca el saldo: se puede cambiar libremente
       const cuenta = mov.hecho === 1;
@@ -156,10 +159,10 @@ export function rutasMovimiento(lugar: Lugar) {
       updateMovimiento(mov.id, parsed.data, a, nuevoMes);
       return NextResponse.json(getMovimiento(mov.id, a));
     },
-    async DELETE(_request: Request, { params }: Ctx) {
+    async DELETE(request: Request, { params }: Ctx) {
       const a = await ambito(lugar, true);
       if (a instanceof NextResponse) return a;
-      const mov = await cargar(params, a);
+      const mov = await cargar(params, a, new URL(request.url).searchParams.get('forzar') === '1');
       if (mov instanceof NextResponse) return mov;
       const hucha = getHucha(mov.hucha_id, a);
       // Borrar una aportación ya gastada dejaría la hucha en negativo
