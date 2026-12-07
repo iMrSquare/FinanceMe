@@ -23,7 +23,7 @@ export function objetivoMensualAhorro(ahorro: AhorroObjetivoAnual, anio: number,
   return (objetivoAnual - totalHastaAhora) / mesesRestantes;
 }
 
-// Texto que acompaña a la fila automática «Ahorro mensual» (Presupuesto y Mes)
+// Texto que acompaña a la fila automática «Ahorro mensual» (Previsto y Mes)
 export function descripcionCuotaAhorro(ahorro: AhorroObjetivoAnual, fmt: (n: number) => string): string {
   return esMensual(ahorro)
     ? `Objetivo fijo de ${fmt(ahorro.objetivo_anual / 12)} al mes`

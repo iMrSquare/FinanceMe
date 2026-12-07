@@ -517,9 +517,9 @@ function runMigrations(db: Database.Database) {
   ]) { try { db.exec(sql); } catch { /* already exists */ } }
 
   // v0.1.6: vínculo entre Registros (luz/agua) y gastos del Mes de Hogar.
-  // fijos/hogar_recurrentes.registro_tipo marca qué línea del Presupuesto completa el registro;
+  // fijos/hogar_recurrentes.registro_tipo marca qué línea del Previsto completa el registro;
   // en gastos, registro_tipo + registro_id enlazan la línea con su registro e importe_previsto
-  // guarda la estimación del Presupuesto (NULL si la línea la creó el propio registro).
+  // guarda la estimación del Previsto (NULL si la línea la creó el propio registro).
   for (const sql of [
     'ALTER TABLE fijos ADD COLUMN registro_tipo TEXT',
     'ALTER TABLE hogar_recurrentes ADD COLUMN registro_tipo TEXT',
@@ -529,7 +529,7 @@ function runMigrations(db: Database.Database) {
   ]) { try { db.exec(sql); } catch { /* already exists */ } }
   db.exec('CREATE INDEX IF NOT EXISTS idx_gastos_registro ON gastos(registro_tipo, registro_id)');
 
-  // v0.1.7: los Registros solo se configuran en Recurrentes. Las líneas fijas del Presupuesto que esperaban
+  // v0.1.7: los Registros solo se configuran en Recurrentes. Las líneas fijas del Previsto que esperaban
   // un Registro (Luz, Agua) pasan a ser recurrentes mensuales con el mismo importe, categoría y banco.
   if (!db.prepare("SELECT value FROM app_settings WHERE key = 'registros_en_recurrentes'").get()) {
     db.transaction(() => {
@@ -646,7 +646,7 @@ function runMigrations(db: Database.Database) {
     CREATE INDEX IF NOT EXISTS idx_hucha_mov_mes ON hucha_movimientos(mes_id);
     CREATE INDEX IF NOT EXISTS idx_hucha_mov_hucha ON hucha_movimientos(hucha_id);
   `);
-  // v0.2.0: aportaciones previstas. El Presupuesto guarda lo que va a cada hucha al mes; al crear un Mes
+  // v0.2.0: aportaciones previstas. El Previsto guarda lo que va a cada hucha al mes; al crear un Mes
   // entran como movimientos pendientes (hecho = 0), que solo cuentan en el saldo al marcarlos.
   db.exec(`
     CREATE TABLE IF NOT EXISTS ahorro_previsto (
@@ -678,7 +678,7 @@ function runMigrations(db: Database.Database) {
   }
 
   // v0.2.0: huchas de Personal, de cada usuario. Igual que las de Hogar: movimientos en sus Meses
-  // personales y aportaciones previstas en su Presupuesto.
+  // personales y aportaciones previstas en su Previsto.
   db.exec(`
     CREATE TABLE IF NOT EXISTS personal_huchas (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -857,6 +857,21 @@ function runMigrations(db: Database.Database) {
     })();
   }
 
+  // v0.2.0 fase 3: los Recurrentes tienen fecha de fin y pueden ir en su propia línea del Mes;
+  // los gastos fijos del Previsto con vencimiento (préstamos, hipoteca…) pasan a ser Recurrentes.
+  for (const col of [
+    'ALTER TABLE personal_suscripciones ADD COLUMN fin TEXT',
+    'ALTER TABLE personal_suscripciones ADD COLUMN aparte INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE hogar_recurrentes ADD COLUMN fin TEXT',
+    'ALTER TABLE hogar_recurrentes ADD COLUMN aparte INTEGER NOT NULL DEFAULT 0',
+  ]) {
+    try { db.exec(col); } catch { /* ya existe */ }
+  }
+  if (!db.prepare("SELECT value FROM app_settings WHERE key = 'previsto_v1'").get()) {
+    pasarFijosConVencimientoARecurrentes(db);
+    db.prepare("INSERT INTO app_settings (key, value) VALUES ('previsto_v1', '1')").run();
+  }
+
   // Seed default admin user if no users exist
   const userCount = (db.prepare('SELECT COUNT(*) as n FROM users').get() as { n: number }).n;
   if (userCount === 0) {
@@ -904,7 +919,7 @@ export interface Gasto {
   registro_tipo: RegistroTipo | null;
   /** Registro vinculado; NULL mientras la línea espera el importe real */
   registro_id: number | null;
-  /** Importe estimado por el Presupuesto antes de vincular el registro */
+  /** Importe estimado por el Previsto antes de vincular el registro */
   importe_previsto: number | null;
 }
 
@@ -1226,7 +1241,7 @@ export function clearMesData(mesId: number) {
   db.prepare('DELETE FROM gastos WHERE mes_id = ?').run(mesId);
   db.prepare('DELETE FROM prestamos WHERE mes_id = ?').run(mesId);
   db.prepare('DELETE FROM ingresos WHERE mes_id = ?').run(mesId);
-  // Las aportaciones previstas sin hacer vuelven a salir del Presupuesto; las hechas se conservan
+  // Las aportaciones previstas sin hacer vuelven a salir del Previsto; las hechas se conservan
   db.prepare('DELETE FROM hucha_movimientos WHERE mes_id = ? AND hecho = 0').run(mesId);
 }
 
@@ -1272,7 +1287,7 @@ export function applyFijosToMes(mesId: number, mes: number, anio: number) {
     else insertGasto.run(mesId, l.concepto, l.fecha, l.categoria, l.banco, l.importe, l.comentario);
   }
 
-  // El ahorro no es un gasto: lo previsto en el Presupuesto entra como aportación pendiente a cada hucha
+  // El ahorro no es un gasto: lo previsto en el Previsto entra como aportación pendiente a cada hucha
   const insertPrevistaHucha = db.prepare('INSERT INTO hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario, hecho) VALUES (?, ?, NULL, ?, ?, 0)');
   for (const ap of getAhorroPrevisto()) {
     if (ap.importe > 0) insertPrevistaHucha.run(ap.hucha_id, mesId, ap.importe, ap.concepto);
@@ -1482,7 +1497,7 @@ export function getRegistroAgua(): RegistroAgua[] {
 }
 
 // ── Hogar: vínculo Registros ↔ gastos del Mes ──────────────────────────────
-// El Presupuesto pone la previsión (línea marcada con registro_tipo y sin registro_id) y el
+// El Previsto pone la previsión (línea marcada con registro_tipo y sin registro_id) y el
 // Registro la completa con el importe real. Si en el mes no hay línea prevista, se crea una.
 
 const TABLA_REGISTRO: Record<RegistroTipo, string> = { luz: 'registro_luz', agua: 'registro_agua' };
@@ -1522,7 +1537,7 @@ function soltarGasto(g: Pick<Gasto, 'id' | 'importe_previsto'>): void {
   else db.prepare('UPDATE gastos SET registro_id = NULL, importe = importe_previsto WHERE id = ?').run(g.id);
 }
 
-/** Categoría y banco para una línea nueva: los de la línea prevista del Presupuesto o la última vinculada */
+/** Categoría y banco para una línea nueva: los de la línea prevista del Previsto o la última vinculada */
 function categoriaBancoRegistro(tipo: RegistroTipo): { categoria: string | null; banco: string | null } {
   const db = getDb();
   const fuente = (db.prepare("SELECT categoria, banco FROM fijos WHERE tipo = 'gasto' AND registro_tipo = ? ORDER BY id LIMIT 1").get(tipo)
@@ -1554,7 +1569,7 @@ function enMesDesbloqueado(mesId: number, fn: () => void): boolean {
 
 /**
  * Lleva el registro a su línea del Mes según su fecha de cobro: actualiza la línea vinculada,
- * completa la línea prevista del Presupuesto o crea una nueva. Si el Mes está bloqueado,
+ * completa la línea prevista del Previsto o crea una nueva. Si el Mes está bloqueado,
  * se desbloquea solo para el cambio y se vuelve a bloquear.
  */
 export function sincronizarRegistro(tipo: RegistroTipo, registroId: number): EstadoVinculo {
@@ -2091,12 +2106,42 @@ export function deletePersonalIngresoFijo(id: number, userId: number): void {
   getDb().prepare('DELETE FROM personal_ingresos_fijos WHERE id = ? AND user_id = ?').run(id, userId);
 }
 
+/**
+ * Los gastos fijos con vencimiento (préstamos, hipoteca…) pasan a ser Recurrentes con fecha de fin,
+ * cada uno en su propia línea del Mes. Se usa en la migración y al importar copias anteriores.
+ */
+export function pasarFijosConVencimientoARecurrentes(db: Database.Database = getDb()): void {
+  // Los fijos guardan el día de cobro («25»); los recurrentes, la fecha de un cobro: se toma enero de este año
+  const fechaCobro = (c: string | null) => (c && /^\d{1,2}$/.test(c.trim()) && Number(c) >= 1 && Number(c) <= 31
+    ? `${new Date().getFullYear()}-01-${c.trim().padStart(2, '0')}` : c);
+  db.transaction(() => {
+    const hogar = db.prepare("SELECT * FROM fijos WHERE tipo = 'gasto' AND vencimiento IS NOT NULL AND vencimiento <> ''").all() as
+      { id: number; gasto: string; importe: number; categoria: string | null; banco: string | null; cobro: string | null; vencimiento: string; comentario: string | null; registro_tipo: string | null }[];
+    const insH = db.prepare("INSERT INTO hogar_recurrentes (nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco, registro_tipo, fin, aparte) VALUES (?, ?, ?, 'mensual', NULL, ?, ?, ?, ?, ?, 1)");
+    for (const f of hogar) {
+      insH.run(f.gasto, f.importe, fechaCobro(f.cobro), f.comentario, f.categoria, f.banco, f.registro_tipo, f.vencimiento.slice(0, 10));
+      db.prepare('DELETE FROM fijos WHERE id = ?').run(f.id);
+    }
+    const personal = db.prepare("SELECT * FROM personal_gastos_fijos WHERE vencimiento IS NOT NULL AND vencimiento <> ''").all() as
+      { id: number; user_id: number; gasto: string; importe: number; categoria: string | null; banco: string | null; cobro: string | null; vencimiento: string; comentario: string | null }[];
+    const insP = db.prepare("INSERT INTO personal_suscripciones (user_id, nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco, fin, aparte) VALUES (?, ?, ?, ?, 'mensual', NULL, ?, ?, ?, ?, 1)");
+    for (const f of personal) {
+      insP.run(f.user_id, f.gasto, f.importe, fechaCobro(f.cobro), f.comentario, f.categoria, f.banco, f.vencimiento.slice(0, 10));
+      db.prepare('DELETE FROM personal_gastos_fijos WHERE id = ?').run(f.id);
+    }
+  })();
+}
+
 // ── Personal: Suscripciones ────────────────────────────────────────────────
 
 export interface PersonalSuscripcion {
   id: number; user_id: number; nombre: string; importe: number;
   cobro: string | null; periodicidad: 'mensual' | 'bimensual' | 'trimestral' | 'anual'; meses: string | null; comentario: string | null;
   categoria: string | null; banco: string | null;
+  /** Fecha de fin (AAAA-MM-DD); pasado su mes queda «Terminado» */
+  fin: string | null;
+  /** 1 = en su propia línea en el Mes */
+  aparte: number;
   created_at: string;
 }
 
@@ -2105,13 +2150,13 @@ export function getPersonalSuscripciones(userId: number): PersonalSuscripcion[] 
 }
 export function createPersonalSuscripcion(userId: number, data: Omit<PersonalSuscripcion, 'id' | 'user_id' | 'created_at'>): void {
   getDb().prepare(
-    'INSERT INTO personal_suscripciones (user_id, nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(userId, data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco);
+    'INSERT INTO personal_suscripciones (user_id, nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco, fin, aparte) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(userId, data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco, data.fin ?? null, data.aparte ? 1 : 0);
 }
 export function updatePersonalSuscripcion(id: number, userId: number, data: Omit<PersonalSuscripcion, 'id' | 'user_id' | 'created_at'>): void {
   getDb().prepare(
-    'UPDATE personal_suscripciones SET nombre = ?, importe = ?, cobro = ?, periodicidad = ?, meses = ?, comentario = ?, categoria = ?, banco = ? WHERE id = ? AND user_id = ?'
-  ).run(data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco, id, userId);
+    'UPDATE personal_suscripciones SET nombre = ?, importe = ?, cobro = ?, periodicidad = ?, meses = ?, comentario = ?, categoria = ?, banco = ?, fin = ?, aparte = ? WHERE id = ? AND user_id = ?'
+  ).run(data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco, data.fin ?? null, data.aparte ? 1 : 0, id, userId);
 }
 export function deletePersonalSuscripcion(id: number, userId: number): void {
   getDb().prepare('DELETE FROM personal_suscripciones WHERE id = ? AND user_id = ?').run(id, userId);
@@ -2125,6 +2170,10 @@ export interface HogarRecurrente {
   categoria: string | null; banco: string | null;
   /** 'luz' | 'agua' si el importe real lo pone un Registro */
   registro_tipo: RegistroTipo | null;
+  /** Fecha de fin (AAAA-MM-DD); pasado su mes queda «Terminado» */
+  fin: string | null;
+  /** 1 = en su propia línea en el Mes */
+  aparte: number;
   created_at: string;
 }
 export type HogarRecurrenteInput = Omit<HogarRecurrente, 'id' | 'created_at'>;
@@ -2134,13 +2183,13 @@ export function getHogarRecurrentes(): HogarRecurrente[] {
 }
 export function createHogarRecurrente(data: HogarRecurrenteInput): void {
   getDb().prepare(
-    'INSERT INTO hogar_recurrentes (nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco, registro_tipo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco, registroDeCategoria(data.categoria));
+    'INSERT INTO hogar_recurrentes (nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco, registro_tipo, fin, aparte) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco, registroDeCategoria(data.categoria), data.fin ?? null, data.aparte ? 1 : 0);
 }
 export function updateHogarRecurrente(id: number, data: HogarRecurrenteInput): void {
   getDb().prepare(
-    'UPDATE hogar_recurrentes SET nombre = ?, importe = ?, cobro = ?, periodicidad = ?, meses = ?, comentario = ?, categoria = ?, banco = ?, registro_tipo = ? WHERE id = ?'
-  ).run(data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco, registroDeCategoria(data.categoria), id);
+    'UPDATE hogar_recurrentes SET nombre = ?, importe = ?, cobro = ?, periodicidad = ?, meses = ?, comentario = ?, categoria = ?, banco = ?, registro_tipo = ?, fin = ?, aparte = ? WHERE id = ?'
+  ).run(data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco, registroDeCategoria(data.categoria), data.fin ?? null, data.aparte ? 1 : 0, id);
 }
 export function deleteHogarRecurrente(id: number): void {
   getDb().prepare('DELETE FROM hogar_recurrentes WHERE id = ?').run(id);
@@ -2314,7 +2363,7 @@ export interface HuchaMovimiento {
   id: number; hucha_id: number; mes_id: number; fecha: string | null;
   /** Positivo: aportación; negativo: retirada */
   importe: number; comentario: string | null; created_at: string;
-  /** 0: prevista desde el Presupuesto y aún sin hacer (no cuenta en el saldo) */
+  /** 0: prevista desde el Previsto y aún sin hacer (no cuenta en el saldo) */
   hecho: number;
   hucha_nombre: string; hucha_emoji: string | null;
   /** Personal: cuenta de donde sale el dinero (null: la principal) y cuenta donde está la hucha */
@@ -2361,7 +2410,7 @@ export function deleteMovimiento(id: number, a: Ambito = HOGAR): void {
   getDb().prepare(`DELETE FROM ${T(a).mv} WHERE id = ?`).run(id);
 }
 
-// ── Ahorro previsto (Presupuesto) ─────────────────────────────────────────
+// ── Ahorro previsto (Previsto) ─────────────────────────────────────────
 
 export interface AhorroPrevisto {
   id: number; hucha_id: number; concepto: string | null; importe: number; orden: number;
@@ -2425,7 +2474,7 @@ export function getAhorroNetoAnio(anio: number, a: Ambito = HOGAR): number {
 
 /**
  * Convierte en aportaciones a huchas los gastos de Hogar que en realidad eran ahorro: los de la
- * categoría «Ahorro» (o la configurada para las filas de ahorro del Presupuesto) y las filas
+ * categoría «Ahorro» (o la configurada para las filas de ahorro del Previsto) y las filas
  * automáticas «Ahorro mensual», «Objetivos» y «Huchas». Cada banco da nombre a su hucha («Ahorro»
  * si no tiene). Después quita esas categorías de gasto si ya nadie las usa. Devuelve cuántos convirtió.
  */
@@ -2648,7 +2697,7 @@ export function setPersonalMesBloqueado(userId: number, mes: number, anio: numbe
   getDb().prepare(`UPDATE personal_meses SET bloqueado = ?, autobloqueado = 1${bloqueado ? '' : ', cierre = 0'} WHERE user_id = ? AND mes = ? AND anio = ?`).run(bloqueado ? 1 : 0, userId, mes, anio);
 }
 
-/** Al sobrescribir un mes con el Presupuesto se quitan sus aportaciones aún pendientes */
+/** Al sobrescribir un mes con el Previsto se quitan sus aportaciones aún pendientes */
 export function clearPersonalMesPrevistas(userId: number, mes: number, anio: number): void {
   getDb().prepare(`DELETE FROM personal_hucha_movimientos WHERE hecho = 0 AND mes_id IN
     (SELECT id FROM personal_meses WHERE user_id = ? AND mes = ? AND anio = ?)`).run(userId, mes, anio);
@@ -2806,7 +2855,7 @@ export function getPersonalEvolucion(userId: number, limit = 6, hasta?: { anio: 
   return result;
 }
 
-// ── Personal: Presupuesto auto-config ─────────────────────────────────────
+// ── Personal: Previsto auto-config ─────────────────────────────────────
 
 // 'suscripciones' es el nombre interno histórico de los Recurrentes de Personal; 'recurrentes' es el de Hogar
 export type PresupuestoAutoTipo = 'suscripciones' | 'recurrentes' | 'ahorro' | 'objetivos';
@@ -2843,7 +2892,7 @@ export function upsertPresupuestoAuto(userId: number, tipo: string, banco: strin
   ).run(userId, tipo, banco, categoria, r, d, r, d);
 }
 
-// ── Hogar: Presupuesto auto-config ─────────────────────────────────────────
+// ── Hogar: Previsto auto-config ─────────────────────────────────────────
 
 export function getPresupuestoAutoConfigsHogar(): PresupuestoAutoConfig[] {
   return getDb().prepare('SELECT tipo, banco, categoria, redondeo, desglose FROM presupuesto_auto').all() as PresupuestoAutoConfig[];

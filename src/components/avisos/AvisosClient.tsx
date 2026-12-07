@@ -50,7 +50,7 @@ function ListaPagos({ pagos, hoy, accent }: { pagos: ProximoPago[]; hoy: string;
                 <p className={`font-medium truncate ${pasado ? 'line-through decoration-1' : ''}`} style={{ color: pasado ? 'var(--text-muted)' : 'var(--text-primary)' }}>{p.concepto}</p>
                 <p className="text-xs flex items-center gap-1.5 mt-0.5" style={{ color: 'var(--text-muted)' }}>
                   {p.origen === 'recurrente' ? <RepeatIcon className="w-3.5 h-3.5" /> : <ReceiptIcon className="w-3.5 h-3.5" />}
-                  {p.origen === 'recurrente' ? 'Recurrente' : 'Presupuesto'}
+                  {p.origen === 'recurrente' ? 'Recurrente' : 'Previsto'}
                 </p>
               </div>
               <div className="text-right shrink-0">
@@ -113,7 +113,7 @@ export default function AvisosClient({ scope, pagos, hoy }: Props) {
           <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>No hay pagos con fecha</p>
           <p className="text-sm mt-1 max-w-md mx-auto" style={{ color: 'var(--text-secondary)' }}>
             Añade un día de cobro a los gastos del{' '}
-            <Link href={`/${scope}/presupuesto`} className="font-semibold underline" style={{ color: accent }}>Presupuesto</Link>
+            <Link href={`/${scope}/previsto`} className="font-semibold underline" style={{ color: accent }}>Previsto</Link>
             {' '}o una fecha de cobro a tus{' '}
             <Link href={`/${scope}/modulos/recurrentes`} className="font-semibold underline" style={{ color: accent }}>Recurrentes</Link>
             {' '}para verlos aquí.

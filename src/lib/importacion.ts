@@ -178,7 +178,7 @@ function encaje(mov: MovimientoExtracto, l: LineaExistente, regla: Regla | undef
     // Importe distinto: se acepta si no se va más de la mitad (el recibo real difiere del previsto)
     if (Math.abs(mov.importe - l.importe) > Math.abs(l.importe) * 0.5) return 0;
   } else return 0;
-  // La fecha del Presupuesto es orientativa: lejos de ella vale el concepto, o un importe exacto
+  // La fecha del Previsto es orientativa: lejos de ella vale el concepto, o un importe exacto
   // que no sea tan pequeño como para coincidir por casualidad
   if (mismoDia) s += 15;
   else if (cerca) s += 10;

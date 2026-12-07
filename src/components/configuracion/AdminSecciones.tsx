@@ -33,12 +33,12 @@ const ROLE_DESC: Record<string, { resumen: string; puede: string[]; icono: React
   },
   editor: {
     resumen: 'Lleva las cuentas de Hogar.',
-    puede: ['Ver y modificar todo Hogar: meses, presupuesto, módulos y categorías', 'No entra en Configuración'],
+    puede: ['Ver y modificar todo Hogar: meses, previsto, módulos y categorías', 'No entra en Configuración'],
     icono: <Ico d={<><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></>} />,
   },
   visor: {
     resumen: 'Consulta Hogar sin cambiar nada.',
-    puede: ['Ver meses, presupuesto, módulos y estadísticas de Hogar', 'No puede crear, editar ni borrar datos de Hogar'],
+    puede: ['Ver meses, previsto, módulos y estadísticas de Hogar', 'No puede crear, editar ni borrar datos de Hogar'],
     icono: <Ico d={<><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></>} />,
   },
 };

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import type { AutoRow } from '@/components/presupuesto/PresupuestoView';
 import { diaCobro } from '@/components/presupuesto/PresupuestoView';
-import { importeVirtualRecurrentes, totalMensualRecurrentes, roundUp5, vaAparte, PERIODICIDAD_LABEL, type RecurrenteLike, type RecurrentesConfig } from '@/lib/recurrentes';
+import { importeVirtualRecurrentes, totalMensualRecurrentes, roundUp5, vaAparte, vigentes, PERIODICIDAD_LABEL, type RecurrenteLike, type RecurrentesConfig } from '@/lib/recurrentes';
 import { monthlyEquivalent, nextBillingDate } from '@/lib/billing';
 import { formatEUR } from '@/lib/format';
 import Button from '@/components/ui/Button';
@@ -23,7 +23,7 @@ export function cobroTexto(r: Pick<Recurrente, 'cobro' | 'periodicidad' | 'meses
   return f?.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
 }
 
-/** Filas automáticas de Recurrentes en el Presupuesto: una con el total o una por recurrente */
+/** Filas automáticas de Recurrentes en el Previsto: una con el total o una por recurrente */
 export function filasRecurrentes(items: Recurrente[], cfg: RecurrentesConfig & { desglose?: number }, tipo: string): AutoRow[] {
   const virtual = importeVirtualRecurrentes(items, cfg);
   if (virtual <= 0) return [];
@@ -35,7 +35,7 @@ export function filasRecurrentes(items: Recurrente[], cfg: RecurrentesConfig & {
     registro_tipo: r.registro_tipo ?? null,
     subtitulo: r.periodicidad === 'mensual' ? 'Recurrente mensual' : `${PERIODICIDAD_LABEL[r.periodicidad]} de ${formatEUR(r.importe)}, prorrateado`,
   });
-  const activos = items.filter(r => r.importe > 0);
+  const activos = vigentes(items).filter(r => r.importe > 0);
   if (cfg.desglose) return activos.map(fila);
   // Modo total: los que completa un Registro van en su propia fila, como en el Mes
   const resto = activos.filter(r => !vaAparte(r));
@@ -50,7 +50,7 @@ export function filasRecurrentes(items: Recurrente[], cfg: RecurrentesConfig & {
   return [...filas, ...activos.filter(vaAparte).map(fila)];
 }
 
-/** Cambia la categoría y el banco de un recurrente desde el Presupuesto (modo desglosado) */
+/** Cambia la categoría y el banco de un recurrente desde el Previsto (modo desglosado) */
 export function RecurrenteAjustesModal({ recurrente, apiBase, recurrentesHref, categorias, bancos, onClose, onSaved }: {
   recurrente: Recurrente & { comentario?: string | null };
   apiBase: string;

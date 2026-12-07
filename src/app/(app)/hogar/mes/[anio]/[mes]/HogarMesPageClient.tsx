@@ -91,14 +91,14 @@ export default function HogarMesPageClient({
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return data.error ?? 'No se pudo crear el mes';
     setNuevoMes(false);
-    toast(d.sobrescribir ? 'Mes sobrescrito con el Presupuesto' : 'Mes creado');
+    toast(d.sobrescribir ? 'Mes sobrescrito con el Previsto' : 'Mes creado');
     router.push(`/hogar/mes/${data.anio}/${data.mes}`);
     router.refresh();
     return null;
   }
 
   const modalNuevoMes = nuevoMes && (
-    <NuevoMesModal meses={meses} resumenFijos={resumenFijos} presupuestoHref="/hogar/presupuesto" onClose={() => setNuevoMes(false)} onSubmit={crearMes} />
+    <NuevoMesModal meses={meses} resumenFijos={resumenFijos} presupuestoHref="/hogar/previsto" onClose={() => setNuevoMes(false)} onSubmit={crearMes} />
   );
 
   if (!mesExists || !mesObj) {

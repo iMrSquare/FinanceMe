@@ -64,7 +64,7 @@ function PrevistoModal({ form, setForm, huchas, onClose, onSave, saving }: {
   );
 }
 
-/** Sección «Ahorro previsto» del Presupuesto de Hogar: lo que va a cada hucha al mes */
+/** Sección «Ahorro previsto» del Previsto de Hogar: lo que va a cada hucha al mes */
 export default function AhorroPrevistoSection({ lineas, huchas, canEdit, onChanged, scope = 'hogar' }: {
   lineas: AhorroPrevisto[]; huchas: Hucha[]; canEdit: boolean; onChanged: () => void;
   /** Hogar: huchas de la casa; Personal: las propias */

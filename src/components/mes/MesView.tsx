@@ -269,7 +269,7 @@ export default function MesView(p: Props) {
         actions={puedeEditar ? <Button size="sm" variant="add" icon={<PlusIcon />} onClick={p.onAddGasto} compactOnMobile className="shrink-0">Añadir</Button> : undefined}>
         {p.gastos.length === 0 ? (
           <EmptyState icon={<ReceiptIcon />} title="Aún no hay gastos este mes"
-            text={puedeEditar ? 'Añade el primero. Al crear un mes también puedes importar los gastos fijos del Presupuesto.' : undefined}
+            text={puedeEditar ? 'Añade el primero. Al crear un mes también puedes importar los gastos fijos del Previsto.' : undefined}
             action={puedeEditar ? <Button variant="primary" icon={<PlusIcon />} onClick={p.onAddGasto}>Añadir gasto</Button> : undefined} />
         ) : gastosVisibles.length === 0 ? (
           <EmptyState title="Ya ha venido todo" text="No queda ningún concepto pendiente este mes."
@@ -426,7 +426,7 @@ export default function MesView(p: Props) {
 
       {eliminar === 'aviso' && (
         <ConfirmDialog message={`¿Eliminar ${p.titulo}?`} confirmLabel="Continuar"
-          detail={`Se borrará el mes con sus ${p.gastos.length} gasto${p.gastos.length !== 1 ? 's' : ''} y ${p.ingresos.length} ingreso${p.ingresos.length !== 1 ? 's' : ''}${p.huchas?.movimientos.length ? `, y sus ${p.huchas.movimientos.length} movimiento${p.huchas.movimientos.length !== 1 ? 's' : ''} de huchas (el saldo de las huchas cambiará)` : ''}. El Presupuesto y los módulos no se tocan.`}
+          detail={`Se borrará el mes con sus ${p.gastos.length} gasto${p.gastos.length !== 1 ? 's' : ''} y ${p.ingresos.length} ingreso${p.ingresos.length !== 1 ? 's' : ''}${p.huchas?.movimientos.length ? `, y sus ${p.huchas.movimientos.length} movimiento${p.huchas.movimientos.length !== 1 ? 's' : ''} de huchas (el saldo de las huchas cambiará)` : ''}. El Previsto y los módulos no se tocan.`}
           onConfirm={() => setEliminar('password')} onCancel={() => setEliminar(null)} />
       )}
       {eliminar === 'password' && <EliminarMesModal titulo={p.titulo} onClose={() => setEliminar(null)} onConfirm={p.onEliminarMes} />}
@@ -633,15 +633,15 @@ export function NuevoMesModal({ meses, resumenFijos, presupuestoHref, onClose, o
       </div>
       {existe ? (
         <div className="rounded-[var(--radius-control)] p-3" style={{ background: 'color-mix(in srgb, var(--money-out) 8%, transparent)' }}>
-          <Switch checked={sobrescribir} onChange={setSobrescribir} tone="danger" label="Sobrescribir con el Presupuesto"
-            description="Se borrarán los gastos e ingresos actuales de este mes y se volverán a importar los del Presupuesto." />
+          <Switch checked={sobrescribir} onChange={setSobrescribir} tone="danger" label="Sobrescribir con el Previsto"
+            description="Se borrarán los gastos e ingresos actuales de este mes y se volverán a importar los del Previsto." />
         </div>
       ) : resumenFijos === '' ? (
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-          Tu Presupuesto está vacío. <a href={presupuestoHref} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Configúralo</a> para importar los gastos fijos al crear cada mes.
+          Tu Previsto está vacío. <a href={presupuestoHref} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Configúralo</a> para importar los gastos fijos al crear cada mes.
         </p>
       ) : (
-        <Switch checked={importar} onChange={setImportar} label="Importar el Presupuesto" description={resumenFijos ?? 'Cargando…'} />
+        <Switch checked={importar} onChange={setImportar} label="Importar el Previsto" description={resumenFijos ?? 'Cargando…'} />
       )}
       {error && <p className="mt-3 text-sm font-medium text-money-out" role="alert">{error}</p>}
     </Modal>

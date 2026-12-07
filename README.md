@@ -3,7 +3,7 @@
 
   # FinanceMe
 
-  Aplicación web de gestión financiera personal y del hogar. Registra gastos, ingresos, préstamos, pagos recurrentes y servicios (luz, agua), con presupuesto, huchas de ahorro, cuentas con su saldo, importación de extractos del banco, avisos de próximos pagos, estadísticas mes a mes y conexión con aplicaciones de IA.
+  Aplicación web de gestión financiera personal y del hogar. Registra gastos, ingresos, préstamos, pagos recurrentes y servicios (luz, agua), con previsto mensual, huchas de ahorro, cuentas con su saldo, importación de extractos del banco, avisos de próximos pagos, estadísticas mes a mes y conexión con aplicaciones de IA.
 </div>
 
 ---
@@ -101,7 +101,7 @@ En **Ayuda** tienes la guía de cada sección y las preguntas frecuentes.
 
 ## 5. Avisos y notificaciones
 
-La sección **Avisos** (en Personal y en Hogar) muestra los pagos de este mes y del siguiente: los gastos del Presupuesto con día de cobro y los Recurrentes con fecha de cobro (salvo en los meses que hayas excluido). Desde ahí puedes activar las **notificaciones en cada dispositivo**; se envían la víspera y el mismo día de cada pago, a partir de la hora indicada en `AVISOS_HORA`.
+La sección **Avisos** (en Personal y en Hogar) muestra los pagos de este mes y del siguiente: los gastos del Previsto con día de cobro y los Recurrentes con fecha de cobro (hasta su fecha de fin) (salvo en los meses que hayas excluido). Desde ahí puedes activar las **notificaciones en cada dispositivo**; se envían la víspera y el mismo día de cada pago, a partir de la hora indicada en `AVISOS_HORA`.
 
 Requisitos del navegador:
 
@@ -148,11 +148,11 @@ La comprobación solo lee la API pública de GitHub. Se desactiva con `UPDATE_CH
   </tr>
   <tr>
     <td><img src="img/03-personal-estadisticas.png" alt="Personal · Estadísticas, tema oscuro" width="400"/></td>
-    <td><img src="img/04-hogar-presupuesto.png" alt="Hogar · Presupuesto, tema claro" width="400"/></td>
+    <td><img src="img/04-hogar-presupuesto.png" alt="Hogar · Previsto, tema claro" width="400"/></td>
   </tr>
   <tr>
     <td align="center"><sub>Personal · Estadísticas (oscuro)</sub></td>
-    <td align="center"><sub>Hogar · Presupuesto (claro)</sub></td>
+    <td align="center"><sub>Hogar · Previsto (claro)</sub></td>
   </tr>
 </table>
 

@@ -19,7 +19,7 @@ const LABELS: Record<string, string> = {
   meses: 'Meses',
   gastos_mes: 'Meses con gastos registrados',
   ingresos_mes: 'Meses con ingresos registrados',
-  presupuesto_auto: 'Presupuesto automático',
+  presupuesto_auto: 'Previsto automático',
   registro_luz: 'Registros de luz',
   registro_agua: 'Registros de agua',
 };

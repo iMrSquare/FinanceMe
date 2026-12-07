@@ -18,7 +18,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const auth = await requireEditor();
   if (auth instanceof NextResponse) return auth;
   const { id } = await params;
-  // Su línea del Mes vuelve a la previsión del Presupuesto (o se borra si la creó el registro)
+  // Su línea del Mes vuelve a la previsión del Previsto (o se borra si la creó el registro)
   const aviso = desvincularRegistro('luz', Number(id));
   const db = getDb();
   db.prepare('DELETE FROM registro_luz WHERE id=?').run(id);

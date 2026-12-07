@@ -5,7 +5,7 @@ import {
   CalendarioPagos, ProximosPagos, RecurrentesResumen, TopCategorias, RegistrosResumen, EvolucionChart, MESES, IngresosGastos, type Pago,
 } from '@/components/resumen/ResumenParts';
 import { formatEUR } from '@/lib/format';
-import { importeVirtualRecurrentes, totalMensualRecurrentes } from '@/lib/recurrentes';
+import { importeVirtualRecurrentes, totalMensualRecurrentes, vigenteEn, vigentes } from '@/lib/recurrentes';
 import { billingDayInMonth } from '@/lib/billing';
 import SelectorMes, { BotonEstadisticas } from '@/components/resumen/SelectorMes';
 import type { MesRef } from '@/lib/mesesResumen';
@@ -67,11 +67,11 @@ export default function HogarResumenClient({
   // (más lo que se dejó en cuenta al cerrar el mes anterior)
   const balance = (actual?.saldoAnterior ?? 0) + ingresosMes - gastosMes - (actual?.ahorroNeto ?? 0);
 
-  // Presupuesto mensual: fijos + recurrentes (el ahorro no es un gasto)
+  // Previsto mensual: fijos + recurrentes (el ahorro no es un gasto)
   const recCfg = autoConfigs.find(c => c.tipo === 'recurrentes') ?? { banco: null, categoria: null, redondeo: 1, desglose: 0 };
   const recVirtual = importeVirtualRecurrentes(recurrentes, recCfg);
   const presupuestoTotal = fijosGasto.reduce((s, f) => s + f.importe, 0) + recVirtual;
-  const presupuestoConceptos = fijosGasto.length + (recVirtual > 0 ? (recCfg.desglose ? recurrentes.filter(r => r.importe > 0).length : 1) : 0);
+  const presupuestoConceptos = fijosGasto.length + (recVirtual > 0 ? (recCfg.desglose ? vigentes(recurrentes).filter(r => r.importe > 0).length : 1) : 0);
 
   const totalHuchas = huchas.reduce((s, h) => s + h.saldo, 0);
   const aportadoMes = movimientosMes.filter(m => m.importe > 0).reduce((s, m) => s + m.importe, 0);
@@ -84,6 +84,7 @@ export default function HogarResumenClient({
   const pagos: Pago[] = [
     ...gastoPagos,
     ...recurrentes.flatMap(r => {
+      if (!vigenteEn(r, elegido.anio, elegido.mes)) return [];
       const day = billingDayInMonth(r, elegido.anio, elegido.mes - 1);
       if (day === null || gastoPagos.some(g => g.nombre === r.nombre && g.day === day)) return [];
       return [{ day, nombre: r.nombre, importe: r.importe, tipo: 'recurrente' as const }];
@@ -113,8 +114,8 @@ export default function HogarResumenClient({
         note={mesActual ? <IngresosGastos ingresos={ingresosMes} gastos={gastosMes} previo={previo} /> : `${mesNombre} aún no está creado`}
         href={`/hogar/mes/${elegido.anio}/${elegido.mes}`}
         stats={[
-          { label: 'Presupuesto', value: formatEUR(presupuestoTotal), tone: 'out', sub: `${presupuestoConceptos} conceptos al mes`, href: '/hogar/presupuesto' },
-          { label: 'Recurrentes', value: formatEUR(totalMensualRecurrentes(recurrentes)), sub: `${recurrentes.length} activos · al mes`, href: '/hogar/modulos/recurrentes' },
+          { label: 'Previsto', value: formatEUR(presupuestoTotal), tone: 'out', sub: `${presupuestoConceptos} conceptos al mes`, href: '/hogar/previsto' },
+          { label: 'Recurrentes', value: formatEUR(totalMensualRecurrentes(recurrentes)), sub: `${vigentes(recurrentes).length} activos · al mes`, href: '/hogar/modulos/recurrentes' },
           { label: `Ahorro de ${mesNombre.toLowerCase()}`, value: mesActual ? formatEUR(aportadoMes) : '—', tone: 'saving',
             sub: !mesActual ? 'Mes sin crear' : [pendienteMes > 0 ? `${formatEUR(pendienteMes)} pendiente` : 'Aportado a huchas', retiradoMes > 0 ? `${formatEUR(retiradoMes)} retirado` : ''].filter(Boolean).join(' · '), href: `/hogar/mes/${elegido.anio}/${elegido.mes}` },
           { label: 'Total ahorrado', value: formatEUR(totalHuchas), tone: 'saving',

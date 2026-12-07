@@ -27,7 +27,7 @@ export interface AutoRow {
 }
 export interface IngresoFijoRow { id: number; concepto: string; comentario: string | null; importe: number }
 
-type Key = 'concepto' | 'importe' | 'categoria' | 'banco' | 'cobro' | 'vencimiento';
+type Key = 'concepto' | 'importe' | 'categoria' | 'banco' | 'cobro';
 export const diaCobro = (c: string | null): number | null => {
   if (!c) return null;
   const n = parseInt(c);
@@ -41,7 +41,6 @@ const SORT: Record<Key, SortAccessor<FijoRow>> = {
   categoria: { get: f => f.categoria, type: 'text' },
   banco: { get: f => f.banco, type: 'text' },
   cobro: { get: f => diaCobro(f.cobro), type: 'number' },
-  vencimiento: { get: f => f.vencimiento, type: 'date' },
 };
 const ORDEN = [
   { key: 'concepto', asc: true, label: 'Concepto (A–Z)' },
@@ -50,14 +49,7 @@ const ORDEN = [
   { key: 'cobro', asc: true, label: 'Día de cobro' },
   { key: 'categoria', asc: true, label: 'Categoría (A–Z)' },
   { key: 'banco', asc: true, label: 'Banco (A–Z)' },
-  { key: 'vencimiento', asc: true, label: 'Vencimiento' },
 ];
-
-const fmtVenc = (v: string | null) => {
-  if (!v) return '—';
-  const d = new Date(v.split('T')[0] + 'T00:00:00');
-  return isNaN(d.getTime()) ? '—' : d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
-};
 
 function PlusIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
@@ -134,7 +126,7 @@ export default function PresupuestoView(p: Props) {
   return (
     <div>
       <PageHeader
-        title="Presupuesto"
+        title="Previsto"
         subtitle="Gastos e ingresos fijos que se importan al crear cada mes"
         actions={<>
           {p.onGestion && (
@@ -170,9 +162,9 @@ export default function PresupuestoView(p: Props) {
               <option value="">Todas las categorías</option>
               <OpcionesCategoria categorias={p.categorias} valor={p.filtroCategoria} todas />
             </select>
-            <label className="sr-only" htmlFor="f-banco">Filtrar por banco</label>
+            <label className="sr-only" htmlFor="f-banco">{p.scope === 'personal' ? 'Filtrar por cuenta' : 'Filtrar por banco'}</label>
             <select id="f-banco" className="fm-input !w-auto !min-h-10 !py-1.5 flex-1 sm:flex-none min-w-0" value={p.filtroBanco} onChange={e => p.onFiltro({ banco: e.target.value })}>
-              <option value="">Todos los bancos</option>
+              <option value="">{p.scope === 'personal' ? 'Todas las cuentas' : 'Todos los bancos'}</option>
               {p.bancos.map(b => <option key={b.nombre} value={b.nombre}>{b.nombre}</option>)}
             </select>
             {filtrando && (
@@ -189,8 +181,8 @@ export default function PresupuestoView(p: Props) {
         {p.loading ? <SkeletonRows /> : nVisibles === 0 ? (
           filtrando
             ? <EmptyState title="Ningún gasto coincide con los filtros" action={<Button onClick={() => p.onFiltro({ categoria: '', banco: '' })}>Quitar filtros</Button>} />
-            : <EmptyState icon={<ReceiptIcon />} title="Tu presupuesto está vacío"
-                text="Añade los gastos que se repiten cada mes (hipoteca, suministros, seguros…). Se importarán al crear cada mes."
+            : <EmptyState icon={<ReceiptIcon />} title="Aún no hay gastos fijos"
+                text="Añade los gastos que se repiten cada mes (alquiler, seguros, cuotas…). Se importarán al crear cada mes. Los que terminan en una fecha, como un préstamo, van mejor en Recurrentes."
                 action={p.canEdit ? <Button variant="primary" icon={<PlusIcon />} onClick={p.onAddFijo}>Nuevo gasto fijo</Button> : undefined} />
         ) : (
           <>
@@ -202,7 +194,6 @@ export default function PresupuestoView(p: Props) {
                   <SortableTh label="Cobro" sortKey="cobro" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} />
                   <SortableTh label="Categoría" sortKey="categoria" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} />
                   <SortableTh label="Cuenta" sortKey="banco" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} />
-                  <SortableTh label="Vencimiento" sortKey="vencimiento" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} />
                   <SortableTh label="Importe" sortKey="importe" activeKey={sort.sortKey} asc={sort.sortAsc} onSort={sort.toggleSort} align="right" className="fm-num" />
                   {p.canEdit && <th style={{ width: 96 }} aria-label="Acciones" />}
                 </tr>
@@ -222,7 +213,6 @@ export default function PresupuestoView(p: Props) {
                     <td className="whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{diaCobro(f.cobro) ? `Día ${diaCobro(f.cobro)}` : '—'}</td>
                     <td style={{ color: f.categoria ? 'var(--text-secondary)' : 'var(--text-muted)' }}>{f.categoria ?? '—'}</td>
                     <td><BankChip nombre={f.banco} color={banco(f.banco)?.color} /></td>
-                    <td className="whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{fmtVenc(f.vencimiento)}</td>
                     <td className="fm-num text-money-out">{formatEUR(f.importe)}</td>
                     {p.canEdit && <td>{acciones(f)}</td>}
                   </tr>
@@ -241,7 +231,6 @@ export default function PresupuestoView(p: Props) {
                     <td className="whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{a.cobroTexto ?? '—'}</td>
                     <td style={{ color: a.categoria ? 'var(--text-secondary)' : 'var(--text-muted)' }}>{a.categoria ?? '—'}</td>
                     <td><BankChip nombre={a.banco} color={banco(a.banco)?.color} /></td>
-                    <td style={{ color: 'var(--text-muted)' }}>—</td>
                     <td className="fm-num text-money-out">{formatEUR(a.importe)}</td>
                     {p.canEdit && (
                       <td>
@@ -398,7 +387,6 @@ export function FijoFormModal({ form, setForm, categorias, bancos, onClose, onSa
             </select>
           ))}
         </div>
-        {campo('pf-venc', 'Vencimiento (opcional)', <input id="pf-venc" className="fm-input" type="date" value={form.vencimiento} onChange={set('vencimiento')} />)}
         {campo('pf-coment', 'Comentario', <input id="pf-coment" className="fm-input" value={form.comentario} onChange={set('comentario')} placeholder="Opcional" />)}
         <button type="submit" hidden />
       </form>

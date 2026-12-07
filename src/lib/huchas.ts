@@ -73,7 +73,7 @@ export function parseMovimientoBody(b: Record<string, unknown>):
   return { ok: true, data: { hucha_id, fecha, importe: tipo === 'retirar' ? -importe : importe, comentario, ...cuenta } };
 }
 
-/** Valida una línea de ahorro previsto del Presupuesto */
+/** Valida una línea de ahorro previsto del Previsto */
 export function parsePrevistoBody(b: Record<string, unknown>):
   { ok: true; data: { hucha_id: number; concepto: string | null; importe: number } } | { ok: false; error: string } {
   const hucha_id = Number(b.hucha_id);

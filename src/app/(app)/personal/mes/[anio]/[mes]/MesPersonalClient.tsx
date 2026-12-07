@@ -81,14 +81,14 @@ export default function MesPersonalClient({
     const res = await fetch('/api/personal/mes/meses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) });
     if (!res.ok) return (await res.json().catch(() => ({}))).error ?? 'No se pudo crear el mes';
     setNuevoMes(false);
-    toast(d.sobrescribir ? 'Mes sobrescrito con el Presupuesto' : 'Mes creado');
+    toast(d.sobrescribir ? 'Mes sobrescrito con el Previsto' : 'Mes creado');
     router.push(`/personal/mes/${d.anio}/${d.mes}`);
     router.refresh();
     return null;
   }
 
   const modalNuevoMes = nuevoMes && (
-    <NuevoMesModal meses={meses} resumenFijos={resumenFijos} presupuestoHref="/personal/presupuesto" onClose={() => setNuevoMes(false)} onSubmit={crearMes} />
+    <NuevoMesModal meses={meses} resumenFijos={resumenFijos} presupuestoHref="/personal/previsto" onClose={() => setNuevoMes(false)} onSubmit={crearMes} />
   );
 
   if (!mesExists && meses.length === 0) {

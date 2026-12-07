@@ -29,7 +29,7 @@ interface Fuente {
 export const toISODate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-// Un fijo con vencimiento sigue vigente durante todo el mes de su vencimiento (igual que al crear el Mes)
+// Un fijo con vencimiento o un recurrente con fecha de fin sigue vigente durante todo ese mes (igual que al crear el Mes)
 function vigente(fecha: Date, vencimiento: string | null | undefined) {
   if (!vencimiento) return true;
   const [vAnio, vMes] = vencimiento.split('T')[0].split('-').map(Number);
@@ -40,13 +40,13 @@ function fuentes(scope: AvisoScope, userId?: number): Fuente[] {
   if (scope === 'hogar') {
     return [
       ...getFijos('gasto').map(f => ({ origen: 'presupuesto' as const, id: f.id, concepto: f.gasto, importe: f.importe, cobro: f.cobro, periodicidad: 'mensual', vencimiento: f.vencimiento })),
-      ...getHogarRecurrentes().map(r => ({ origen: 'recurrente' as const, id: r.id, concepto: r.nombre, importe: r.importe, cobro: r.cobro, periodicidad: r.periodicidad, meses: r.meses })),
+      ...getHogarRecurrentes().map(r => ({ origen: 'recurrente' as const, id: r.id, concepto: r.nombre, importe: r.importe, cobro: r.cobro, periodicidad: r.periodicidad, meses: r.meses, vencimiento: r.fin })),
     ];
   }
   if (userId === undefined) return [];
   return [
     ...getPersonalGastos(userId).map(f => ({ origen: 'presupuesto' as const, id: f.id, concepto: f.gasto, importe: f.importe, cobro: f.cobro, periodicidad: 'mensual', vencimiento: f.vencimiento })),
-    ...getPersonalSuscripciones(userId).map(r => ({ origen: 'recurrente' as const, id: r.id, concepto: r.nombre, importe: r.importe, cobro: r.cobro, periodicidad: r.periodicidad, meses: r.meses })),
+    ...getPersonalSuscripciones(userId).map(r => ({ origen: 'recurrente' as const, id: r.id, concepto: r.nombre, importe: r.importe, cobro: r.cobro, periodicidad: r.periodicidad, meses: r.meses, vencimiento: r.fin })),
   ];
 }
 
@@ -55,7 +55,7 @@ export function getProximosPagos(scope: AvisoScope, userId: number | undefined, 
   const pagos: ProximoPago[] = [];
   for (const f of fuentes(scope, userId)) {
     if (!f.cobro || f.importe <= 0) continue;
-    const href = f.origen === 'presupuesto' ? `/${scope}/presupuesto` : `/${scope}/modulos/recurrentes`;
+    const href = f.origen === 'presupuesto' ? `/${scope}/previsto` : `/${scope}/modulos/recurrentes`;
     for (const d of billingDatesBetween(f, desde, hasta)) {
       if (!vigente(d, f.vencimiento)) continue;
       const fecha = toISODate(d);

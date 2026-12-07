@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
 import { getHuchas, getPersonalSuscripciones } from '@/lib/db';
 import { getResumenCuentas } from '@/lib/cuentas';
-import { totalMensualRecurrentes } from '@/lib/recurrentes';
+import { totalMensualRecurrentes, vigentes } from '@/lib/recurrentes';
 import ModulosHub, { type Modulo } from '@/components/modulos/ModulosHub';
 import { BankIcon, PiggyIcon, RepeatIcon } from '@/components/icons';
 
@@ -14,7 +14,7 @@ export default async function PersonalModulosPage() {
   const session = await getSession();
   if (!session) redirect('/login');
 
-  const recurrentes = getPersonalSuscripciones(session.id);
+  const recurrentes = vigentes(getPersonalSuscripciones(session.id));
   const huchas = getHuchas({ userId: session.id });
 
   const cuentas = getResumenCuentas(session.id);

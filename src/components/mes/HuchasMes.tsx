@@ -13,7 +13,7 @@ import type { TipoMovimiento } from '@/lib/huchas';
 export interface MesMovimientoRow {
   id: number; hucha_id: number; hucha_nombre: string; hucha_emoji: string | null;
   fecha: string | null; importe: number; comentario: string | null;
-  /** 0: prevista desde el Presupuesto y aún sin hacer */
+  /** 0: prevista desde el Previsto y aún sin hacer */
   hecho: number;
   /** Personal: cuenta de donde sale el dinero (null: la principal) */
   cuenta_id?: number | null;

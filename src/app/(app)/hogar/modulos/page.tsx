@@ -1,5 +1,5 @@
 import { getHuchas, getHogarRecurrentes, getRegistroAgua, getRegistroLuz } from '@/lib/db';
-import { totalMensualRecurrentes } from '@/lib/recurrentes';
+import { totalMensualRecurrentes, vigentes } from '@/lib/recurrentes';
 import ModulosHub, { type Modulo } from '@/components/modulos/ModulosHub';
 import { ClipboardIcon, PiggyIcon, RepeatIcon } from '@/components/icons';
 
@@ -9,7 +9,7 @@ const fmt = (n: number) => n.toLocaleString('es-ES', { style: 'currency', curren
 
 export default async function HogarModulosPage() {
   const anio = new Date().getFullYear();
-  const recurrentes = getHogarRecurrentes();
+  const recurrentes = vigentes(getHogarRecurrentes());
   const huchas = getHuchas();
   const nRegistros = getRegistroLuz().filter(r => r.anio === anio).length + getRegistroAgua().filter(r => r.anio === anio).length;
 

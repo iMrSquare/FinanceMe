@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { billingDayInMonth } from '@/lib/billing';
-import { importeVirtualRecurrentes, totalMensualRecurrentes, type RecurrentesConfig } from '@/lib/recurrentes';
+import { importeVirtualRecurrentes, totalMensualRecurrentes, vigenteEn, vigentes, type RecurrentesConfig } from '@/lib/recurrentes';
 import PageHeader from '@/components/ui/PageHeader';
 import Summary from '@/components/ui/Summary';
 import { CalendarioPagos, ProximosPagos, RecurrentesResumen, TopCategorias, EvolucionChart, MESES, IngresosGastos, type Pago } from '@/components/resumen/ResumenParts';
@@ -71,11 +71,11 @@ export default function InicioPersonalClient({ elegido, actual: mesHoy, opciones
   const balance = (actual?.saldoAnterior ?? 0) + ingresosMes - gastosMes - (actual?.ahorroNeto ?? 0);
   const hayMovimientos = ingresosMes > 0 || gastosMes > 0 || !!actual?.ahorroNeto;
 
-  // Presupuesto mensual: fijos + recurrentes (el ahorro no es un gasto)
+  // Previsto mensual: fijos + recurrentes (el ahorro no es un gasto)
   const suscCfg: RecurrentesConfig = autoConfigs.find(c => c.tipo === 'suscripciones') ?? { banco: null, categoria: null };
   const suscVirtual = importeVirtualRecurrentes(suscs, suscCfg);
   const presupuestoTotal = gastos.reduce((s, g) => s + g.importe, 0) + suscVirtual;
-  const presupuestoConceptos = gastos.length + (suscVirtual > 0 ? (suscCfg.desglose ? suscs.filter(r => r.importe > 0).length : 1) : 0);
+  const presupuestoConceptos = gastos.length + (suscVirtual > 0 ? (suscCfg.desglose ? vigentes(suscs).filter(r => r.importe > 0).length : 1) : 0);
 
   // Huchas: lo apartado este mes y el total ahorrado
   const anioActual = hoy.getFullYear();
@@ -87,6 +87,7 @@ export default function InicioPersonalClient({ elegido, actual: mesHoy, opciones
   const pagos: Pago[] = [
     ...mesGastos.filter(g => g.fecha).map(g => ({ day: Number(g.fecha!.split('-')[2]), nombre: g.concepto, importe: g.importe, tipo: 'gasto' as const })),
     ...suscs.flatMap(s => {
+      if (!vigenteEn(s, elegido.anio, elegido.mes)) return [];
       const day = billingDayInMonth(s, elegido.anio, elegido.mes - 1);
       if (day === null || mesGastos.some(g => g.concepto === s.nombre && g.fecha && Number(g.fecha.split('-')[2]) === day)) return [];
       return [{ day, nombre: s.nombre, importe: s.importe, tipo: 'recurrente' as const }];
@@ -115,8 +116,8 @@ export default function InicioPersonalClient({ elegido, actual: mesHoy, opciones
         note={loading ? 'Cargando…' : hayMovimientos ? <IngresosGastos ingresos={ingresosMes} gastos={gastosMes} previo={previo} /> : enCurso ? 'Aún no hay movimientos este mes' : `Sin movimientos en ${mesNombre.toLowerCase()}`}
         href={`/personal/mes/${elegido.anio}/${elegido.mes}`}
         stats={[
-          { label: 'Presupuesto', value: v(formatEUR(presupuestoTotal)), tone: 'out', sub: `${presupuestoConceptos} conceptos al mes`, href: '/personal/presupuesto' },
-          { label: 'Recurrentes', value: v(formatEUR(totalMensualRecurrentes(suscs))), sub: `${suscs.length} activos · al mes`, href: '/personal/modulos/recurrentes' },
+          { label: 'Previsto', value: v(formatEUR(presupuestoTotal)), tone: 'out', sub: `${presupuestoConceptos} conceptos al mes`, href: '/personal/previsto' },
+          { label: 'Recurrentes', value: v(formatEUR(totalMensualRecurrentes(suscs))), sub: `${vigentes(suscs).length} activos · al mes`, href: '/personal/modulos/recurrentes' },
           { label: `Ahorro de ${mesNombre.toLowerCase()}`, value: v(formatEUR(actual?.aportado ?? 0)), tone: 'saving',
             sub: [(actual?.pendiente ?? 0) > 0 ? `${formatEUR(actual!.pendiente)} pendiente` : 'Aportado a huchas', (actual?.retirado ?? 0) > 0 ? `${formatEUR(actual!.retirado)} retirado` : ''].filter(Boolean).join(' · '), href: `/personal/mes/${elegido.anio}/${elegido.mes}` },
           { label: 'Total ahorrado', value: v(formatEUR(totalHuchas)), tone: 'saving',

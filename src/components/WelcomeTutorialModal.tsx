@@ -154,11 +154,11 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
       ),
     },
     {
-      titulo: 'Presupuesto',
+      titulo: 'Previsto',
       contenido: (
-        <PasoParte icon={<ReceiptIcon />} donde="Menú › Presupuesto">
-          <p>Es la base de todo: tus <strong>ingresos</strong> y <strong>gastos fijos</strong> de cada mes (alquiler, nómina, préstamos…), con su día de cobro, y el <strong>ahorro previsto</strong> para cada hucha.</p>
-          <p>Antes de añadirlos, crea tus <strong>categorías</strong> y <strong>bancos</strong> desde Presupuesto › Categorías y Bancos. Cada categoría lleva un icono y un color que verás en toda la app.</p>
+        <PasoParte icon={<ReceiptIcon />} donde="Menú › Previsto">
+          <p>Es la base de todo: tus <strong>ingresos</strong> y <strong>gastos fijos</strong> de cada mes (alquiler, nómina, seguros…), con su día de cobro, y el <strong>ahorro previsto</strong> para cada hucha.</p>
+          <p>Antes de añadirlos, crea tus <strong>categorías</strong> y <strong>bancos</strong> desde Ajustes › Categorías (en Personal, las cuentas están en Ajustes › Cuentas). Cada categoría lleva un icono y un color que verás en toda la app.</p>
         </PasoParte>
       ),
     },
@@ -166,7 +166,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
       titulo: 'Mes',
       contenido: (
         <PasoParte icon={<CalendarIcon />} donde="Menú › Mes">
-          <p>Al crear un mes puedes <strong>importar el Presupuesto</strong>: se rellena solo con tus fijos, tus recurrentes y el ahorro previsto.</p>
+          <p>Al crear un mes puedes <strong>importar el Previsto</strong>: se rellena solo con tus fijos, tus recurrentes y el ahorro previsto.</p>
           <p>Apuntas cada gasto con su fecha, categoría y banco, y marcas el <strong>check</strong> cuando ya ha venido. Con <strong>Importar</strong> subes el extracto del banco y lo apunta por ti.</p>
           <p>En el bloque <strong>Huchas</strong> apuntas lo que apartas o retiras. Toca cualquier línea para cambiarla o borrarla.</p>
         </PasoParte>
@@ -177,7 +177,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
       contenido: (
         <PasoParte icon={<ModulesIcon />} donde="Menú › Módulos">
           <p><strong>Huchas</strong>: tu dinero apartado, con su saldo y un objetivo opcional. Con el botón de <strong>movimientos</strong> de cada hucha ves, añades, cambias o borras sus aportaciones y retiradas de cualquier mes, también de los ya cerrados (con aviso).</p>
-          <p><strong>Recurrentes</strong>: pagos de cada mes, cada 2 meses, trimestre o año. Aparecen solos en el Presupuesto y en el Mes.</p>
+          <p><strong>Recurrentes</strong>: pagos de cada mes, cada 2 meses, trimestre o año, y los que terminan en una fecha, como un préstamo. Aparecen solos en el Previsto y en el Mes.</p>
           <p>En Hogar hay además <strong>Suministros</strong>, con las facturas de luz y agua: crea un recurrente con la categoría Luz o Agua y la factura real completa ese gasto en el Mes.</p>
         </PasoParte>
       ),
@@ -186,7 +186,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
       titulo: 'Avisos',
       contenido: (
         <PasoParte icon={<BellIcon />} donde="Menú › Avisos">
-          <p>Los <strong>próximos pagos</strong> de este mes y del siguiente, sacados del Presupuesto y de Recurrentes.</p>
+          <p>Los <strong>próximos pagos</strong> de este mes y del siguiente, sacados del Previsto y de Recurrentes.</p>
           <p>Activa las <strong>notificaciones</strong> y te avisamos en este dispositivo la víspera y el mismo día de cada pago.</p>
         </PasoParte>
       ),
@@ -218,7 +218,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
           </span>
           <p className="text-[15px] mt-4 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            Te recomendamos empezar por el Presupuesto. Puedes volver a ver esta guía cuando quieras desde Ayuda.
+            Te recomendamos empezar por el Previsto. Puedes volver a ver esta guía cuando quieras desde Ayuda.
           </p>
         </div>
       ),
@@ -235,7 +235,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
 
   function empezar() {
     onClose();
-    router.push('/personal/presupuesto');
+    router.push('/personal/previsto');
   }
 
   return (
@@ -244,7 +244,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
         <>
           {i > 0 && <Button onClick={() => setI(i - 1)}>Atrás</Button>}
           {ultimo
-            ? <Button variant="primary" onClick={empezar}>Ir al Presupuesto</Button>
+            ? <Button variant="primary" onClick={empezar}>Ir al Previsto</Button>
             : <Button variant="primary" onClick={() => setI(i + 1)}>{i === 0 ? 'Empezar' : 'Siguiente'}</Button>}
         </>
       }>

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sugerirIcono } from '@/lib/categoryIcons';
-import { getDb, convertirGastosAhorroPersonal } from '@/lib/db';
+import { getDb, convertirGastosAhorroPersonal, pasarFijosConVencimientoARecurrentes } from '@/lib/db';
 import { modoAhorro } from '@/lib/ahorro';
 import { getSession } from '@/lib/auth';
 
@@ -138,13 +138,13 @@ function runImport(
       if (existing) {
         bump('suscripciones');
         if (opts.overwrite) {
-          db.prepare('UPDATE personal_suscripciones SET importe = ?, cobro = ?, periodicidad = ?, meses = ?, comentario = ?, categoria = ?, banco = ? WHERE id = ?')
-            .run(s.importe, s.cobro ?? null, s.periodicidad, s.meses ?? null, s.comentario ?? null, s.categoria ?? null, s.banco ?? null, existing.id);
+          db.prepare('UPDATE personal_suscripciones SET importe = ?, cobro = ?, periodicidad = ?, meses = ?, comentario = ?, categoria = ?, banco = ?, fin = ?, aparte = ? WHERE id = ?')
+            .run(s.importe, s.cobro ?? null, s.periodicidad, s.meses ?? null, s.comentario ?? null, s.categoria ?? null, s.banco ?? null, s.fin ?? null, s.aparte ? 1 : 0, existing.id);
           importado++;
         }
       } else {
-        db.prepare('INSERT INTO personal_suscripciones (user_id, nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .run(userId, s.nombre, s.importe, s.cobro ?? null, s.periodicidad, s.meses ?? null, s.comentario ?? null, s.categoria ?? null, s.banco ?? null);
+        db.prepare('INSERT INTO personal_suscripciones (user_id, nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco, fin, aparte) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(userId, s.nombre, s.importe, s.cobro ?? null, s.periodicidad, s.meses ?? null, s.comentario ?? null, s.categoria ?? null, s.banco ?? null, s.fin ?? null, s.aparte ? 1 : 0);
         importado++;
       }
     }
@@ -306,7 +306,7 @@ function runImport(
       importado++;
     }
 
-    // ── Ahorro previsto del Presupuesto (dedup por hucha + concepto) ─────────
+    // ── Ahorro previsto del Previsto (dedup por hucha + concepto) ─────────
     for (const ap of ahorro_previsto as Array<Record<string, unknown>>) {
       const huchaId = huchaIdMap[ap.hucha_id as number];
       const importe = Number(ap.importe);
@@ -323,7 +323,7 @@ function runImport(
       }
     }
 
-    // ── Presupuesto auto (dedup por user_id+tipo) ────────────────────────
+    // ── Previsto auto (dedup por user_id+tipo) ────────────────────────
     for (const p of presupuesto_auto as Array<Record<string, unknown>>) {
       const existing = db.prepare('SELECT id FROM personal_presupuesto_auto WHERE user_id = ? AND tipo = ?').get(userId, p.tipo) as { id: number } | undefined;
       if (existing) {
@@ -338,6 +338,8 @@ function runImport(
     // Copias anteriores: el ahorro apuntado como gasto pasa a sus huchas
     convertirGastosAhorroPersonal(userId, db);
 
+    // Copias anteriores: los fijos con vencimiento pasan a Recurrentes con fecha de fin
+    pasarFijosConVencimientoARecurrentes(db);
     if (!opts.commit) throw new RollbackCheck();
   });
 

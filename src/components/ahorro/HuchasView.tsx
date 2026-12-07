@@ -102,7 +102,7 @@ function HuchaModal({ form, setForm, cuentas, onClose, onSave, saving }: {
               {form.fecha_objetivo && <button type="button" className="text-xs underline cursor-pointer" style={{ color: 'var(--text-muted)' }} onClick={() => setForm({ ...form, fecha_objetivo: '' })}>Quitar fecha</button>}
             </div>
             <MonthYearInput value={form.fecha_objetivo} onChange={v => setForm({ ...form, fecha_objetivo: v })} className="fm-input" ariaLabel="Fecha objetivo" years={years} />
-            <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>Con fecha, la app calcula cuánto aportar al mes y lo lleva al Presupuesto.</p>
+            <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>Con fecha, la app calcula cuánto aportar al mes y lo lleva al Previsto.</p>
           </div>
         </>}
         <button type="submit" hidden />

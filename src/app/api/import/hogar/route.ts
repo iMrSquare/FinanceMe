@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sugerirIcono } from '@/lib/categoryIcons';
-import { convertirGastosAhorro, getDb } from '@/lib/db';
+import { convertirGastosAhorro, getDb, pasarFijosConVencimientoARecurrentes } from '@/lib/db';
 import { modoAhorro } from '@/lib/ahorro';
 import { parseRegistroTipo } from '@/lib/recurrentes';
 import { getSession } from '@/lib/auth';
@@ -246,7 +246,7 @@ function runImport(
       importado++;
     }
 
-    // ── Ahorro previsto del Presupuesto (dedup por hucha + concepto) ─────────
+    // ── Ahorro previsto del Previsto (dedup por hucha + concepto) ─────────
     for (const ap of ahorro_previsto as Array<Record<string, unknown>>) {
       const huchaId = huchaIdMap[ap.hucha_id as number];
       const importe = Number(ap.importe);
@@ -263,7 +263,7 @@ function runImport(
       }
     }
 
-    // ── Presupuesto auto (dedup por tipo) ─────────────────────────────────
+    // ── Previsto auto (dedup por tipo) ─────────────────────────────────
     for (const p of presupuesto_auto as Array<Record<string, unknown>>) {
       const existing = db.prepare('SELECT id FROM presupuesto_auto WHERE tipo = ?').get(p.tipo) as { id: number } | undefined;
       if (existing) {
@@ -281,13 +281,13 @@ function runImport(
       if (existing) {
         bump('hogar_recurrentes');
         if (opts.overwrite) {
-          db.prepare('UPDATE hogar_recurrentes SET importe = ?, cobro = ?, periodicidad = ?, meses = ?, comentario = ?, categoria = ?, banco = ?, registro_tipo = ? WHERE id = ?')
-            .run(r.importe ?? 0, r.cobro ?? null, r.periodicidad ?? 'mensual', r.meses ?? null, r.comentario ?? null, r.categoria ?? null, r.banco ?? null, parseRegistroTipo(r.registro_tipo), existing.id);
+          db.prepare('UPDATE hogar_recurrentes SET importe = ?, cobro = ?, periodicidad = ?, meses = ?, comentario = ?, categoria = ?, banco = ?, registro_tipo = ?, fin = ?, aparte = ? WHERE id = ?')
+            .run(r.importe ?? 0, r.cobro ?? null, r.periodicidad ?? 'mensual', r.meses ?? null, r.comentario ?? null, r.categoria ?? null, r.banco ?? null, parseRegistroTipo(r.registro_tipo), r.fin ?? null, r.aparte ? 1 : 0, existing.id);
           importado++;
         }
       } else {
-        db.prepare('INSERT INTO hogar_recurrentes (nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco, registro_tipo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .run(r.nombre, r.importe ?? 0, r.cobro ?? null, r.periodicidad ?? 'mensual', r.meses ?? null, r.comentario ?? null, r.categoria ?? null, r.banco ?? null, parseRegistroTipo(r.registro_tipo));
+        db.prepare('INSERT INTO hogar_recurrentes (nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco, registro_tipo, fin, aparte) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(r.nombre, r.importe ?? 0, r.cobro ?? null, r.periodicidad ?? 'mensual', r.meses ?? null, r.comentario ?? null, r.categoria ?? null, r.banco ?? null, parseRegistroTipo(r.registro_tipo), r.fin ?? null, r.aparte ? 1 : 0);
         importado++;
       }
     }
@@ -295,6 +295,8 @@ function runImport(
     // Copias anteriores: el ahorro apuntado como gasto pasa a ser aportación a una hucha
     convertirGastosAhorro(db);
 
+    // Copias anteriores: los fijos con vencimiento pasan a Recurrentes con fecha de fin
+    pasarFijosConVencimientoARecurrentes(db);
     if (!opts.commit) throw new RollbackCheck();
   });
 

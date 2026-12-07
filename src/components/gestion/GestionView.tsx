@@ -447,20 +447,20 @@ function Bancos({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
 export default function GestionView({ scope, canEdit = true }: { scope: Scope; canEdit?: boolean }) {
   return (
     <div>
-      <Link href={`/${scope}/presupuesto`} className="inline-flex lg:hidden items-center gap-1.5 mb-3 text-sm font-medium min-h-11 hover:underline" style={{ color: 'var(--text-secondary)' }}>
+      <Link href={`/${scope}/previsto`} className="inline-flex lg:hidden items-center gap-1.5 mb-3 text-sm font-medium min-h-11 hover:underline" style={{ color: 'var(--text-secondary)' }}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
-        Volver a Presupuesto
+        Volver a Previsto
       </Link>
       {scope === 'personal' ? (
         <>
           {/* En Personal los bancos son Cuentas, con su propia página */}
-          <PageHeader title="Categorías" subtitle="Agrupa tus categorías; las usan el Presupuesto, el Mes y las Estadísticas"
+          <PageHeader title="Categorías" subtitle="Agrupa tus categorías; las usan el Previsto, el Mes y las Estadísticas"
             actions={<Button href="/personal/cuentas">Cuentas</Button>} />
           <div className="max-w-4xl"><Categorias scope={scope} canEdit={canEdit} /></div>
         </>
       ) : (
         <>
-          <PageHeader title="Categorías y Bancos" subtitle="Agrupa tus categorías; las usan el Presupuesto, el Mes y las Estadísticas" />
+          <PageHeader title="Categorías y Bancos" subtitle="Agrupa tus categorías; las usan el Previsto, el Mes y las Estadísticas" />
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
             <div className="xl:col-span-2"><Categorias scope={scope} canEdit={canEdit} /></div>
             <Bancos scope={scope} canEdit={canEdit} />

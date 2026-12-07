@@ -13,7 +13,26 @@ export interface RecurrenteLike {
   banco?: string | null;
   /** 'luz' o 'agua' si el importe real lo pone un Registro (solo Hogar) */
   registro_tipo?: RegistroTipo | null;
+  /** Fecha de fin (AAAA-MM-DD): se cobra hasta su mes incluido; después queda «Terminado» */
+  fin?: string | null;
+  /** 1 = va al Mes en su propia línea, con su categoría y cuenta, aunque el resto vaya sumado */
+  aparte?: number | null;
 }
+
+/** ¿Sigue cobrándose en ese mes (1-12)? Vale todo el mes de su fecha de fin */
+export function vigenteEn(r: Pick<RecurrenteLike, 'fin'>, anio: number, mes: number): boolean {
+  if (!r.fin) return true;
+  const [fa, fm] = r.fin.split('T')[0].split('-').map(Number);
+  return anio * 12 + mes <= fa * 12 + fm;
+}
+
+/** Ya pasó el mes de su fecha de fin: no va al Mes, al Previsto ni a los avisos */
+export function terminado(r: Pick<RecurrenteLike, 'fin'>, hoy = new Date()): boolean {
+  return !vigenteEn(r, hoy.getFullYear(), hoy.getMonth() + 1);
+}
+
+/** Los que siguen activos este mes */
+export const vigentes = <T extends Pick<RecurrenteLike, 'fin'>>(items: T[], hoy = new Date()): T[] => items.filter(r => !terminado(r, hoy));
 
 export interface RecurrentesConfig {
   banco: string | null;
@@ -42,14 +61,15 @@ export function roundUp5(n: number): number {
   return Math.ceil(n / 5) * 5;
 }
 
+/** Lo que cuestan al mes los recurrentes activos (los terminados no cuentan) */
 export function totalMensualRecurrentes(items: RecurrenteLike[]): number {
-  return items.reduce((s, r) => s + monthlyEquivalent(r), 0);
+  return vigentes(items).reduce((s, r) => s + monthlyEquivalent(r), 0);
 }
 
-/** Recurrentes que se completan con un Registro: van siempre en su propia línea, nunca dentro del total */
-export const vaAparte = (r: RecurrenteLike) => !!r.registro_tipo;
+/** Los que se completan con un Registro o marcados «en su propia línea»: nunca van dentro del total */
+export const vaAparte = (r: RecurrenteLike) => !!r.registro_tipo || !!r.aparte;
 
-/** Importe que los recurrentes aportan al Presupuesto mensual según la configuración */
+/** Importe que los recurrentes aportan al Previsto mensual según la configuración */
 export function importeVirtualRecurrentes(items: RecurrenteLike[], cfg: RecurrentesConfig): number {
   const real = totalMensualRecurrentes(items);
   if (real <= 0) return 0;
@@ -88,13 +108,15 @@ function lineasDesglosadas(items: RecurrenteLike[], cfg: RecurrentesConfig, anio
 }
 
 /** Líneas que se crean en un Mes (mes 1-12) a partir de los recurrentes */
-export function lineasRecurrentesMes(items: RecurrenteLike[], cfg: RecurrentesConfig, anio: number, mes: number, conceptoTotal = 'Recurrentes'): LineaMes[] {
+export function lineasRecurrentesMes(todos: RecurrenteLike[], cfg: RecurrentesConfig, anio: number, mes: number, conceptoTotal = 'Recurrentes'): LineaMes[] {
+  // Los que ya terminaron antes de ese mes no se cobran
+  const items = todos.filter(r => vigenteEn(r, anio, mes));
   if (cfg.desglose) return lineasDesglosadas(items, cfg, anio, mes);
 
-  // Modo total: una sola línea con el resto; los que completa un Registro van aparte
+  // Modo total: una sola línea con el resto; los que completa un Registro o van en su línea, aparte
   const lineas: LineaMes[] = [];
   const resto = items.filter(r => !vaAparte(r));
-  const real = totalMensualRecurrentes(resto);
+  const real = resto.reduce((s, r) => s + monthlyEquivalent(r), 0);
   if (real > 0) {
     const redondea = (cfg.redondeo ?? 1) === 1;
     lineas.push({
@@ -137,7 +159,19 @@ export function parseRecurrenteBody(body: Record<string, unknown>) {
     categoria: typeof body.categoria === 'string' && body.categoria ? body.categoria : null,
     banco: typeof body.banco === 'string' && body.banco ? body.banco : null,
     registro_tipo: parseRegistroTipo(body.registro_tipo),
+    fin: parseFin(body.fin),
+    aparte: body.aparte === true || body.aparte === 1 ? 1 : 0,
   };
+}
+
+/** Fecha de fin: AAAA-MM-DD (o AAAA-MM, que es el último día de ese mes); null si no hay */
+function parseFin(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const m = /^(\d{4})-(\d{2})$/.exec(v);
+  if (!m) return null;
+  const ultimo = new Date(Number(m[1]), Number(m[2]), 0).getDate();
+  return `${v}-${String(ultimo).padStart(2, '0')}`;
 }
 
 export const REGISTRO_TIPOS = ['luz', 'agua'] as const;
