@@ -25,7 +25,7 @@ export interface AutoRow {
   cobroTexto?: string;
   registro_tipo?: RegistroTipo | null;
 }
-export interface IngresoFijoRow { id: number; concepto: string; comentario: string | null; importe: number }
+export interface IngresoFijoRow { id: number; concepto: string; comentario: string | null; importe: number; /** Cuenta donde se cobra (Personal) */ banco?: string | null }
 
 type Key = 'concepto' | 'importe' | 'categoria' | 'banco' | 'cobro';
 export const diaCobro = (c: string | null): number | null => {
@@ -127,7 +127,7 @@ export default function PresupuestoView(p: Props) {
     <div>
       <PageHeader
         title="Previsto"
-        subtitle="Gastos e ingresos fijos que se importan al crear cada mes"
+        subtitle="Lo que entra y sale cada mes, y lo que apartas para ahorrar; se copia en cada Mes nuevo"
         actions={<>
           {p.onGestion && (
             <button type="button" className="fm-res-btn" onClick={p.onGestion} aria-label={p.scope === 'personal' ? 'Categorías' : 'Categorías y Bancos'}><SettingsIcon /><span>{p.scope === 'personal' ? 'Categorías' : 'Categorías y Bancos'}</span></button>
@@ -302,6 +302,7 @@ export default function PresupuestoView(p: Props) {
               <thead>
                 <tr>
                   <th>Concepto</th>
+                  {p.scope === 'personal' && <th>Cuenta</th>}
                   <th className="fm-num">Importe</th>
                   {p.canEdit && <th style={{ width: 96 }} aria-label="Acciones" />}
                 </tr>
@@ -313,6 +314,7 @@ export default function PresupuestoView(p: Props) {
                       <span className="font-medium">{i.concepto}</span>
                       {i.comentario && <span className="block text-[13px] truncate max-w-xs" style={{ color: 'var(--text-muted)' }}>{i.comentario}</span>}
                     </td>
+                    {p.scope === 'personal' && <td>{i.banco ? <BankChip nombre={i.banco} color={banco(i.banco)?.color} /> : <span style={{ color: 'var(--text-muted)' }}>—</span>}</td>}
                     <td className="fm-num text-money-in">{formatEUR(i.importe)}</td>
                     {p.canEdit && (
                       <td>
@@ -331,7 +333,12 @@ export default function PresupuestoView(p: Props) {
                 <>
                   <span className="fm-list-body">
                     <span className="fm-list-title">{i.concepto}</span>
-                    {i.comentario && <span className="fm-list-meta">{i.comentario}</span>}
+                    {(i.comentario || i.banco) && (
+                      <span className="fm-list-meta">
+                        {i.banco && <BankChip nombre={i.banco} color={banco(i.banco)?.color} />}
+                        {i.comentario && <span>{i.comentario}</span>}
+                      </span>
+                    )}
                   </span>
                   <span className="fm-list-amount text-money-in">{formatEUR(i.importe)}</span>
                 </>

@@ -61,7 +61,7 @@ export default function PresupuestoClient() {
   autos.push(...filasRecurrentes(recurrentes, recCfg, 'suscripciones'));
 
   const fijos: FijoRow[] = gastos.map(g => ({ id: g.id, concepto: g.gasto, comentario: g.comentario, importe: g.importe, categoria: g.categoria, banco: g.banco, cobro: g.cobro, vencimiento: g.vencimiento }));
-  const ingresosRows: IngresoFijoRow[] = ingresos.map(i => ({ id: i.id, concepto: i.concepto, comentario: i.comentario, importe: i.importe }));
+  const ingresosRows: IngresoFijoRow[] = ingresos.map(i => ({ id: i.id, concepto: i.concepto, comentario: i.comentario, importe: i.importe, banco: i.banco }));
 
   async function guardarFijo() {
     if (!fijoForm) return;
