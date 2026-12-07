@@ -1,6 +1,9 @@
-import { redirect } from 'next/navigation';
+import { getSession, canEdit } from '@/lib/auth';
+import PresupuestoMesView from '@/components/presupuestoMes/PresupuestoMesView';
 
-// El Presupuesto pasó a llamarse Previsto (v0.2.0): los enlaces antiguos llevan allí
-export default function Page() {
-  redirect('/hogar/previsto');
+export const metadata = { title: 'Hogar · Presupuesto' };
+
+export default async function PresupuestoHogarPage() {
+  const session = await getSession();
+  return <PresupuestoMesView scope="hogar" canEdit={canEdit(session?.role ?? 'visor')} />;
 }

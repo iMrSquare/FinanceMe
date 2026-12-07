@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getDb } from '@/lib/db';
+import { getDb, HOGAR } from '@/lib/db';
+import { exportarPresupuesto } from '@/lib/presupuestoCategorias';
 import { getSession } from '@/lib/auth';
 import { APP_VERSION } from '@/lib/constants';
 
@@ -32,6 +33,7 @@ export async function GET() {
       ahorro_previsto: db.prepare('SELECT * FROM ahorro_previsto ORDER BY orden, id').all(),
       presupuesto_auto: db.prepare('SELECT * FROM presupuesto_auto ORDER BY id').all(),
       hogar_recurrentes: db.prepare('SELECT * FROM hogar_recurrentes ORDER BY id').all(),
+      presupuesto_categorias: exportarPresupuesto(HOGAR),
     },
   };
 

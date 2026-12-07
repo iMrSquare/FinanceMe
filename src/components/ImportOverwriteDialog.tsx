@@ -16,6 +16,8 @@ const LABELS: Record<string, string> = {
   huchas: 'Huchas',
   hucha_movimientos: 'Movimientos de huchas',
   ahorro_previsto: 'Ahorro previsto',
+  transferencias: 'Transferencias',
+  presupuesto_categorias: 'Presupuesto por categoría',
   meses: 'Meses',
   gastos_mes: 'Meses con gastos registrados',
   ingresos_mes: 'Meses con ingresos registrados',

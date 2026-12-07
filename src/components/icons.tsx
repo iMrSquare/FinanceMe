@@ -236,6 +236,15 @@ export function TargetIcon({ className = base }: P) {
   );
 }
 
+export function PieIcon({ className = base }: P) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M21 12A9 9 0 1 1 12 3v9z"/>
+      <path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/>
+    </svg>
+  );
+}
+
 export function ClipboardIcon({ className = base }: P) {
   return (
     <svg className={className} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true">

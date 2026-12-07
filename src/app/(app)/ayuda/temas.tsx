@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import {
   BankIcon, BellIcon, BoltIcon, CalendarIcon, GridIcon, HelpIcon, HomeIcon, LockIcon, PiggyIcon,
-  ReceiptIcon, RepeatIcon, SettingsIcon, ShieldIcon, TargetIcon, UploadIcon,
+  PieIcon, ReceiptIcon, RepeatIcon, SettingsIcon, ShieldIcon, TargetIcon, UploadIcon,
 } from '@/components/icons';
 
 const ChartIcon = ({ className }: { className?: string }) => (
@@ -55,7 +55,7 @@ export const GRUPOS: Grupo[] = [
           {
             titulo: 'El menú',
             lista: [
-              'Arriba, **Resumen**, **Mes** y **Previsto**: lo que usarás cada día.',
+              'Arriba, **Resumen**, **Mes**, **Previsto** y **Presupuesto**: lo que usarás cada día.',
               '**Módulos**: Huchas, Recurrentes y, en Hogar, Suministros.',
               '**Ajustes**: Estadísticas, Categorías y, en Personal, Cuentas (en Hogar, Categorías y bancos).',
               'Abajo, **Avisos**, **Configuración** y esta **Ayuda**. El botón junto al logo contrae el menú y deja solo los iconos.',
@@ -120,6 +120,22 @@ export const GRUPOS: Grupo[] = [
             parrafos: [
               'El ahorro no es un gasto. En **Ahorro previsto** indicas cuánto quieres apartar cada mes en cada hucha. Al crear el Mes entra como aportación **pendiente**, que marcas cuando la haces.',
               'Arriba ves cuánto **queda en cuenta** tras los gastos fijos y el ahorro previsto.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'presupuesto-categorias',
+        titulo: 'Presupuesto',
+        resumen: 'Cuánto quieres gastar como máximo en cada categoría, mes a mes.',
+        icono: PieIcon,
+        bloques: [
+          {
+            parrafos: [
+              'En el **Presupuesto** pones un importe máximo a las categorías que quieras controlar (comida, ocio, ropa…) para cada mes. Al lado ves lo que llevas gastado en el Mes con esa categoría, una barra y lo que **queda** o cuánto **te pasas**.',
+              'Las categorías salen por grupos, como en Categorías. Las tratadas como transferencia o ignoradas no entran. Para quitar el presupuesto de una categoría, deja su importe vacío.',
+              'Con **Copiar mes anterior** traes los importes del último mes que tenga presupuesto. Si el mes ya tiene alguno, te pregunta antes de sustituirlos.',
+              'No confundirlo con el **Previsto**: el Previsto son tus ingresos y gastos fijos, que se copian en cada Mes; el Presupuesto es un límite para lo que gastas en cada categoría.',
             ],
           },
         ],

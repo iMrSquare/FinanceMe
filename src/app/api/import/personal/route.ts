@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { sugerirIcono } from '@/lib/categoryIcons';
 import { getDb, convertirGastosAhorroPersonal, pasarFijosConVencimientoARecurrentes } from '@/lib/db';
 import { modoAhorro } from '@/lib/ahorro';
+import { importarPresupuesto } from '@/lib/presupuestoCategorias';
 import { getSession } from '@/lib/auth';
 
 // Lanzada al final de una pasada en modo "check" para forzar que better-sqlite3
@@ -24,7 +25,7 @@ function runImport(
     categorias = [], categoria_grupos = [], bancos = [], gastos_fijos = [], ingresos_fijos = [], suscripciones = [],
     ahorro = [], ahorro_mes = [], ahorro_objetivos = [],
     meses = [], gastos_mes = [], ingresos_mes = [], presupuesto_auto = [],
-    huchas = [], hucha_movimientos = [], ahorro_previsto = [], transferencias = [],
+    huchas = [], hucha_movimientos = [], ahorro_previsto = [], transferencias = [], presupuesto_categorias = [],
   } = data;
 
   const db = getDb();
@@ -340,6 +341,11 @@ function runImport(
 
     // Copias anteriores: los fijos con vencimiento pasan a Recurrentes con fecha de fin
     pasarFijosConVencimientoARecurrentes(db);
+
+    // ── Presupuesto por categoría y mes (por nombre de categoría) ─────────
+    const [presImp, presDup] = importarPresupuesto({ userId }, presupuesto_categorias, opts.overwrite);
+    importado += presImp;
+    for (let i = 0; i < presDup; i++) bump('presupuesto_categorias');
     if (!opts.commit) throw new RollbackCheck();
   });
 

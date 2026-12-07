@@ -839,6 +839,25 @@ function runMigrations(db: Database.Database) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS idx_ptransf_user ON personal_transferencias(user_id, fecha);
+
+    -- v0.2.0: Presupuesto por categoría y mes (lo que se quiere gastar como máximo)
+    CREATE TABLE IF NOT EXISTS presupuesto_categorias (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      anio INTEGER NOT NULL,
+      mes INTEGER NOT NULL,
+      categoria_id INTEGER NOT NULL REFERENCES categorias(id) ON DELETE CASCADE,
+      importe REAL NOT NULL,
+      UNIQUE(anio, mes, categoria_id)
+    );
+    CREATE TABLE IF NOT EXISTS personal_presupuesto_categorias (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      anio INTEGER NOT NULL,
+      mes INTEGER NOT NULL,
+      categoria_id INTEGER NOT NULL REFERENCES personal_categorias(id) ON DELETE CASCADE,
+      importe REAL NOT NULL,
+      UNIQUE(user_id, anio, mes, categoria_id)
+    );
   `);
   if (!db.prepare("SELECT value FROM app_settings WHERE key = 'cuentas_v1'").get()) {
     db.transaction(() => {

@@ -3,8 +3,9 @@ import { getSession } from '@/lib/auth';
 import { getHuchas, getPersonalSuscripciones } from '@/lib/db';
 import { getResumenCuentas } from '@/lib/cuentas';
 import { totalMensualRecurrentes, vigentes } from '@/lib/recurrentes';
+import { getPresupuestoMes } from '@/lib/presupuestoCategorias';
 import ModulosHub, { type Modulo } from '@/components/modulos/ModulosHub';
-import { BankIcon, PiggyIcon, RepeatIcon } from '@/components/icons';
+import { BankIcon, PiggyIcon, PieIcon, RepeatIcon } from '@/components/icons';
 
 export const metadata = { title: 'Personal · Módulos' };
 
@@ -18,7 +19,18 @@ export default async function PersonalModulosPage() {
   const huchas = getHuchas({ userId: session.id });
 
   const cuentas = getResumenCuentas(session.id);
+  const hoy = new Date();
+  const pres = getPresupuestoMes({ userId: session.id }, hoy.getFullYear(), hoy.getMonth() + 1).categorias.filter(c => c.importe != null);
+  const quedaPres = pres.reduce((s, c) => s + (c.importe ?? 0) - c.gastado, 0);
   const modulos: Modulo[] = [
+    {
+      href: '/personal/presupuesto',
+      titulo: 'Presupuesto',
+      descripcion: 'Cuánto gastar como máximo en cada categoría, mes a mes.',
+      dato: pres.length ? `${pres.length} categoría${pres.length !== 1 ? 's' : ''} · quedan ${fmt(quedaPres)} este mes` : 'Sin presupuesto este mes',
+      icon: <PieIcon className="w-5 h-5" />,
+      color: 'var(--accent-mode)',
+    },
     {
       href: '/personal/cuentas',
       titulo: 'Cuentas',

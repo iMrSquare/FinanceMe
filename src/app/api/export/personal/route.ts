@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
+import { exportarPresupuesto } from '@/lib/presupuestoCategorias';
 import { getSession } from '@/lib/auth';
 import { APP_VERSION } from '@/lib/constants';
 
@@ -42,6 +43,7 @@ export async function GET() {
         SELECT ap.* FROM personal_ahorro_previsto ap JOIN personal_huchas h ON h.id = ap.hucha_id
         WHERE h.user_id = ? ORDER BY ap.orden, ap.id
       `).all(userId),
+      presupuesto_categorias: exportarPresupuesto({ userId }),
     },
   };
 
