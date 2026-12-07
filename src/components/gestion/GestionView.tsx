@@ -15,7 +15,6 @@ import { sugerirIcono } from '@/lib/categoryIcons';
 
 type Scope = 'personal' | 'hogar';
 
-interface Banco { id: number; nombre: string; color: string }
 interface Cat {
   id: number; nombre: string; color: string; icono?: string | null;
   grupo_id?: number | null; oculta?: number; transferencia?: number; ignorar?: number; sistema?: string | null;
@@ -354,96 +353,6 @@ function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
   );
 }
 
-// ── Bancos ────────────────────────────────────────────────────────────────
-
-function Bancos({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
-  const r = rutas(scope);
-  const toast = useToast();
-  const [items, setItems] = useState<Banco[] | null>(null);
-  const [form, setForm] = useState<{ id?: number; nombre: string; color: string } | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [borrar, setBorrar] = useState<Banco | null>(null);
-
-  const cargar = useCallback(() => fetch(r.bancos).then(json).then(data => setItems(Array.isArray(data) ? data : [])), [r.bancos]);
-  useEffect(() => { cargar(); }, [cargar]);
-
-  async function guardar() {
-    if (!form) return;
-    setSaving(true);
-    const body = { nombre: form.nombre.trim(), color: form.color, ...(scope === 'hogar' ? { tipo: 'prestamo' } : {}) };
-    const crear = scope === 'personal' ? r.bancos : '/api/categorias';
-    const res = await enviar(form.id ? r.banco(form.id) : crear, form.id ? 'PUT' : 'POST', body);
-    setSaving(false);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      toast(err.error ?? 'No se pudo guardar', 'error');
-      return;
-    }
-    toast('Banco guardado');
-    setForm(null);
-    cargar();
-  }
-
-  async function eliminar(item: Banco) {
-    await enviar(r.banco(item.id), 'DELETE');
-    setBorrar(null);
-    toast('Banco eliminado');
-    cargar();
-  }
-
-  const nuevo = () => setForm({ nombre: '', color: PALETA[0] });
-
-  return (
-    <section className="fm-card fm-section" aria-labelledby="gestion-bancos">
-      <div className="fm-section-head">
-        <h2 id="gestion-bancos" className="fm-section-title">
-          Bancos
-          {items && <span className="text-sm font-normal" style={{ color: 'var(--text-muted)' }}>{items.length}</span>}
-        </h2>
-        {canEdit && <Button size="sm" variant="add" icon={<Plus aria-hidden="true" />} onClick={nuevo}>Nuevo</Button>}
-      </div>
-      {items === null ? <SkeletonRows rows={4} /> : items.length === 0 ? (
-        <EmptyState title="Sin bancos" text="Añade los bancos o tarjetas con los que pagas."
-          action={canEdit ? <Button variant="primary" icon={<Plus aria-hidden="true" />} onClick={nuevo}>Nuevo banco</Button> : undefined} />
-      ) : (
-        <ul className="fm-list fm-list-always">
-          {items.map(i => (
-            <li key={i.id}>
-              <div className="fm-list-item">
-                <CategoryBadge color={i.color} bank />
-                <span className="fm-list-body"><span className="fm-list-title">{i.nombre}</span></span>
-                {canEdit && (
-                  <span className="flex gap-0.5">
-                    <IconButton label={`Editar ${i.nombre}`} onClick={() => setForm({ id: i.id, nombre: i.nombre, color: i.color })}><PencilIcon /></IconButton>
-                    <IconButton label={`Eliminar ${i.nombre}`} onClick={() => setBorrar(i)} className="hover:!text-money-out"><TrashIcon /></IconButton>
-                  </span>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {form && (
-        <Modal title={form.id ? 'Editar banco' : 'Nuevo banco'} onClose={() => setForm(null)} width="440px"
-          footer={<>
-            <Button onClick={() => setForm(null)}>Cancelar</Button>
-            <Button variant="primary" onClick={guardar} disabled={saving || !form.nombre.trim()}>{saving ? 'Guardando…' : 'Guardar'}</Button>
-          </>}>
-          <form onSubmit={e => { e.preventDefault(); guardar(); }}>
-            <Vista color={form.color} icono={null} nombre={form.nombre} bank />
-            <div className="mb-4">
-              <label htmlFor="b-nombre" className="fm-label">Nombre</label>
-              <input id="b-nombre" className="fm-input" value={form.nombre} placeholder="Ej: BBVA" onChange={e => setForm({ ...form, nombre: e.target.value })} />
-            </div>
-            <SelectorColor color={form.color} onChange={color => setForm({ ...form, color })} />
-          </form>
-        </Modal>
-      )}
-      {borrar && <ConfirmDialog message={`¿Eliminar «${borrar.nombre}»?`} onConfirm={() => eliminar(borrar)} onCancel={() => setBorrar(null)} />}
-    </section>
-  );
-}
-
 export default function GestionView({ scope, canEdit = true }: { scope: Scope; canEdit?: boolean }) {
   return (
     <div>
@@ -451,21 +360,11 @@ export default function GestionView({ scope, canEdit = true }: { scope: Scope; c
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
         Volver a Previsto
       </Link>
-      {scope === 'personal' ? (
-        <>
-          {/* En Personal los bancos son Cuentas, con su propia página */}
-          <PageHeader title="Categorías" subtitle="Clasifica tus gastos en grupos y categorías para seguirlos en el Mes, el Presupuesto y las Estadísticas" />
-          <Categorias scope={scope} canEdit={canEdit} />
-        </>
-      ) : (
-        <>
-          <PageHeader title="Categorías y Bancos" subtitle="Clasifica los gastos de la casa en grupos y categorías, y apunta los bancos con los que pagáis" />
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
-            <div className="xl:col-span-2"><Categorias scope={scope} canEdit={canEdit} /></div>
-            <Bancos scope={scope} canEdit={canEdit} />
-          </div>
-        </>
-      )}
+      {/* Los bancos son Cuentas, con su propia página */}
+      <PageHeader title="Categorías" subtitle={scope === 'personal'
+        ? 'Clasifica tus gastos en grupos y categorías para seguirlos en el Mes, el Presupuesto y las Estadísticas'
+        : 'Clasifica los gastos de la casa en grupos y categorías para seguirlos en el Mes, el Presupuesto y las Estadísticas'} />
+      <Categorias scope={scope} canEdit={canEdit} />
     </div>
   );
 }

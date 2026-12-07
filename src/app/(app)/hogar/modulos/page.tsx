@@ -1,8 +1,9 @@
 import { HOGAR, getHuchas, getHogarRecurrentes, getRegistroAgua, getRegistroLuz } from '@/lib/db';
+import { getResumenCuentas } from '@/lib/cuentas';
 import { totalMensualRecurrentes, vigentes } from '@/lib/recurrentes';
 import { getPresupuestoMes } from '@/lib/presupuestoCategorias';
 import ModulosHub, { type Modulo } from '@/components/modulos/ModulosHub';
-import { ClipboardIcon, PiggyIcon, PieIcon, RepeatIcon } from '@/components/icons';
+import { BankIcon, ClipboardIcon, PiggyIcon, PieIcon, RepeatIcon } from '@/components/icons';
 
 export const metadata = { title: 'Hogar · Módulos' };
 
@@ -14,6 +15,7 @@ export default async function HogarModulosPage() {
   const huchas = getHuchas();
   const nRegistros = getRegistroLuz().filter(r => r.anio === anio).length + getRegistroAgua().filter(r => r.anio === anio).length;
 
+  const cuentas = getResumenCuentas(HOGAR);
   const hoy = new Date();
   const pres = getPresupuestoMes(HOGAR, hoy.getFullYear(), hoy.getMonth() + 1).categorias.filter(c => c.importe != null);
   const quedaPres = pres.reduce((s, c) => s + (c.importe ?? 0) - c.gastado, 0);
@@ -25,6 +27,14 @@ export default async function HogarModulosPage() {
       dato: pres.length ? `${pres.length} categoría${pres.length !== 1 ? 's' : ''} · quedan ${fmt(quedaPres)} este mes` : 'Sin presupuesto este mes',
       icon: <PieIcon className="w-5 h-5" />,
       color: 'var(--accent-mode)',
+    },
+    {
+      href: '/hogar/cuentas',
+      titulo: 'Cuentas',
+      descripcion: 'El saldo de cada cuenta de la casa, sus movimientos y transferencias.',
+      dato: cuentas.length ? `${cuentas.length} cuenta${cuentas.length !== 1 ? 's' : ''} · ${fmt(cuentas.reduce((s, c) => s + c.saldo_actual, 0))}` : 'Sin cuentas',
+      icon: <BankIcon className="w-5 h-5" />,
+      color: 'var(--accent-hogar)',
     },
     {
       href: '/hogar/modulos/registros',

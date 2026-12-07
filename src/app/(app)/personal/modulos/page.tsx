@@ -18,7 +18,7 @@ export default async function PersonalModulosPage() {
   const recurrentes = vigentes(getPersonalSuscripciones(session.id));
   const huchas = getHuchas({ userId: session.id });
 
-  const cuentas = getResumenCuentas(session.id);
+  const cuentas = getResumenCuentas({ userId: session.id });
   const hoy = new Date();
   const pres = getPresupuestoMes({ userId: session.id }, hoy.getFullYear(), hoy.getMonth() + 1).categorias.filter(c => c.importe != null);
   const quedaPres = pres.reduce((s, c) => s + (c.importe ?? 0) - c.gastado, 0);

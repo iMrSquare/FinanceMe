@@ -16,7 +16,7 @@ import { GastoFormModal, IngresoFormModal, gastoVacio, ingresoVacio, type GastoF
 import { formatEUR, formatFechaCorta } from '@/lib/format';
 import {
   ModalCuenta, ModalTransferencia, TIPO_LABEL, cuentaAForm, guardarCuenta, guardarTransferencia, transfVacia, enviar, hoyIso, useGuardando,
-  type Cuenta, type FormCuenta, type FormTransf,
+  type Ambito, type Cuenta, type FormCuenta, type FormTransf,
 } from './comunes';
 
 Chart.register(LineController, LineElement, PointElement, CategoryScale, LinearScale, Tooltip, Filler);
@@ -90,7 +90,7 @@ function GraficaSaldo({ puntos, color }: { puntos: { fecha: string; saldo: numbe
   );
 }
 
-export default function CuentaDetalle({ id }: { id: number }) {
+export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }: { id: number; scope?: Ambito; canEdit?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const [datos, setDatos] = useState<Detalle | null>(null);
@@ -106,10 +106,11 @@ export default function CuentaDetalle({ id }: { id: number }) {
   const { saving, conGuardando } = useGuardando();
 
   const cargar = useCallback(() => Promise.all([
-    fetch(`/api/personal/cuentas/${id}`).then(async r => { if (r.status === 404) { setNoExiste(true); return; } const d = await r.json(); if (d?.cuenta) setDatos(d); }),
-    fetch('/api/personal/bancos').then(r => r.json()).then(d => Array.isArray(d) && setCuentas(d)),
-    fetch('/api/personal/categorias').then(r => r.json()).then(d => Array.isArray(d) && setCategorias(d)),
-  ]).catch(() => {}), [id]);
+    fetch(`/api/${scope}/cuentas/${id}`).then(async r => { if (r.status === 404) { setNoExiste(true); return; } const d = await r.json(); if (d?.cuenta) setDatos(d); }),
+    fetch(`/api/${scope}/bancos`).then(r => r.json()).then(d => Array.isArray(d) && setCuentas(d)),
+    // Apuntar gastos e ingresos desde la cuenta solo en Personal (en Hogar se apuntan en el Mes)
+    scope === 'personal' ? fetch('/api/personal/categorias').then(r => r.json()).then(d => Array.isArray(d) && setCategorias(d)) : null,
+  ]).catch(() => {}), [id, scope]);
   useEffect(() => { cargar(); }, [cargar]);
 
   const desde = inicioPeriodo(periodo);
@@ -130,7 +131,7 @@ export default function CuentaDetalle({ id }: { id: number }) {
     return (
       <div>
         <PageHeader title="Cuenta no encontrada" />
-        <section className="fm-card"><EmptyState title="Esta cuenta no existe" action={<Button href="/personal/cuentas">Ver tus cuentas</Button>} /></section>
+        <section className="fm-card"><EmptyState title="Esta cuenta no existe" action={<Button href={`/${scope}/cuentas`}>Ver tus cuentas</Button>} /></section>
       </div>
     );
   }
@@ -174,26 +175,26 @@ export default function CuentaDetalle({ id }: { id: number }) {
   }
   async function onGuardarTransf() {
     if (!formTransf) return;
-    const err = await conGuardando(() => guardarTransferencia(formTransf));
+    const err = await conGuardando(() => guardarTransferencia(formTransf, scope));
     if (err) { toast(err, 'error'); return; }
     toast('Transferencia guardada'); setFormTransf(null); cargar();
   }
   async function editarTransf(tid: number) {
-    const t = await fetch(`/api/personal/transferencias/${tid}`).then(r => r.json()).catch(() => null);
+    const t = await fetch(`/api/${scope}/transferencias/${tid}`).then(r => r.json()).catch(() => null);
     if (!t?.id) { toast('No se encontró la transferencia', 'error'); return; }
     setFormTransf({ id: t.id, fecha: t.fecha, origen_id: String(t.origen_id), destino_id: String(t.destino_id), importe: String(t.importe), concepto: t.concepto ?? '', comentario: t.comentario ?? '' });
   }
   function borrarTransf(tid: number) {
     setConfirm({ msg: '¿Eliminar esta transferencia?', detail: 'Cambia el saldo de las dos cuentas.', fn: async () => {
       setConfirm(null);
-      const res = await enviar(`/api/personal/transferencias/${tid}`, 'DELETE');
+      const res = await enviar(`/api/${scope}/transferencias/${tid}`, 'DELETE');
       if (!res.ok) { toast('No se pudo eliminar', 'error'); return; }
       toast('Transferencia eliminada'); setFormTransf(null); cargar();
     } });
   }
   async function onGuardarCuenta() {
     if (!formCuenta) return;
-    const err = await conGuardando(() => guardarCuenta(formCuenta));
+    const err = await conGuardando(() => guardarCuenta(formCuenta, scope));
     if (err) { toast(err, 'error'); return; }
     toast('Cuenta guardada'); setFormCuenta(null); cargar();
   }
@@ -203,27 +204,27 @@ export default function CuentaDetalle({ id }: { id: number }) {
       detail: 'Se borran sus transferencias. Los gastos e ingresos se quedan en el Mes con su nombre, pero dejan de estar en una cuenta.',
       fn: async () => {
         setConfirm(null);
-        const res = await enviar(`/api/personal/bancos/${cuenta.id}`, 'DELETE');
+        const res = await enviar(`/api/${scope}/bancos/${cuenta.id}`, 'DELETE');
         if (!res.ok) { toast('No se pudo eliminar', 'error'); return; }
-        toast('Cuenta eliminada'); router.push('/personal/cuentas');
+        toast('Cuenta eliminada'); router.push(`/${scope}/cuentas`);
       },
     });
   }
 
-  const enlace = (m: Mov) => (m.tipo === 'hucha' ? '/personal/modulos/huchas' : `/personal/mes/${m.anio}/${m.mes}`);
-  const accion = (m: Mov) => (m.tipo === 'transferencia' ? () => editarTransf(m.id) : undefined);
+  const enlace = (m: Mov) => (m.tipo === 'hucha' ? `/${scope}/modulos/huchas` : `/${scope}/mes/${m.anio}/${m.mes}`);
+  const accion = (m: Mov) => (canEdit && m.tipo === 'transferencia' ? () => editarTransf(m.id) : undefined);
   const lista = [...enPeriodo].reverse();
 
   return (
     <div>
-      <Link href="/personal/cuentas" className="inline-flex items-center gap-1.5 mb-3 text-sm font-medium min-h-11 hover:underline" style={{ color: 'var(--text-secondary)' }}>
+      <Link href={`/${scope}/cuentas`} className="inline-flex items-center gap-1.5 mb-3 text-sm font-medium min-h-11 hover:underline" style={{ color: 'var(--text-secondary)' }}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
         Cuentas
       </Link>
       <PageHeader title={cuenta.nombre} subtitle={`${TIPO_LABEL[cuenta.tipo] ?? 'Cuenta'}${cuenta.principal ? ' · principal' : ''}`} stackOnMobile
-        actions={<>
-          <Button size="sm" icon={<Minus aria-hidden="true" />} onClick={() => setFormGasto({ ...gastoVacio(), banco: cuenta.nombre })}>Gasto</Button>
-          <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={() => setFormIngreso({ ...ingresoVacio(cuenta.nombre), fecha: hoyIso() })}>Ingreso</Button>
+        actions={canEdit && <>
+          {scope === 'personal' && <Button size="sm" icon={<Minus aria-hidden="true" />} onClick={() => setFormGasto({ ...gastoVacio(), banco: cuenta.nombre })}>Gasto</Button>}
+          {scope === 'personal' && <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={() => setFormIngreso({ ...ingresoVacio(cuenta.nombre), fecha: hoyIso() })}>Ingreso</Button>}
           {cuentas.length > 1 && <Button size="sm" icon={<ArrowLeftRight aria-hidden="true" />} onClick={() => setFormTransf(transfVacia(cuenta.id, cuentas))}>Transferencia</Button>}
           <Button size="sm" icon={<PencilIcon />} onClick={() => setFormCuenta(cuentaAForm(cuenta))}>Editar</Button>
         </>} />
@@ -311,7 +312,7 @@ export default function CuentaDetalle({ id }: { id: number }) {
         )}
       </Section>
 
-      {formCuenta && <ModalCuenta form={formCuenta} setForm={setFormCuenta} onClose={() => setFormCuenta(null)} onSave={onGuardarCuenta} onDelete={borrarCuenta} saving={saving} esPrincipal={!!cuenta.principal} />}
+      {formCuenta && <ModalCuenta scope={scope} form={formCuenta} setForm={setFormCuenta} onClose={() => setFormCuenta(null)} onSave={onGuardarCuenta} onDelete={borrarCuenta} saving={saving} esPrincipal={!!cuenta.principal} />}
       {formTransf && <ModalTransferencia form={formTransf} setForm={setFormTransf} cuentas={cuentas} onClose={() => setFormTransf(null)} onSave={onGuardarTransf}
         onDelete={formTransf.id ? () => borrarTransf(formTransf.id!) : undefined} saving={saving} />}
       {formGasto && <GastoFormModal form={formGasto} setForm={setFormGasto} categorias={categorias} bancos={cuentas} onClose={() => setFormGasto(null)} onSave={onGuardarGasto} saving={saving} />}

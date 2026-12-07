@@ -6,6 +6,9 @@ import Modal from '@/components/ui/Modal';
 import { CategoryBadge } from '@/components/ui/Chips';
 import { PALETA } from '@/components/gestion/GestionView';
 
+/** Cuentas de Personal o de Hogar */
+export type Ambito = 'personal' | 'hogar';
+
 export type TipoCuenta = 'corriente' | 'ahorro' | 'tarjeta' | 'inversion' | 'efectivo' | 'otra';
 export const TIPO_LABEL: Record<TipoCuenta, string> = {
   corriente: 'Cuenta corriente', ahorro: 'Cuenta de ahorro', tarjeta: 'Tarjeta', inversion: 'Inversión', efectivo: 'Efectivo', otra: 'Otra',
@@ -33,10 +36,11 @@ export const cuentaAForm = (c: Cuenta): FormCuenta => ({
   id: c.id, nombre: c.nombre, color: c.color, tipo: c.tipo, saldo_inicial: String(c.saldo_inicial), fecha_saldo: c.fecha_saldo ?? hoyIso(), principal: !!c.principal,
 });
 
-export function ModalCuenta({ form, setForm, onClose, onSave, onDelete, saving, esPrincipal }: {
+export function ModalCuenta({ form, setForm, onClose, onSave, onDelete, saving, esPrincipal, scope = 'personal' }: {
   form: FormCuenta; setForm: (f: FormCuenta) => void; onClose: () => void; onSave: () => void; onDelete?: () => void; saving: boolean;
   /** Ya es la principal: no se puede desmarcar (siempre hay una) */
   esPrincipal?: boolean;
+  scope?: Ambito;
 }) {
   const saldoOk = form.saldo_inicial === '' || Number.isFinite(Number(form.saldo_inicial));
   const valido = form.nombre.trim() && saldoOk && /^\d{4}-\d{2}-\d{2}$/.test(form.fecha_saldo);
@@ -91,7 +95,9 @@ export function ModalCuenta({ form, setForm, onClose, onSave, onDelete, saving, 
             onChange={e => setForm({ ...form, principal: e.target.checked })} />
           <span>
             <span className="block text-sm font-medium">Cuenta principal</span>
-            <span className="block text-[13px]" style={{ color: 'var(--text-muted)' }}>De aquí salen por defecto las aportaciones a huchas que están en otra cuenta, y es la cuenta por defecto de los ingresos nuevos.</span>
+            <span className="block text-[13px]" style={{ color: 'var(--text-muted)' }}>{scope === 'hogar'
+              ? 'Aquí entran las aportaciones de cada persona y de aquí salen por defecto las aportaciones a huchas que están en otra cuenta.'
+              : 'De aquí salen por defecto las aportaciones a huchas que están en otra cuenta, y es la cuenta por defecto de los ingresos nuevos.'}</span>
           </span>
         </label>
         <button type="submit" hidden />
@@ -164,17 +170,17 @@ export function ModalTransferencia({ form, setForm, cuentas, onClose, onSave, on
 }
 
 /** Guardar una transferencia (alta o edición); devuelve el error o null */
-export async function guardarTransferencia(f: FormTransf): Promise<string | null> {
+export async function guardarTransferencia(f: FormTransf, scope: Ambito = 'personal'): Promise<string | null> {
   const body = { fecha: f.fecha, origen_id: Number(f.origen_id), destino_id: Number(f.destino_id), importe: Number(f.importe), concepto: f.concepto, comentario: f.comentario };
-  const res = await enviar(f.id ? `/api/personal/transferencias/${f.id}` : '/api/personal/transferencias', f.id ? 'PUT' : 'POST', body);
+  const res = await enviar(f.id ? `/api/${scope}/transferencias/${f.id}` : `/api/${scope}/transferencias`, f.id ? 'PUT' : 'POST', body);
   if (res.ok) return null;
   return (await res.json().catch(() => ({}))).error ?? 'No se pudo guardar la transferencia';
 }
 
 /** Guardar una cuenta (alta o edición); devuelve el error o null */
-export async function guardarCuenta(f: FormCuenta): Promise<string | null> {
+export async function guardarCuenta(f: FormCuenta, scope: Ambito = 'personal'): Promise<string | null> {
   const body = { nombre: f.nombre.trim(), color: f.color, tipo: f.tipo, saldo_inicial: f.saldo_inicial === '' ? 0 : Number(f.saldo_inicial), fecha_saldo: f.fecha_saldo, principal: f.principal };
-  const res = await enviar(f.id ? `/api/personal/bancos/${f.id}` : '/api/personal/bancos', f.id ? 'PUT' : 'POST', body);
+  const res = await enviar(f.id ? `/api/${scope}/bancos/${f.id}` : `/api/${scope}/bancos`, f.id ? 'PUT' : 'POST', body);
   if (res.ok) return null;
   return (await res.json().catch(() => ({}))).error ?? 'No se pudo guardar la cuenta';
 }

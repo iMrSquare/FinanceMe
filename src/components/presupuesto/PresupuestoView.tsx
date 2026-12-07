@@ -131,11 +131,9 @@ export default function PresupuestoView(p: Props) {
         subtitle="Lo que entra y sale cada mes, y lo que apartas para ahorrar; se copia en cada Mes nuevo"
         actions={<>
           {p.onGestion && (
-            <button type="button" className="fm-res-btn" onClick={p.onGestion} aria-label={p.scope === 'personal' ? 'Categorías' : 'Categorías y Bancos'}><TagsIcon /><span>{p.scope === 'personal' ? 'Categorías' : 'Categorías y Bancos'}</span></button>
+            <button type="button" className="fm-res-btn" onClick={p.onGestion} aria-label="Categorías"><TagsIcon /><span>Categorías</span></button>
           )}
-          {p.scope === 'personal' && (
-            <Link href="/personal/cuentas" className="fm-res-btn" aria-label="Cuentas"><BankIcon /><span>Cuentas</span></Link>
-          )}
+          <Link href={`/${p.scope}/cuentas`} className="fm-res-btn" aria-label="Cuentas"><BankIcon /><span>Cuentas</span></Link>
           {p.canEdit && <Button variant="add" onClick={p.onAddFijo} icon={<PlusIcon />} compactOnMobile>Nuevo gasto fijo</Button>}
         </>}
       />
@@ -166,9 +164,9 @@ export default function PresupuestoView(p: Props) {
               <option value="">Todas las categorías</option>
               <OpcionesCategoria categorias={p.categorias} valor={p.filtroCategoria} todas />
             </select>
-            <label className="sr-only" htmlFor="f-banco">{p.scope === 'personal' ? 'Filtrar por cuenta' : 'Filtrar por banco'}</label>
+            <label className="sr-only" htmlFor="f-banco">Filtrar por cuenta</label>
             <select id="f-banco" className="fm-input !w-auto !min-h-10 !py-1.5 flex-1 sm:flex-none min-w-0" value={p.filtroBanco} onChange={e => p.onFiltro({ banco: e.target.value })}>
-              <option value="">{p.scope === 'personal' ? 'Todas las cuentas' : 'Todos los bancos'}</option>
+              <option value="">Todas las cuentas</option>
               {p.bancos.map(b => <option key={b.nombre} value={b.nombre}>{b.nombre}</option>)}
             </select>
             {filtrando && (

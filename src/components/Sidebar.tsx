@@ -80,8 +80,8 @@ function gruposEscritorio(base: '/hogar' | '/personal'): { titulo: string | null
       { href: `${base}/estadisticas`, label: 'Estadísticas', icon: <StatsIcon className={ico} /> },
     ] },
     { titulo: 'Ajustes', items: [
-      { href: `${base}/gestion`, label: base === '/personal' ? 'Categorías' : 'Categorías y bancos', icon: <TagsIcon className={ico} /> },
-      ...(base === '/personal' ? [{ href: '/personal/cuentas', label: 'Cuentas', icon: <BankIcon className={ico} /> }] : []),
+      { href: `${base}/gestion`, label: 'Categorías', icon: <TagsIcon className={ico} /> },
+      { href: `${base}/cuentas`, label: 'Cuentas', icon: <BankIcon className={ico} /> },
     ] },
   ];
 }

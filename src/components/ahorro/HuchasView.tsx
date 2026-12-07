@@ -337,11 +337,10 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
   const [saving, setSaving] = useState(false);
   const [borrar, setBorrar] = useState<Hucha | null>(null);
   const [verMovs, setVerMovs] = useState<number | null>(null);
-  /** Personal: las cuentas, para elegir dónde está cada hucha */
+  /** Las cuentas, para elegir dónde está cada hucha */
   const [cuentas, setCuentas] = useState<CuentaOpcion[] | undefined>(undefined);
   useEffect(() => {
-    if (scope !== 'personal') return;
-    fetch('/api/personal/bancos').then(r => r.json()).then(d => Array.isArray(d) && setCuentas(d)).catch(() => {});
+    fetch(`/api/${scope}/bancos`).then(r => r.json()).then(d => Array.isArray(d) && setCuentas(d)).catch(() => {});
   }, [scope]);
 
   const cargar = useCallback(() => Promise.all([

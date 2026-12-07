@@ -876,6 +876,46 @@ function runMigrations(db: Database.Database) {
     })();
   }
 
+  // v0.2.0 fase 5: Cuentas en Hogar. Los bancos de Hogar (categorías de tipo «prestamo») pasan a ser cuentas
+  // con tipo, saldo inicial y principal; hay transferencias entre ellas y las huchas pueden estar en una.
+  for (const col of [
+    "ALTER TABLE categorias ADD COLUMN tipo_cuenta TEXT NOT NULL DEFAULT 'corriente'",
+    'ALTER TABLE categorias ADD COLUMN saldo_inicial REAL NOT NULL DEFAULT 0',
+    'ALTER TABLE categorias ADD COLUMN fecha_saldo TEXT',
+    'ALTER TABLE categorias ADD COLUMN principal INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE huchas ADD COLUMN cuenta_id INTEGER',
+    'ALTER TABLE hucha_movimientos ADD COLUMN cuenta_id INTEGER',
+  ]) {
+    try { db.exec(col); } catch { /* ya existe */ }
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS transferencias (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      fecha TEXT NOT NULL,
+      origen_id INTEGER NOT NULL REFERENCES categorias(id) ON DELETE CASCADE,
+      destino_id INTEGER NOT NULL REFERENCES categorias(id) ON DELETE CASCADE,
+      importe REAL NOT NULL,
+      concepto TEXT,
+      comentario TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_transf_fecha ON transferencias(fecha);
+  `);
+  if (!db.prepare("SELECT value FROM app_settings WHERE key = 'cuentas_hogar_v1'").get()) {
+    db.transaction(() => {
+      // Igual que en Personal: saldo 0 al empezar el primer mes y principal la más usada en los gastos
+      const primero = db.prepare('SELECT anio, mes FROM meses ORDER BY anio, mes LIMIT 1').get() as { anio: number; mes: number } | undefined;
+      const fecha = primero ? `${primero.anio}-${String(primero.mes).padStart(2, '0')}-01` : todayIso();
+      db.prepare("UPDATE categorias SET fecha_saldo = ? WHERE tipo = 'prestamo' AND fecha_saldo IS NULL").run(fecha);
+      const masUsada = db.prepare(`SELECT c.id FROM categorias c LEFT JOIN gastos g ON g.banco = c.nombre
+        WHERE c.tipo = 'prestamo' GROUP BY c.id ORDER BY COUNT(g.id) DESC, c.id LIMIT 1`).get() as { id: number } | undefined;
+      if (masUsada && !db.prepare("SELECT 1 FROM categorias WHERE tipo = 'prestamo' AND principal = 1").get()) {
+        db.prepare('UPDATE categorias SET principal = 1 WHERE id = ?').run(masUsada.id);
+      }
+      db.prepare("INSERT INTO app_settings (key, value) VALUES ('cuentas_hogar_v1', '1')").run();
+    })();
+  }
+
   // v0.2.0 fase 3: los Recurrentes tienen fecha de fin y pueden ir en su propia línea del Mes;
   // los gastos fijos del Previsto con vencimiento (préstamos, hipoteca…) pasan a ser Recurrentes.
   for (const col of [
@@ -2071,6 +2111,66 @@ export function deletePersonalBanco(id: number, userId: number): void {
   })();
 }
 
+// ── Cuentas de Personal o de Hogar ─────────────────────────────────────────
+// En Personal son personal_bancos; en Hogar, los bancos (categorías de tipo «prestamo»).
+
+type AmbitoCuenta = { userId: number } | null;
+const SELECT_CUENTA_HOGAR = "SELECT id, NULL AS user_id, nombre, color, tipo_cuenta AS tipo, saldo_inicial, fecha_saldo, principal FROM categorias WHERE tipo = 'prestamo'";
+
+export function getCuentas(a: AmbitoCuenta): PersonalBanco[] {
+  if (a) return getPersonalBancos(a.userId);
+  return getDb().prepare(`${SELECT_CUENTA_HOGAR} ORDER BY principal DESC, nombre`).all() as PersonalBanco[];
+}
+export function getCuenta(id: number, a: AmbitoCuenta): PersonalBanco | undefined {
+  if (a) return getPersonalBanco(id, a.userId);
+  return getDb().prepare(`${SELECT_CUENTA_HOGAR} AND id = ?`).get(id) as PersonalBanco | undefined;
+}
+export function createCuenta(a: AmbitoCuenta, d: DatosCuenta): number {
+  if (a) return createPersonalBanco(a.userId, d);
+  const db = getDb();
+  return db.transaction(() => {
+    const hay = db.prepare("SELECT 1 FROM categorias WHERE tipo = 'prestamo'").get();
+    const principal = d.principal || !hay;
+    if (principal) db.prepare("UPDATE categorias SET principal = 0 WHERE tipo = 'prestamo'").run();
+    return Number(db.prepare("INSERT INTO categorias (tipo, nombre, color, tipo_cuenta, saldo_inicial, fecha_saldo, principal) VALUES ('prestamo', ?, ?, ?, ?, ?, ?)")
+      .run(d.nombre, d.color, tipoValido(d.tipo), d.saldo_inicial ?? 0, d.fecha_saldo || todayIso(), principal ? 1 : 0).lastInsertRowid);
+  })();
+}
+export function updateCuenta(id: number, a: AmbitoCuenta, d: DatosCuenta): void {
+  if (a) { updatePersonalBanco(id, a.userId, d); return; }
+  const db = getDb();
+  db.transaction(() => {
+    const prev = getCuenta(id, null);
+    if (!prev) return;
+    if (d.principal) db.prepare("UPDATE categorias SET principal = 0 WHERE tipo = 'prestamo'").run();
+    db.prepare("UPDATE categorias SET nombre = ?, color = ?, tipo_cuenta = ?, saldo_inicial = ?, fecha_saldo = ?, principal = ? WHERE id = ? AND tipo = 'prestamo'")
+      .run(d.nombre, d.color, tipoValido(d.tipo ?? prev.tipo), d.saldo_inicial ?? prev.saldo_inicial, d.fecha_saldo ?? prev.fecha_saldo,
+        d.principal === undefined ? prev.principal : d.principal || prev.principal ? 1 : 0, id);
+    if (prev.nombre !== d.nombre) {
+      for (const t of ['gastos', 'prestamos', 'fijos', 'presupuesto_auto', 'hogar_recurrentes']) {
+        db.prepare(`UPDATE ${t} SET banco = ? WHERE banco = ?`).run(d.nombre, prev.nombre);
+      }
+      db.prepare('UPDATE prestamos SET categoria = ? WHERE categoria = ?').run(d.nombre, prev.nombre);
+    }
+  })();
+}
+/** Borra la cuenta y sus transferencias; si era la principal, pasa a serlo otra */
+export function deleteCuenta(id: number, a: AmbitoCuenta): void {
+  if (a) { deletePersonalBanco(id, a.userId); return; }
+  const db = getDb();
+  db.transaction(() => {
+    const prev = getCuenta(id, null);
+    if (!prev) return;
+    db.prepare('UPDATE huchas SET cuenta_id = NULL WHERE cuenta_id = ?').run(id);
+    db.prepare('UPDATE hucha_movimientos SET cuenta_id = NULL WHERE cuenta_id = ?').run(id);
+    db.prepare('DELETE FROM transferencias WHERE origen_id = ? OR destino_id = ?').run(id, id);
+    db.prepare("DELETE FROM categorias WHERE id = ? AND tipo = 'prestamo'").run(id);
+    if (prev.principal) {
+      db.prepare("UPDATE categorias SET principal = 1 WHERE id = (SELECT id FROM categorias WHERE tipo = 'prestamo' ORDER BY id LIMIT 1)").run();
+    }
+  })();
+}
+
 // ── Personal: Gastos Fijos ─────────────────────────────────────────────────
 
 export interface PersonalGastoFijo {
@@ -2339,8 +2439,8 @@ export interface Hucha {
   movimientos: number;
 }
 interface HuchaDatos { nombre: string; emoji: string | null; saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null; cuenta_id?: number | null }
-/** La cuenta es del usuario; si no, null */
-const cuentaDe = (a: Ambito, id: number | null | undefined) => (a && id ? getPersonalBanco(id, a.userId)?.id ?? null : null);
+/** La cuenta es del ámbito; si no, null */
+const cuentaDe = (a: Ambito, id: number | null | undefined) => (id ? getCuenta(id, a)?.id ?? null : null);
 
 const selectHucha = (a: Ambito) => `
   SELECT h.*,
@@ -2363,11 +2463,14 @@ export function createHucha(d: HuchaDatos, a: Ambito = HOGAR): number {
     ).run(a.userId, d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, m + 1, cuentaDe(a, d.cuenta_id)).lastInsertRowid);
   }
   return Number(db.prepare(
-    'INSERT INTO huchas (nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, m + 1).lastInsertRowid);
+    'INSERT INTO huchas (nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden, cuenta_id) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).run(d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, m + 1, cuentaDe(a, d.cuenta_id)).lastInsertRowid);
 }
 export function updateHucha(id: number, d: HuchaDatos, a: Ambito = HOGAR): boolean {
-  if (a && d.cuenta_id !== undefined) getDb().prepare('UPDATE personal_huchas SET cuenta_id = ? WHERE id = ? AND user_id = ?').run(cuentaDe(a, d.cuenta_id), id, a.userId);
+  if (d.cuenta_id !== undefined) {
+    if (a) getDb().prepare('UPDATE personal_huchas SET cuenta_id = ? WHERE id = ? AND user_id = ?').run(cuentaDe(a, d.cuenta_id), id, a.userId);
+    else getDb().prepare('UPDATE huchas SET cuenta_id = ? WHERE id = ?').run(cuentaDe(a, d.cuenta_id), id);
+  }
   return getDb().prepare(
     `UPDATE ${T(a).h} AS h SET nombre = ?, emoji = ?, saldo_inicial = ?, objetivo = ?, fecha_objetivo = ? WHERE id = ?${deUsuario(a)}`
   ).run(d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, id).changes > 0;
@@ -2391,7 +2494,7 @@ export interface HuchaMovimiento {
 interface MovimientoDatos { hucha_id: number; fecha: string | null; importe: number; comentario: string | null; hecho?: boolean; cuenta_id?: number | null }
 
 const selectMov = (a: Ambito) => `
-  SELECT mv.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji${a ? ', h.cuenta_id AS hucha_cuenta_id' : ''}
+  SELECT mv.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji, h.cuenta_id AS hucha_cuenta_id
   FROM ${T(a).mv} mv JOIN ${T(a).h} h ON h.id = mv.hucha_id WHERE 1 = 1${deUsuario(a)}`;
 
 export function getMovimientosMes(mesId: number, a: Ambito = HOGAR): HuchaMovimiento[] {
@@ -2400,7 +2503,7 @@ export function getMovimientosMes(mesId: number, a: Ambito = HOGAR): HuchaMovimi
 /** Todos los movimientos de una hucha, con su mes, del más reciente al más antiguo (página de la hucha) */
 export function getMovimientosHucha(huchaId: number, a: Ambito = HOGAR): (HuchaMovimiento & { anio: number; mes: number; bloqueado: number })[] {
   return getDb().prepare(`
-    SELECT mv.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji${a ? ', h.cuenta_id AS hucha_cuenta_id' : ''}, m.anio, m.mes, m.bloqueado
+    SELECT mv.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji, h.cuenta_id AS hucha_cuenta_id, m.anio, m.mes, m.bloqueado
     FROM ${T(a).mv} mv JOIN ${T(a).h} h ON h.id = mv.hucha_id JOIN ${T(a).meses} m ON m.id = mv.mes_id
     WHERE mv.hucha_id = ?${deUsuario(a)}
     ORDER BY m.anio DESC, m.mes DESC, mv.fecha IS NULL, mv.fecha DESC, mv.id DESC`).all(huchaId) as (HuchaMovimiento & { anio: number; mes: number; bloqueado: number })[];
@@ -2413,14 +2516,14 @@ export function createMovimiento(mesId: number, d: MovimientoDatos, a: Ambito = 
   const id = Number(getDb().prepare(
     `INSERT INTO ${T(a).mv} (hucha_id, mes_id, fecha, importe, comentario, hecho) VALUES (?, ?, ?, ?, ?, ?)`
   ).run(d.hucha_id, mesId, d.fecha, d.importe, d.comentario, d.hecho === false ? 0 : 1).lastInsertRowid);
-  if (a && d.cuenta_id) getDb().prepare('UPDATE personal_hucha_movimientos SET cuenta_id = ? WHERE id = ?').run(cuentaDe(a, d.cuenta_id), id);
+  if (d.cuenta_id) getDb().prepare(`UPDATE ${T(a).mv} SET cuenta_id = ? WHERE id = ?`).run(cuentaDe(a, d.cuenta_id), id);
   return id;
 }
 /** Con `mesId`, lo pasa también a ese mes (quien llama comprueba que es del ámbito y no está bloqueado) */
 export function updateMovimiento(id: number, d: MovimientoDatos, a: Ambito = HOGAR, mesId?: number): void {
   getDb().prepare(`UPDATE ${T(a).mv} SET hucha_id = ?, fecha = ?, importe = ?, comentario = ?, mes_id = COALESCE(?, mes_id) WHERE id = ?`)
     .run(d.hucha_id, d.fecha, d.importe, d.comentario, mesId ?? null, id);
-  if (a && d.cuenta_id !== undefined) getDb().prepare('UPDATE personal_hucha_movimientos SET cuenta_id = ? WHERE id = ?').run(cuentaDe(a, d.cuenta_id), id);
+  if (d.cuenta_id !== undefined) getDb().prepare(`UPDATE ${T(a).mv} SET cuenta_id = ? WHERE id = ?`).run(cuentaDe(a, d.cuenta_id), id);
 }
 export function setMovimientoHecho(id: number, hecho: boolean, a: Ambito = HOGAR): void {
   getDb().prepare(`UPDATE ${T(a).mv} SET hecho = ? WHERE id = ?`).run(hecho ? 1 : 0, id);
