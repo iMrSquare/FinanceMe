@@ -132,9 +132,10 @@ export const GRUPOS: Grupo[] = [
         bloques: [
           {
             parrafos: [
-              'En el **Presupuesto** pones un importe máximo a las categorías que quieras controlar (comida, ocio, ropa…) para cada mes. Al lado ves lo que llevas gastado en el Mes con esa categoría, una barra y lo que **queda** o cuánto **te pasas**.',
-              'Las categorías salen por grupos, como en Categorías. Las tratadas como transferencia o ignoradas no entran. Para quitar el presupuesto de una categoría, deja su importe vacío.',
-              'Con **Copiar mes anterior** traes los importes del último mes que tenga presupuesto. Si el mes ya tiene alguno, te pregunta antes de sustituirlos.',
+              'Con **Crear presupuesto** eliges las categorías que quieres controlar ese mes (comida, ocio, ropa…) y escribes cuánto prevés gastar como máximo en cada una. Arriba ves el **total previsto del mes**.',
+              'En cada categoría ves lo gastado en el Mes **de** lo previsto, una barra y lo que **queda** o cuánto **te pasas**. Lo que gastas en categorías que no están en el presupuesto sale aparte, en **Fuera del presupuesto**, con un botón para añadirlas.',
+              'Para cambiar importes, añadir o quitar categorías, usa **Editar presupuesto** o el lápiz de cada fila. Las categorías tratadas como transferencia o ignoradas no entran.',
+              'Con **Copiar mes anterior** traes las categorías e importes del último mes que tenga presupuesto. Si el mes ya tiene uno, te pregunta antes de sustituirlo.',
               'No confundirlo con el **Previsto**: el Previsto son tus ingresos y gastos fijos, que se copian en cada Mes; el Presupuesto es un límite para lo que gastas en cada categoría.',
             ],
           },

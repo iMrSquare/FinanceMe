@@ -112,6 +112,23 @@ export function copiarMesAnterior(a: Ambito, anio: number, mes: number): { anio:
   return { ...origen, categorias: n };
 }
 
+/**
+ * Guarda de una vez el presupuesto de un mes: las categorías elegidas con su importe sustituyen a las que había.
+ * Devuelve el error si alguna categoría no es del ámbito.
+ */
+export function guardarPresupuestoMes(a: Ambito, anio: number, mes: number, items: { categoria_id: number; importe: number }[]): string | null {
+  const db = getDb();
+  const t = tablas(a);
+  for (const it of items) {
+    if (!db.prepare(`SELECT 1 FROM ${t.c} c WHERE c.id = ?${t.uc}`).get(it.categoria_id)) return 'Categoría no encontrada';
+  }
+  db.transaction(() => {
+    db.prepare(`DELETE FROM ${t.p} WHERE anio = ? AND mes = ?${t.u}`).run(anio, mes);
+    for (const it of items) setPresupuestoCategoria(a, anio, mes, it.categoria_id, it.importe);
+  })();
+  return null;
+}
+
 /** Quita todo el presupuesto de un mes */
 export function vaciarPresupuestoMes(a: Ambito, anio: number, mes: number): number {
   const t = tablas(a);

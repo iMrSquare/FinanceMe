@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { Ambito } from './db';
-import { copiarMesAnterior, getPresupuestoMes, mesValido, setPresupuestoCategoria, vaciarPresupuestoMes } from './presupuestoCategorias';
+import { copiarMesAnterior, guardarPresupuestoMes, getPresupuestoMes, mesValido, setPresupuestoCategoria, vaciarPresupuestoMes } from './presupuestoCategorias';
 
 /** GET ?anio=&mes= — presupuesto y gastado por categoría del mes */
 export function rutaLeer(a: Ambito, req: Request) {
@@ -13,6 +13,7 @@ export function rutaLeer(a: Ambito, req: Request) {
 /**
  * PUT {anio, mes, categoria_id, importe} — importe vacío o null quita el presupuesto de esa categoría.
  * POST {anio, mes, accion: 'copiar' | 'vaciar'} — copia el último mes anterior con presupuesto, o lo quita todo.
+ * POST {anio, mes, accion: 'guardar', items: [{categoria_id, importe}]} — el presupuesto del mes de una vez.
  */
 export async function rutaEscribir(a: Ambito, req: Request, metodo: 'PUT' | 'POST') {
   const body = await req.json().catch(() => null) as Record<string, unknown> | null;
@@ -32,6 +33,21 @@ export async function rutaEscribir(a: Ambito, req: Request, metodo: 'PUT' | 'POS
     const r = copiarMesAnterior(a, anio, mes);
     if (!r) return NextResponse.json({ error: 'No hay ningún mes anterior con presupuesto' }, { status: 404 });
     return NextResponse.json({ ok: true, ...r });
+  }
+  if (body.accion === 'guardar') {
+    if (!Array.isArray(body.items)) return NextResponse.json({ error: 'Faltan las categorías' }, { status: 400 });
+    const items: { categoria_id: number; importe: number }[] = [];
+    const vistas = new Set<number>();
+    for (const it of body.items as Array<Record<string, unknown>>) {
+      const categoria_id = Number(it?.categoria_id), importe = Number(it?.importe);
+      if (!Number.isInteger(categoria_id) || vistas.has(categoria_id)) return NextResponse.json({ error: 'Categoría no válida' }, { status: 400 });
+      if (!(Number.isFinite(importe) && importe >= 0 && importe < 1e9)) return NextResponse.json({ error: 'Importe no válido' }, { status: 400 });
+      vistas.add(categoria_id);
+      items.push({ categoria_id, importe: Math.round(importe * 100) / 100 });
+    }
+    const err = guardarPresupuestoMes(a, anio, mes, items);
+    if (err) return NextResponse.json({ error: err }, { status: 404 });
+    return NextResponse.json({ ok: true, categorias: items.length });
   }
   if (body.accion === 'vaciar') return NextResponse.json({ ok: true, borradas: vaciarPresupuestoMes(a, anio, mes) });
   return NextResponse.json({ error: 'Acción no válida' }, { status: 400 });
