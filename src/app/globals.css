@@ -558,8 +558,6 @@ button.fm-check:focus-visible { outline: 2px solid var(--accent-mode); outline-o
   color: var(--fm-c, var(--text-muted)); background: color-mix(in srgb, var(--fm-c, var(--text-muted)) 13%, transparent);
 }
 .fm-caticon > svg { width: 18px; height: 18px; }
-.fm-emoji { font-style: normal; font-size: 15px; line-height: 1; flex-shrink: 0; width: 15px; text-align: center; }
-.fm-caticon > .fm-emoji { font-size: 19px; width: auto; }
 /* En oscuro se aclara el color que eligió el usuario para que el icono se lea */
 .dark .fm-chip > svg, .dark .fm-caticon { color: color-mix(in srgb, var(--fm-c, #94a3b8) 55%, white); }
 .dark .fm-caticon { background: color-mix(in srgb, var(--fm-c, #94a3b8) 28%, transparent); }

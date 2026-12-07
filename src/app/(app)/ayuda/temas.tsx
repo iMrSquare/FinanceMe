@@ -277,7 +277,7 @@ export const GRUPOS: Grupo[] = [
         bloques: [
           {
             parrafos: [
-              'Crea las **categorías** y los **bancos** que usarás en el Presupuesto, el Mes y las Estadísticas. Cada categoría lleva un **icono** o un **emoji** y un **color** que verás en toda la aplicación.',
+              'Crea las **categorías** y los **bancos** que usarás en el Presupuesto, el Mes y las Estadísticas. Cada categoría lleva un **icono** y un **color** que verás en toda la aplicación.',
               'Ordena las categorías en **grupos** (Vivienda, Transporte, Ocio…), cada uno con su color e icono. Pliega un grupo para verlo más recogido y cambia su orden con las flechas. Al borrar un grupo, sus categorías quedan «Sin grupo».',
               'Opciones de cada categoría: **Tratar como transferencia** (movimientos entre tus cuentas: no cuentan como gasto en las Estadísticas), **Ignorar en los informes** (se quedan en el Mes, pero no salen en las Estadísticas ni en el Resumen) y **Ocultar** (no sale al elegir categoría; lo ya apuntado la conserva).',
               'En Hogar, **Luz** y **Agua** son categorías del sistema: las completan los Registros y no se pueden borrar ni renombrar.',

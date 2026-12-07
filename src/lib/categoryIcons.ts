@@ -265,8 +265,3 @@ export function buscarIconos(q: string): CategoryIconGroup[] {
     .map(g => ({ grupo: g.grupo, iconos: g.iconos.filter(ic => normaliza(ic.label).includes(t) || ic.keywords.some(k => k.includes(t))) }))
     .filter(g => g.iconos.length);
 }
-
-/** El icono guardado es un emoji (no uno de la galería) */
-export function esEmoji(id: string | null | undefined): id is string {
-  return !!id && !CATEGORY_ICONS.has(id) && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(id);
-}
