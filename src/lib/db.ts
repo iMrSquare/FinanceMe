@@ -668,6 +668,15 @@ function runMigrations(db: Database.Database) {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_import_reglas_clave ON import_reglas(COALESCE(user_id, 0), clave);
   `);
 
+  // Índices para las consultas por mes (cada pantalla del Mes, el Resumen y las estadísticas)
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_gastos_mes ON gastos(mes_id);
+    CREATE INDEX IF NOT EXISTS idx_ingresos_mes ON ingresos(mes_id);
+    CREATE INDEX IF NOT EXISTS idx_prestamos_mes ON prestamos(mes_id);
+    CREATE INDEX IF NOT EXISTS idx_pgastos_mes ON personal_gastos_mes(user_id, anio, mes);
+    CREATE INDEX IF NOT EXISTS idx_pingresos_mes ON personal_ingresos_mes(user_id, anio, mes);
+  `);
+
   // Integraciones: claves con las que una aplicación de IA se conecta al servidor MCP (/api/mcp).
   // Solo se guarda el hash; la clave se enseña una vez al crearla.
   db.exec(`
@@ -1628,6 +1637,8 @@ export function toSessionUser(u: DbUser): SessionUser {
     accentPersonal: u.accent_personal,
     accentHogar: u.accent_hogar,
     modoInicio: u.modo_inicio === 'hogar' ? 'hogar' : 'personal',
+    // Misma huella que huellaPassword() de auth.ts
+    pv: crypto.createHash('sha256').update(u.password_hash).digest('base64url').slice(0, 16),
   };
 }
 

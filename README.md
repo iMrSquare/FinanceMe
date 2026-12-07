@@ -78,8 +78,9 @@ En el primer arranque se crea automáticamente un usuario administrador:
 
 | Variable     | Descripción                                                                | Requerida |
 |--------------|-----------------------------------------------------------------------------|-----------|
-| `JWT_SECRET` | Secreto para firmar los tokens de sesión. Mínimo 32 caracteres aleatorios. | Sí        |
+| `JWT_SECRET` | Secreto para firmar los tokens de sesión. Mínimo 32 caracteres aleatorios. Si falta o es el de ejemplo, la app genera uno aleatorio y lo guarda en `data/.jwt-secret`. | Recomendada |
 | `HTTPS`      | Poner a `true` solo si el tráfico llega directamente por HTTPS sin proxy. Por defecto `false`. | No |
+| `APP_URL`    | Dirección pública de la app (p. ej. `https://finanzas.example.com`). Se usa para conectar la IA por OAuth y, si empieza por `https://`, las cookies de sesión solo viajan por HTTPS. | No |
 | `TZ`         | Zona horaria del servidor, usada para decidir qué pagos son «hoy» y «mañana» en las notificaciones (p. ej. `Europe/Madrid`). Por defecto, UTC. | Recomendada |
 | `AVISOS_HORA` | Hora (0–23) a partir de la cual se envían las notificaciones del día. Por defecto `9`. | No |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Claves para las notificaciones push. Si no se indican, se generan solas la primera vez y se guardan en la base de datos. | No |

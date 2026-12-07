@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  poweredByHeader: false,
   serverExternalPackages: ['better-sqlite3'],
   allowedDevOrigins: ['10.9.94.15'],
   experimental: {
@@ -9,6 +10,18 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
+      {
+        // Cabeceras de seguridad en todas las respuestas. Nadie puede meter la app en un iframe
+        // (p. ej. para engañar con el botón «Permitir» de la pantalla de autorizar una IA).
+        source: '/:path*',
+        headers: [
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'" },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
+        ],
+      },
       {
         source: '/sw.js',
         headers: [

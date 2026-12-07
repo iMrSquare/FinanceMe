@@ -3,7 +3,7 @@ import { sugerirIcono } from '@/lib/categoryIcons';
 import { convertirGastosAhorro, getDb } from '@/lib/db';
 import { modoAhorro } from '@/lib/ahorro';
 import { parseRegistroTipo } from '@/lib/recurrentes';
-import { getSession, canEdit } from '@/lib/auth';
+import { getSession } from '@/lib/auth';
 
 // Lanzada al final de una pasada en modo "check" para forzar que better-sqlite3
 // revierta la transacción sin persistir nada — así la detección de duplicados
@@ -289,7 +289,8 @@ function runImport(
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
-  if (!canEdit(session.role)) return NextResponse.json({ error: 'Sin permisos' }, { status: 403 });
+  // Restaurar la copia del Hogar es solo para administradores, igual que en Configuración
+  if (session.role !== 'admin') return NextResponse.json({ error: 'Sin permisos' }, { status: 403 });
 
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return NextResponse.json({ error: 'JSON inválido' }, { status: 400 }); }

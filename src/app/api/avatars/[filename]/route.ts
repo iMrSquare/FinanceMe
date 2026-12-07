@@ -17,7 +17,7 @@ export async function GET(
   const { filename } = await params;
 
   // Prevent path traversal
-  if (!filename || filename.includes('/') || filename.includes('..')) {
+  if (!/^user-\d+\.(jpg|jpeg|png|webp|gif)$/i.test(filename ?? '')) {
     return new NextResponse(null, { status: 400 });
   }
 
@@ -30,6 +30,8 @@ export async function GET(
     return new NextResponse(buffer, {
       headers: {
         'Content-Type': mimeType,
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
         'Cache-Control': 'public, max-age=31536000, immutable',
       },
     });

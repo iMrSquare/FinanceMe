@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getUserByUsername, rutaInicio, toSessionUser } from '@/lib/db';
-import { verifyPassword, AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS, DOS_PASOS_COOKIE, DOS_PASOS_COOKIE_OPTIONS, crearTokenDosPasos } from '@/lib/auth';
+import { verifyPassword, verifyPasswordSinUsuario, loginBloqueado, registrarFalloLogin, limpiarFallosLogin, ipCliente, AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS, DOS_PASOS_COOKIE, DOS_PASOS_COOKIE_OPTIONS, crearTokenDosPasos } from '@/lib/auth';
 import { createToken } from '@/lib/auth-edge';
 
 export async function POST(request: NextRequest) {
@@ -9,10 +9,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Credenciales requeridas' }, { status: 400 });
   }
 
-  const user = getUserByUsername(username);
-  if (!user || !verifyPassword(password, user.password_hash)) {
+  const ip = ipCliente(request.headers);
+  const nombre = String(username);
+  if (loginBloqueado(ip, nombre)) {
+    return NextResponse.json({ error: 'Demasiados intentos. Espera unos minutos y vuelve a probar.' }, { status: 429 });
+  }
+
+  const user = getUserByUsername(nombre);
+  const ok = user ? verifyPassword(String(password), user.password_hash) : verifyPasswordSinUsuario(String(password));
+  if (!user || !ok) {
+    registrarFalloLogin(ip, nombre);
     return NextResponse.json({ error: 'Usuario o contraseña incorrectos' }, { status: 401 });
   }
+  limpiarFallosLogin(ip, nombre);
 
   // Con la verificación en dos pasos activada, todavía no hay sesión: falta el código
   if (user.totp_enabled === 1 && user.totp_secret) {

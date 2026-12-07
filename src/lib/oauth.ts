@@ -69,11 +69,17 @@ export function redirectValida(uri: string): boolean {
   } catch { return false; }
 }
 
-export function registrarCliente(nombre: string, redirectUris: string[]): ClienteOAuth {
+/** Registros sin conexión que se admiten a la vez: frena a quien intente llenar la BBDD */
+const MAX_PENDIENTES = 100;
+
+/** null si ya hay demasiados registros pendientes de conectarse */
+export function registrarCliente(nombre: string, redirectUris: string[]): ClienteOAuth | null {
   const db = getDb();
   // Limpieza: registros de más de un día que nunca llegaron a conectarse
   db.prepare(`DELETE FROM oauth_clientes WHERE created_at < ?
     AND client_id NOT IN (SELECT client_id FROM oauth_conexiones)`).run(Date.now() - 24 * 60 * 60_000);
+  const { n } = db.prepare('SELECT COUNT(*) AS n FROM oauth_clientes WHERE client_id NOT IN (SELECT client_id FROM oauth_conexiones)').get() as { n: number };
+  if (n >= MAX_PENDIENTES) return null;
   const client_id = crypto.randomUUID();
   db.prepare('INSERT INTO oauth_clientes (client_id, nombre, redirect_uris, created_at) VALUES (?, ?, ?, ?)')
     .run(client_id, nombre, JSON.stringify(redirectUris), Date.now());

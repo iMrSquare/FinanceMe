@@ -17,6 +17,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const hogarActivated = isHogarActivated();
   const dbUser = getUserById(session.id);
   // El administrador ha hecho obligatoria la verificación en dos pasos y aún no está configurada
+  // Contraseña provisional (la del administrador por defecto o una restablecida): hay que cambiarla antes de seguir
+  if (dbUser?.must_change_password) redirect('/cambiar-password');
   if (dbUser?.totp_required && !dbUser.totp_enabled && !dbUser.must_change_password) redirect('/configurar-2fa');
   const hasNewVersion = dbUser ? dbUser.version_seen !== APP_VERSION : false;
   // Solo los administradores pueden actualizar el servidor: solo ellos ven el aviso

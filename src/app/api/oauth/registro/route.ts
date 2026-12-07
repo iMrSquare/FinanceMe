@@ -17,6 +17,7 @@ export async function POST(req: Request) {
 
   const nombre = typeof b.client_name === 'string' && b.client_name.trim() ? b.client_name.trim().slice(0, 80) : 'Aplicación de IA';
   const c = registrarCliente(nombre, uris);
+  if (!c) return NextResponse.json({ error: 'temporarily_unavailable', error_description: 'Demasiados registros pendientes; inténtalo más tarde' }, { status: 429, headers: CORS });
   return NextResponse.json({
     client_id: c.client_id,
     client_id_issued_at: Math.floor(Date.now() / 1000),

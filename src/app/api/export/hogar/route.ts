@@ -6,6 +6,8 @@ import { APP_VERSION } from '@/lib/constants';
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+  // La copia del Hogar es solo para administradores, igual que en Configuración
+  if (session.role !== 'admin') return NextResponse.json({ error: 'Sin permisos' }, { status: 403 });
 
   const db = getDb();
 

@@ -1,5 +1,5 @@
 export type { Role, SessionUser, ColorMode } from './auth-edge';
-export { createToken, verifyToken } from './auth-edge';
+export { createToken, verifyToken, getJwtSecret } from './auth-edge';
 
 import { createToken } from './auth-edge';
 import type { SessionUser } from './auth-edge';
@@ -7,6 +7,11 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { getUserById } from './db';
+
+/** Huella corta del hash de la contraseña que viaja en el token de sesión */
+export function huellaPassword(hash: string): string {
+  return crypto.createHash('sha256').update(hash).digest('base64url').slice(0, 16);
+}
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -16,8 +21,58 @@ export function hashPassword(password: string): string {
 
 export function verifyPassword(password: string, stored: string): boolean {
   const [salt, hash] = stored.split(':');
+  if (!salt || !hash || hash.length !== 128) return false;
   const attempt = crypto.scryptSync(password, salt, 64).toString('hex');
   return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(attempt, 'hex'));
+}
+
+/** Hash de relleno: el login tarda lo mismo exista o no el usuario, y así no se adivinan nombres */
+const HASH_FICTICIO = `${'0'.repeat(32)}:${'0'.repeat(128)}`;
+export function verifyPasswordSinUsuario(password: string): false {
+  verifyPassword(password, HASH_FICTICIO);
+  return false;
+}
+
+// ── Intentos de inicio de sesión ──
+// En memoria, en ventanas de 15 minutos: 5 fallos con el mismo usuario desde la misma IP,
+// 30 desde una IP con cualquier usuario o 20 con un usuario desde cualquier IP (por si se
+// falsea X-Forwarded-For) bloquean hasta que pasa la ventana.
+
+const VENTANA_LOGIN_MS = 15 * 60 * 1000;
+const fallosLogin = new Map<string, { n: number; desde: number }>();
+
+function claveIp(ip: string) { return `ip:${ip}`; }
+function claveUsuario(ip: string, usuario: string) { return `u:${ip}:${usuario.toLowerCase()}`; }
+function claveGlobal(usuario: string) { return `g:${usuario.toLowerCase()}`; }
+
+function cuenta(clave: string): number {
+  const r = fallosLogin.get(clave);
+  if (!r) return 0;
+  if (Date.now() - r.desde > VENTANA_LOGIN_MS) { fallosLogin.delete(clave); return 0; }
+  return r.n;
+}
+
+export function loginBloqueado(ip: string, usuario: string): boolean {
+  return cuenta(claveUsuario(ip, usuario)) >= 5 || cuenta(claveIp(ip)) >= 30 || cuenta(claveGlobal(usuario)) >= 20;
+}
+
+export function registrarFalloLogin(ip: string, usuario: string): void {
+  for (const k of [claveUsuario(ip, usuario), claveIp(ip), claveGlobal(usuario)]) {
+    const r = fallosLogin.get(k);
+    if (!r || Date.now() - r.desde > VENTANA_LOGIN_MS) fallosLogin.set(k, { n: 1, desde: Date.now() });
+    else r.n += 1;
+  }
+  if (fallosLogin.size > 10_000) fallosLogin.clear(); // evita que crezca sin límite
+}
+
+export function limpiarFallosLogin(ip: string, usuario: string): void {
+  fallosLogin.delete(claveUsuario(ip, usuario));
+  fallosLogin.delete(claveGlobal(usuario));
+}
+
+/** IP del cliente (la primera de X-Forwarded-For si hay un proxy delante) */
+export function ipCliente(h: Headers): string {
+  return h.get('x-forwarded-for')?.split(',')[0].trim() || h.get('x-real-ip') || 'local';
 }
 
 export async function getSession(): Promise<SessionUser | null> {
@@ -31,11 +86,18 @@ export async function getSession(): Promise<SessionUser | null> {
   // La apariencia (tema/modo color/acentos) y el tutorial se leen siempre en fresco de la BBDD
   // en vez de confiar en el snapshot del JWT, para que un cambio hecho en un
   // dispositivo se refleje de inmediato en cualquier otro dispositivo/sesión.
+  // El usuario tiene que seguir existiendo y con la misma contraseña: borrarlo o cambiarla
+  // cierra todas sus sesiones. El rol se lee de la BBDD para que un cambio se aplique al momento.
   const dbUser = getUserById(session.id);
-  if (!dbUser) return session;
+  if (!dbUser || session.pv !== huellaPassword(dbUser.password_hash)) return null;
 
   return {
     ...session,
+    username: dbUser.username,
+    nombre: dbUser.nombre,
+    role: dbUser.role,
+    avatarUrl: dbUser.avatar_url,
+    mustChangePassword: !!dbUser.must_change_password,
     // Igual que la apariencia: si el tutorial se reinicia en la BBDD, las sesiones abiertas lo ven
     tutorialSeen: !!dbUser.tutorial_seen,
     theme: dbUser.theme,
@@ -48,9 +110,15 @@ export async function getSession(): Promise<SessionUser | null> {
 
 export const AUTH_COOKIE_NAME = 'auth-token';
 
+/**
+ * Cookies solo por HTTPS cuando la app se sirve así: directamente (HTTPS=true) o detrás de un
+ * proxy con una dirección pública https (APP_URL).
+ */
+export const COOKIE_SEGURA = process.env.HTTPS === 'true' || /^https:\/\//i.test(process.env.APP_URL ?? '');
+
 export const AUTH_COOKIE_OPTIONS = {
   httpOnly: true,
-  secure: process.env.HTTPS === 'true',
+  secure: COOKIE_SEGURA,
   sameSite: 'lax' as const,
   path: '/',
   maxAge: 60 * 60 * 24 * 7,
@@ -96,7 +164,7 @@ export const DOS_PASOS_COOKIE = 'fm-2fa';
 
 export const DOS_PASOS_COOKIE_OPTIONS = {
   httpOnly: true,
-  secure: process.env.HTTPS === 'true',
+  secure: COOKIE_SEGURA,
   sameSite: 'strict' as const,
   path: '/api/auth/2fa',
   maxAge: 60 * 5,
@@ -104,20 +172,20 @@ export const DOS_PASOS_COOKIE_OPTIONS = {
 
 export async function crearTokenDosPasos(userId: number): Promise<string> {
   const { SignJWT } = await import('jose');
-  const { JWT_SECRET } = await import('./auth-edge');
+  const { getJwtSecret } = await import('./auth-edge');
   return new SignJWT({ sub: String(userId), purpose: '2fa' })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('5m')
-    .sign(JWT_SECRET);
+    .sign(getJwtSecret());
 }
 
 export async function leerTokenDosPasos(token: string | undefined): Promise<number | null> {
   if (!token) return null;
   try {
     const { jwtVerify } = await import('jose');
-    const { JWT_SECRET } = await import('./auth-edge');
-    const { payload } = await jwtVerify(token, JWT_SECRET);
+    const { getJwtSecret } = await import('./auth-edge');
+    const { payload } = await jwtVerify(token, getJwtSecret());
     return payload.purpose === '2fa' ? Number(payload.sub) : null;
   } catch {
     return null;
