@@ -507,6 +507,9 @@ button.fm-check:focus-visible { outline: 2px solid var(--accent-mode); outline-o
 .fm-import-mes { position: sticky; top: 0; z-index: 1; padding: 6px 12px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); background: var(--bg-card); border-bottom: 1px solid var(--divider); }
 .fm-import-mes { display: flex; align-items: center; gap: 4px; }
 .fm-import-mes > span:not(.fm-import-mes-nombre) { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--accent-mode); }
+.fm-import-mes > span.fm-import-mes-desde { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--text-muted); }
+.fm-import-inicio { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.fm-import-inicio select { width: auto; max-width: 100%; }
 .fm-import-mes > button { margin-left: auto; min-height: 28px; padding: 0 8px; border-radius: 8px; font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--accent-mode); cursor: pointer; }
 .fm-import-mes > button:hover { background: var(--btn-hover); }
 .fm-import-mes > button:focus-visible { outline: 2px solid var(--accent-mode); outline-offset: 1px; }

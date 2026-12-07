@@ -24,12 +24,15 @@ interface Fila {
   existente: LineaExistente | null;
   recordar: boolean;
   recordado: boolean;
+  /** Mes (YYYY-MM) al que va */
+  mes: string;
 }
 
 const nombreHucha = (h: HuchaOpc) => `${h.emoji ? `${h.emoji} ` : ''}${h.nombre}`;
 const ETIQUETA_TIPO: Record<LineaExistente['tipo'], string> = { gasto: 'gasto', prestamo: 'préstamo', ingreso: 'ingreso', movimiento: 'hucha', transferencia: 'transferencia' };
 
-interface MesImp { clave: string; anio: number; mes: number; estado: 'abierto' | 'nuevo' | 'bloqueado'; movimientos: number }
+interface MesImp { clave: string; anio: number; mes: number; estado: 'abierto' | 'nuevo' | 'bloqueado'; movimientos: number; desde: string | null }
+interface InicioMes { modo: 'natural' | 'ingreso'; ingreso: string | null; respaldo: number }
 
 /**
  * Asistente para importar el extracto de una cuenta: lee el fichero en el navegador, el servidor
@@ -51,6 +54,10 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
   const [huchas, setHuchas] = useState<HuchaOpc[]>([]);
   const [categorias, setCategorias] = useState<string[]>([]);
   const [cuentas, setCuentas] = useState<CuentaOpc[]>([]);
+  /** Movimientos leídos del fichero, para volver a proponer si cambia el inicio del mes */
+  const [leidos, setLeidos] = useState<MovimientoExtracto[]>([]);
+  const [inicio, setInicio] = useState<InicioMes | null>(null);
+  const [ingresosFijos, setIngresosFijos] = useState<{ concepto: string; importe: number }[]>([]);
   const [leyendo, setLeyendo] = useState(false);
   const [aplicando, setAplicando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,23 +71,8 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
       setFichero({ nombre: f.name, formato: ext.formato, total: movs.length });
       if (!movs.length) { setError('No se han encontrado movimientos en el fichero. ¿Es un extracto en CSV o Excel?'); return; }
 
-      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paso: 'proponer', movimientos: movs }) }).catch(() => null);
-      const data = await res?.json().catch(() => null);
-      if (!res?.ok || !data) { setError(data?.error ?? 'No se pudo preparar la importación'); return; }
-      setHuchas(data.huchas); setCategorias(data.categorias); setCuentas(data.cuentas ?? []); setMeses(data.meses ?? []);
-      const lista: Fila[] = [];
-      (data.movimientos as MovimientoExtracto[]).forEach((mov, i) => {
-        const p: Propuesta | null = data.propuestas[i];
-        // Los de meses bloqueados no se importan
-        if (!p) return;
-        lista.push({
-          mov, accion: p.accion, concepto: p.concepto, categoria: p.categoria ?? '',
-          huchaId: p.hucha_id != null ? String(p.hucha_id) : '',
-          cuentaId: p.cuenta_id != null ? String(p.cuenta_id) : '',
-          existente: p.existente, recordar: true, recordado: p.recordado,
-        });
-      });
-      setFilas(lista);
+      setLeidos(movs);
+      await proponer(movs);
     } catch {
       setError('No se pudo leer el fichero. Sirven los extractos en CSV, XLS o XLSX.');
     } finally {
@@ -88,12 +80,46 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
     }
   }
 
+  /** Pide al servidor qué hacer con cada movimiento, ya repartidos por meses */
+  async function proponer(movs: MovimientoExtracto[]) {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paso: 'proponer', movimientos: movs }) }).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    if (!res?.ok || !data) { setError(data?.error ?? 'No se pudo preparar la importación'); return; }
+    setHuchas(data.huchas); setCategorias(data.categorias); setCuentas(data.cuentas ?? []); setMeses(data.meses ?? []);
+    setInicio(data.inicio ?? null); setIngresosFijos(data.ingresosFijos ?? []);
+    const lista: Fila[] = [];
+    (data.movimientos as MovimientoExtracto[]).forEach((mov, i) => {
+      const p: Propuesta | null = data.propuestas[i];
+      // Los de meses bloqueados no se importan
+      if (!p) return;
+      lista.push({
+        mov, accion: p.accion, concepto: p.concepto, categoria: p.categoria ?? '',
+        huchaId: p.hucha_id != null ? String(p.hucha_id) : '',
+        cuentaId: p.cuenta_id != null ? String(p.cuenta_id) : '',
+        existente: p.existente, recordar: true, recordado: p.recordado,
+        mes: data.claves?.[i] ?? mov.fecha.slice(0, 7),
+      });
+    });
+    lista.sort((x, y) => x.mes.localeCompare(y.mes) || x.mov.fecha.localeCompare(y.mov.fecha));
+    setFilas(lista);
+  }
+
+  /** Guarda cuándo empieza el mes y vuelve a repartir el extracto (se pierden los cambios hechos en la lista) */
+  async function cambiarInicio(v: InicioMes) {
+    setInicio(v); setLeyendo(true); setError(null);
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paso: 'ajuste', inicio: v }) }).catch(() => null);
+    if (!res?.ok) { setError('No se pudo guardar cuándo empieza el mes'); setLeyendo(false); return; }
+    setFuera([]);
+    if (leidos.length) await proponer(leidos);
+    setLeyendo(false);
+  }
+
   const cambiar = (i: number, cambios: Partial<Fila>) => setFilas(fs => fs && fs.map((f, j) => (j === i ? { ...f, ...cambios } : f)));
 
   const resumen = useMemo(() => {
     const r = { nuevos: 0, existentes: 0, ignorados: 0, sinHucha: 0, sinCuenta: 0 };
     for (const f of filas ?? []) {
-      if (fuera.includes(f.mov.fecha.slice(0, 7))) { r.ignorados++; continue; }
+      if (fuera.includes(f.mes)) { r.ignorados++; continue; }
       if (f.accion === 'ignorar') r.ignorados++;
       else if (f.accion === 'existente') r.existentes++;
       else r.nuevos++;
@@ -111,13 +137,13 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
   async function aplicar() {
     if (!filas) return;
     setAplicando(true); setError(null);
-    const lineas = filas.filter(f => !fuera.includes(f.mov.fecha.slice(0, 7))).map(f => ({
+    const lineas = filas.filter(f => !fuera.includes(f.mes)).map(f => ({
       fecha: f.mov.fecha, importe: f.mov.importe, concepto: f.concepto, concepto_banco: f.mov.concepto, detalle: f.mov.detalle,
       accion: f.accion, categoria: f.accion === 'gasto' ? f.categoria || null : null,
       hucha_id: f.accion === 'hucha' && f.huchaId ? Number(f.huchaId) : null,
       cuenta_id: f.accion === 'transferencia' && f.cuentaId ? Number(f.cuentaId) : null,
       existente: f.accion === 'existente' && f.existente ? { tipo: f.existente.tipo, id: f.existente.id } : null,
-      recordar: f.recordar,
+      recordar: f.recordar, mes: f.mes,
     }));
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paso: 'aplicar', lineas }) }).catch(() => null);
     const data = await res?.json().catch(() => null);
@@ -175,6 +201,31 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
           <p className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>
             {resumen.nuevos} nuevo{resumen.nuevos !== 1 ? 's' : ''} · {resumen.existentes} ya en el Mes · {resumen.ignorados} sin importar
           </p>
+          {inicio && (
+            <div className="fm-import-inicio">
+              <label htmlFor="imp-inicio" className="text-sm" style={{ color: 'var(--text-secondary)' }}>El mes empieza</label>
+              <select id="imp-inicio" className="fm-input !min-h-9 !py-1" disabled={leyendo}
+                value={inicio.modo === 'ingreso' && inicio.ingreso ? `i:${inicio.ingreso}` : 'natural'}
+                onChange={e => cambiarInicio(e.target.value === 'natural'
+                  ? { ...inicio, modo: 'natural', ingreso: null }
+                  : { ...inicio, modo: 'ingreso', ingreso: e.target.value.slice(2) })}>
+                <option value="natural">el día 1</option>
+                {ingresosFijos.map(i => <option key={i.concepto} value={`i:${i.concepto}`}>al cobrar «{i.concepto}»</option>)}
+              </select>
+              {inicio.modo === 'ingreso' && (
+                <>
+                  <label htmlFor="imp-respaldo" className="text-sm" style={{ color: 'var(--text-secondary)' }}>y, si no aparece, el día</label>
+                  <select id="imp-respaldo" className="fm-input !min-h-9 !py-1 !w-auto" disabled={leyendo} value={inicio.respaldo}
+                    onChange={e => cambiarInicio({ ...inicio, respaldo: Number(e.target.value) })}>
+                    {Array.from({ length: 12 }, (_, k) => 20 + k).map(d => <option key={d} value={d}>{d}</option>)}
+                  </select>
+                </>
+              )}
+              {ingresosFijos.length === 0 && (
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Añade tu nómina en los ingresos del Previsto para que el mes empiece al cobrarla.</span>
+              )}
+            </div>
+          )}
           {nuevos.length > 0 && (
             <p className="text-xs mb-2" role="status" style={{ color: 'var(--text-secondary)' }}>
               Se crea{nuevos.length !== 1 ? 'n' : ''} {nuevos.map(nombreMes).join(', ')} con su Previsto, y lo que ya esté previsto se marca como venido.
@@ -190,8 +241,8 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
           )}
           <ul className="fm-import-lista mt-2" aria-label="Movimientos del extracto">
             {filas.map((f, i) => {
-              const clave = f.mov.fecha.slice(0, 7);
-              const cabecera = i === 0 || filas[i - 1].mov.fecha.slice(0, 7) !== clave;
+              const clave = f.mes;
+              const cabecera = i === 0 || filas[i - 1].mes !== clave;
               const m = meses.find(x => x.clave === clave);
               const excluido = fuera.includes(clave);
               return (
@@ -199,6 +250,7 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
                   {cabecera && m && (
                     <li className="fm-import-mes">
                       <span className="fm-import-mes-nombre">{nombreMes(m)}</span>
+                      {m.desde && <span className="fm-import-mes-desde">desde el {formatFechaCorta(m.desde)}</span>}
                       {excluido ? <span> · no se importa</span> : m.estado === 'nuevo' && <span> · se creará</span>}
                       <button type="button" onClick={() => alternarMes(clave)} aria-pressed={!excluido}>
                         {excluido ? 'Importar este mes' : 'No importar este mes'}

@@ -41,6 +41,7 @@ const RELEASES: Release[] = [
           'Huchas en una cuenta (como los Pockets de Revolut): aportar o retirar pasa dinero de la cuenta principal a la de la hucha.',
           'Cuentas también en Hogar, con las aportaciones de cada persona entrando en la cuenta principal.',
           'Importar extracto se hace ahora desde cada cuenta: cada movimiento va al Mes de su fecha, se crean los meses que falten con su Previsto y se saltan los bloqueados.',
+          'Al importar, el mes puede empezar al cobrar la nómina: lo que entra desde ese día va al mes siguiente.',
           'Categorías con grupos, icono y color, y opciones para ocultarlas, tratarlas como transferencia o ignorarlas. Luz y Agua son categorías fijas que completa el Registro de Suministros.',
           'Presupuesto por categoría y mes: eliges las categorías y su importe, ves lo gastado y lo que queda, y puedes copiar el del mes anterior.',
           'Estadísticas por grupo de categorías, además de por categoría.',

@@ -4,6 +4,7 @@ import {
   mesDelAmbito, isMesBloqueado, type Ambito,
 } from './db';
 import { crearMesPersonalConPrevisto } from './mesesPersonal';
+import { asignarMeses } from './inicioMes';
 import { claveMovimiento, conceptoSugerido, type MovimientoExtracto } from './extractos';
 
 /**
@@ -44,6 +45,8 @@ export interface LineaImport {
   cuenta_id: number | null;
   existente: { tipo: TipoExistente; id: number } | null;
   recordar: boolean;
+  /** Mes (YYYY-MM) al que va: el de su fecha o, si el mes empieza al cobrar la nómina, el siguiente */
+  mes?: string;
 }
 
 interface Regla { accion: Exclude<AccionImport, 'existente'>; concepto: string | null; categoria: string | null; hucha_id: number | null; cuenta_id: number | null }
@@ -109,7 +112,7 @@ function lineasDelMes(mesId: number | null, a: Ambito, origenId: number | null =
     const filas = getDb().prepare(`SELECT t.id, t.fecha, t.importe, t.origen_id, t.concepto, o.nombre AS origen, d.nombre AS destino
       FROM ${t_.t} t JOIN ${t_.c} o ON o.id = t.origen_id JOIN ${t_.c} d ON d.id = t.destino_id
       WHERE ${a ? 't.user_id = ? AND ' : ''}(t.origen_id = ? OR t.destino_id = ?)
-        AND t.fecha >= date(?, '-3 days') AND t.fecha < date(?, '+1 month', '+3 days')`)
+        AND t.fecha >= date(?, '-12 days') AND t.fecha < date(?, '+1 month', '+3 days')`)
       .all(...(a ? [a.userId] : []), origenId, origenId, desde, desde) as { id: number; fecha: string; importe: number; origen_id: number; concepto: string | null; origen: string; destino: string }[];
     for (const t of filas) {
       const sale = t.origen_id === origenId;
@@ -282,7 +285,9 @@ export function aplicarImportacion(mesId: number, a: Ambito, banco: string | nul
   const existentes = new Map(lineasDelMes(mesId, a, origen?.id ?? null).map(l => [`${l.tipo}:${l.id}`, l]));
   const db = getDb();
   const r: ResultadoImport = { creados: 0, actualizados: 0, ignorados: 0 };
-  const dentroDelMes = (f: string) => f.slice(0, 7) === `${m.anio}-${String(m.mes).padStart(2, '0')}`;
+  // Del mes o de los últimos días del anterior, si el mes empieza al cobrar la nómina
+  const anterior = m.mes === 1 ? `${m.anio - 1}-12` : `${m.anio}-${String(m.mes - 1).padStart(2, '0')}`;
+  const dentroDelMes = (f: string) => f.slice(0, 7) === `${m.anio}-${String(m.mes).padStart(2, '0')}` || f.slice(0, 7) === anterior;
 
   try {
     db.transaction(() => {
@@ -371,7 +376,11 @@ export function aplicarImportacion(mesId: number, a: Ambito, banco: string | nul
 // ── Importar desde una cuenta: cada movimiento va al Mes de su fecha ──────────
 
 export type EstadoMesImport = 'abierto' | 'nuevo' | 'bloqueado';
-export interface MesImport { clave: string; anio: number; mes: number; estado: EstadoMesImport; movimientos: number }
+export interface MesImport {
+  clave: string; anio: number; mes: number; estado: EstadoMesImport; movimientos: number;
+  /** Fecha en que empieza, si no es el día 1 (el mes empieza al cobrar la nómina) */
+  desde: string | null;
+}
 
 const claveMes = (fecha: string) => fecha.slice(0, 7);
 
@@ -382,12 +391,15 @@ function buscarMes(a: Ambito, clave: string): { id: number; bloqueado: boolean }
   return m ? { id: m.id, bloqueado: !!m.bloqueado } : null;
 }
 
-function mesesDe(a: Ambito, fechas: string[]): MesImport[] {
+function mesesDe(a: Ambito, claves: string[], inicios: Record<string, string>): MesImport[] {
   const cuenta = new Map<string, number>();
-  for (const f of fechas) cuenta.set(claveMes(f), (cuenta.get(claveMes(f)) ?? 0) + 1);
+  for (const k of claves) cuenta.set(k, (cuenta.get(k) ?? 0) + 1);
   return [...cuenta.entries()].sort(([x], [y]) => x.localeCompare(y)).map(([clave, n]) => {
     const m = buscarMes(a, clave);
-    return { clave, anio: Number(clave.slice(0, 4)), mes: Number(clave.slice(5, 7)), estado: !m ? 'nuevo' : m.bloqueado ? 'bloqueado' : 'abierto', movimientos: n };
+    return {
+      clave, anio: Number(clave.slice(0, 4)), mes: Number(clave.slice(5, 7)), estado: !m ? 'nuevo' : m.bloqueado ? 'bloqueado' : 'abierto', movimientos: n,
+      desde: inicios[clave] ?? null,
+    };
   });
 }
 
@@ -395,16 +407,17 @@ function mesesDe(a: Ambito, fechas: string[]): MesImport[] {
  * Propuesta para cada movimiento del extracto de una cuenta, cruzado con el Mes de su fecha.
  * Los de meses bloqueados quedan en null (no se importan); los de meses que no existen se proponen sin cruce.
  */
-export function proponerPorCuenta(a: Ambito, banco: string, movs: MovimientoExtracto[]): { propuestas: (Propuesta | null)[]; meses: MesImport[] } {
-  const meses = mesesDe(a, movs.map(m => m.fecha));
+export function proponerPorCuenta(a: Ambito, banco: string, movs: MovimientoExtracto[]): { propuestas: (Propuesta | null)[]; meses: MesImport[]; claves: string[] } {
+  const { claves, inicios } = asignarMeses(a, movs);
+  const meses = mesesDe(a, claves, inicios);
   const propuestas: (Propuesta | null)[] = movs.map(() => null);
   for (const mi of meses) {
     if (mi.estado === 'bloqueado') continue;
-    const idx = movs.map((m, i) => (claveMes(m.fecha) === mi.clave ? i : -1)).filter(i => i >= 0);
+    const idx = claves.map((k, i) => (k === mi.clave ? i : -1)).filter(i => i >= 0);
     const ps = proponerImportacion(mi.estado === 'nuevo' ? null : buscarMes(a, mi.clave)!.id, a, idx.map(i => movs[i]), banco);
     idx.forEach((i, k) => { propuestas[i] = ps[k]; });
   }
-  return { propuestas, meses };
+  return { propuestas, meses, claves };
 }
 
 export interface ResultadoImportCuenta extends ResultadoImport { mesesCreados: string[]; omitidosBloqueados: number }
@@ -422,7 +435,12 @@ export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]
   const porMes = new Map<string, LineaImport[]>();
   for (const l of lineas) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(l.fecha)) return { error: `«${l.concepto}» no tiene una fecha válida` };
-    porMes.set(claveMes(l.fecha), [...(porMes.get(claveMes(l.fecha)) ?? []), l]);
+    // El mes de su fecha o el siguiente (si el mes empieza al cobrar la nómina)
+    const natural = claveMes(l.fecha);
+    const [y, mm] = natural.split('-').map(Number);
+    const sig = mm === 12 ? `${y + 1}-01` : `${y}-${String(mm + 1).padStart(2, '0')}`;
+    const k = l.mes === sig ? sig : natural;
+    porMes.set(k, [...(porMes.get(k) ?? []), l]);
   }
   try {
     db.transaction(() => {

@@ -174,6 +174,7 @@ export const GRUPOS: Grupo[] = [
             parrafos: [
               'Abre la cuenta en **Ajustes › Cuentas**, pulsa **Importar extracto** y sube el extracto de esa cuenta en **CSV o Excel**. Reconoce los formatos de **Revolut**, **BBVA** y **Cajamar**.',
               'Cada movimiento va al **Mes de su fecha**, aunque el extracto traiga varios meses. Si un mes aún no existe, se crea con su Previsto, como al crearlo a mano. Los **meses bloqueados** no se tocan: se avisa de cuántos movimientos se quedan fuera. Con **No importar este mes** dejas fuera un mes entero.',
+              'Si cobras a final de mes, en **El mes empieza** elige **al cobrar** tu nómina (uno de los ingresos del Previsto): desde ese cobro, todo va al mes siguiente. Por ejemplo, si cobras el 30 de noviembre, lo de ese día en adelante va a Diciembre. Si un mes no aparece el cobro, se usa el día que elijas. Se recuerda para la próxima vez y solo afecta a la importación.',
               'Antes de guardar, revisas cada movimiento y eliges qué hacer con él: apuntarlo como gasto o ingreso, como aportación a una hucha, como **transferencia** a otra de tus cuentas, o ignorarlo. Lo nuevo se apunta en la cuenta del extracto. Si el concepto nombra otra de tus cuentas, se propone como transferencia (o como aportación, si es la cuenta de una hucha).',
             ],
           },

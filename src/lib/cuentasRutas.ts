@@ -3,6 +3,7 @@ import { requireEditor, requireHogar, requireSession, type SessionUser } from '.
 import { createCuenta, deleteCuenta, getCuenta, getCuentas, getCategorias, getHuchas, getMeses, getPersonalCategorias, getPersonalMeses, updateCuenta } from './db';
 import { aplicarPorCuenta, proponerPorCuenta, type AccionImport, type LineaImport, type TipoExistente } from './importacion';
 import type { MovimientoExtracto } from './extractos';
+import { getInicioMes, ingresosFijos, leerInicioMes, setInicioMes } from './inicioMes';
 import {
   asignarSinCuenta, createTransferencia, deleteTransferencia, getCuentaDetalle, getResumenCuentas, getSinCuenta, getTransferencia,
   updateTransferencia, validarTransferencia, type AmbitoCuentas,
@@ -58,6 +59,14 @@ export function rutasCuentas(scope: Scope) {
       const texto = (v: unknown, max = 300) => (typeof v === 'string' ? v : '').slice(0, max);
       const fechaOk = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
+      // Cuándo empieza el mes al importar (natural o al cobrar un ingreso)
+      if (body.paso === 'ajuste') {
+        const v = leerInicioMes(body.inicio as Parameters<typeof leerInicioMes>[0]);
+        if (!v) return NextResponse.json({ error: 'Ajuste no válido' }, { status: 400 });
+        setInicioMes(s.a, v);
+        return NextResponse.json({ ok: true, inicio: v });
+      }
+
       if (body.paso === 'aplicar') {
         if (!Array.isArray(body.lineas)) return NextResponse.json({ error: 'Faltan los movimientos' }, { status: 400 });
         const lineas: LineaImport[] = (body.lineas as Record<string, unknown>[]).slice(0, 3000).map(l => {
@@ -71,6 +80,7 @@ export function rutasCuentas(scope: Scope) {
             cuenta_id: l.cuenta_id != null ? Number(l.cuenta_id) : null,
             existente: ex && ['gasto', 'prestamo', 'ingreso', 'movimiento', 'transferencia'].includes(String(ex.tipo)) ? { tipo: ex.tipo as TipoExistente, id: Number(ex.id) } : null,
             recordar: l.recordar === true,
+            mes: typeof l.mes === 'string' && /^\d{4}-\d{2}$/.test(l.mes) ? l.mes : undefined,
           };
         });
         const r = aplicarPorCuenta(s.a, cuenta.nombre, lineas);
@@ -82,9 +92,10 @@ export function rutasCuentas(scope: Scope) {
       const movs: MovimientoExtracto[] = (body.movimientos as Record<string, unknown>[]).slice(0, 3000)
         .filter(m => fechaOk(m.fecha) && Number.isFinite(Number(m.importe)))
         .map(m => ({ fecha: String(m.fecha), importe: Number(m.importe), concepto: texto(m.concepto), detalle: texto(m.detalle) }));
-      const { propuestas, meses } = proponerPorCuenta(s.a, cuenta.nombre, movs);
+      const { propuestas, meses, claves } = proponerPorCuenta(s.a, cuenta.nombre, movs);
       return NextResponse.json({
-        movimientos: movs, propuestas, meses,
+        movimientos: movs, propuestas, meses, claves,
+        inicio: getInicioMes(s.a), ingresosFijos: ingresosFijos(s.a),
         huchas: getHuchas(s.a).map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji })),
         categorias: (s.a ? getPersonalCategorias(s.a.userId) : getCategorias('gasto')).filter(c => !c.oculta).map(c => c.nombre),
         cuentas: getCuentas(s.a).map(c => ({ id: c.id, nombre: c.nombre })),
