@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireEditor, requireSession } from '@/lib/auth';
+import { requireEditor, requireHogar, requireSession } from '@/lib/auth';
 import {
   createHucha, getHucha, getHuchas, updateHucha, deleteHucha,
   createMovimiento, getMovimiento, getMovimientosMes, updateMovimiento, deleteMovimiento, setMovimientoHecho,
@@ -21,7 +21,7 @@ export type Lugar = 'hogar' | 'personal';
 type Ctx = { params: Promise<{ id: string }> };
 
 async function ambito(lugar: Lugar, editar: boolean): Promise<Ambito | NextResponse> {
-  const auth = editar && lugar === 'hogar' ? await requireEditor() : await requireSession();
+  const auth = lugar === 'hogar' ? await (editar ? requireEditor() : requireHogar()) : await requireSession();
   if (auth instanceof NextResponse) return auth;
   return lugar === 'hogar' ? null : { userId: auth.id };
 }

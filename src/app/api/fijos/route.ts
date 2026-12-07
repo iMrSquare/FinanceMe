@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getFijos, createFijo } from '@/lib/db';
-import { requireEditor, requireSession } from '@/lib/auth';
+import { requireEditor, requireHogar } from '@/lib/auth';
 import { parseRegistroTipo } from '@/lib/recurrentes';
 
 export async function GET(req: Request) {
-  const auth = await requireSession();
+  const auth = await requireHogar();
   if (auth instanceof NextResponse) return auth;
   const { searchParams } = new URL(req.url);
   const tipo = searchParams.get('tipo') as 'gasto' | 'prestamo' | 'ingreso' | null;

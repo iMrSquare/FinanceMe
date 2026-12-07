@@ -1,8 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { claveMes, mesAnterior, mesParam, mismoMes, type MesRef } from '@/lib/mesesResumen';
-import { MESES } from './ResumenParts';
+import { claveMes, mesAnterior, MESES, mesParam, mismoMes, type MesRef } from '@/lib/mesesResumen';
 
 const Calendario = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

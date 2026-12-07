@@ -668,6 +668,16 @@ function runMigrations(db: Database.Database) {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_import_reglas_clave ON import_reglas(COALESCE(user_id, 0), clave);
   `);
 
+  // Intentos fallidos de inicio de sesión y de códigos (src/lib/intentos.ts)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS intentos_fallidos (
+      clave TEXT PRIMARY KEY,
+      n INTEGER NOT NULL,
+      desde INTEGER NOT NULL,
+      hasta INTEGER NOT NULL DEFAULT 0
+    );
+  `);
+
   // Índices para las consultas por mes (cada pantalla del Mes, el Resumen y las estadísticas)
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_gastos_mes ON gastos(mes_id);

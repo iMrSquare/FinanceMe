@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
-import { getSession, canEdit } from '@/lib/auth';
+import { getSession, canEdit, puedeVerHogar } from '@/lib/auth';
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
-  if (!session || !canEdit(session.role)) {
+  if (!session || !canEdit(session.role) || !puedeVerHogar(session.role)) {
     return NextResponse.json({ error: 'Sin permisos' }, { status: 403 });
   }
   const { id } = await params;
@@ -29,7 +29,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
-  if (!session || !canEdit(session.role)) {
+  if (!session || !canEdit(session.role) || !puedeVerHogar(session.role)) {
     return NextResponse.json({ error: 'Sin permisos' }, { status: 403 });
   }
   const { id } = await params;

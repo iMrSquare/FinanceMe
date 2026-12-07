@@ -20,3 +20,6 @@ export function mesElegido(param: string | string[] | undefined, opciones: MesRe
   const pedido = { anio: Number(m[1]), mes: Number(m[2]) };
   return opciones.some(o => mismoMes(o, pedido)) ? pedido : actual;
 }
+
+/** Nombres de los meses. Aquí y no en ResumenParts: importarlo de allí arrastraba Chart.js a pantallas sin gráficos */
+export const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];

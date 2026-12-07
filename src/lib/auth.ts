@@ -6,7 +6,8 @@ import type { SessionUser } from './auth-edge';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { getUserById } from './db';
+import { getUserById, isHogarActivated } from './db';
+import { estaBloqueado, limpiarIntentos, registrarIntentoFallido } from './intentos';
 
 /** Huella corta del hash de la contraseña que viaja en el token de sesión */
 export function huellaPassword(hash: string): string {
@@ -34,40 +35,32 @@ export function verifyPasswordSinUsuario(password: string): false {
 }
 
 // ── Intentos de inicio de sesión ──
-// En memoria, en ventanas de 15 minutos: 5 fallos con el mismo usuario desde la misma IP,
-// 30 desde una IP con cualquier usuario o 20 con un usuario desde cualquier IP (por si se
-// falsea X-Forwarded-For) bloquean hasta que pasa la ventana.
+// Guardados en la BBDD (sobreviven a un reinicio), en ventanas de 15 minutos: 5 fallos con el
+// mismo usuario desde la misma IP, 30 desde una IP con cualquier usuario o 20 con un usuario
+// desde cualquier IP (por si se falsea X-Forwarded-For) bloquean 15 minutos.
 
-const VENTANA_LOGIN_MS = 15 * 60 * 1000;
-const fallosLogin = new Map<string, { n: number; desde: number }>();
-
-function claveIp(ip: string) { return `ip:${ip}`; }
-function claveUsuario(ip: string, usuario: string) { return `u:${ip}:${usuario.toLowerCase()}`; }
-function claveGlobal(usuario: string) { return `g:${usuario.toLowerCase()}`; }
-
-function cuenta(clave: string): number {
-  const r = fallosLogin.get(clave);
-  if (!r) return 0;
-  if (Date.now() - r.desde > VENTANA_LOGIN_MS) { fallosLogin.delete(clave); return 0; }
-  return r.n;
-}
+const MIN15 = 15 * 60 * 1000;
+const reglasLogin = (ip: string, usuario: string) => {
+  const u = usuario.toLowerCase();
+  return [
+    { clave: `login:${ip}:${u}`, regla: { max: 5, ventanaMs: MIN15, bloqueoMs: MIN15 } },
+    { clave: `login-ip:${ip}`, regla: { max: 30, ventanaMs: MIN15, bloqueoMs: MIN15 } },
+    { clave: `login-u:${u}`, regla: { max: 20, ventanaMs: MIN15, bloqueoMs: MIN15 } },
+  ];
+};
 
 export function loginBloqueado(ip: string, usuario: string): boolean {
-  return cuenta(claveUsuario(ip, usuario)) >= 5 || cuenta(claveIp(ip)) >= 30 || cuenta(claveGlobal(usuario)) >= 20;
+  return reglasLogin(ip, usuario).some(r => estaBloqueado(r.clave));
 }
 
 export function registrarFalloLogin(ip: string, usuario: string): void {
-  for (const k of [claveUsuario(ip, usuario), claveIp(ip), claveGlobal(usuario)]) {
-    const r = fallosLogin.get(k);
-    if (!r || Date.now() - r.desde > VENTANA_LOGIN_MS) fallosLogin.set(k, { n: 1, desde: Date.now() });
-    else r.n += 1;
-  }
-  if (fallosLogin.size > 10_000) fallosLogin.clear(); // evita que crezca sin límite
+  for (const r of reglasLogin(ip, usuario)) registrarIntentoFallido(r.clave, r.regla);
 }
 
 export function limpiarFallosLogin(ip: string, usuario: string): void {
-  fallosLogin.delete(claveUsuario(ip, usuario));
-  fallosLogin.delete(claveGlobal(usuario));
+  const [mismaIp, , global] = reglasLogin(ip, usuario);
+  limpiarIntentos(mismaIp.clave);
+  limpiarIntentos(global.clave);
 }
 
 /** IP del cliente (la primera de X-Forwarded-For si hay un proxy delante) */
@@ -149,9 +142,26 @@ export async function requireSession(): Promise<SessionUser | NextResponse> {
   return session;
 }
 
+/** El Hogar lo usa el administrador siempre y el resto de usuarios solo cuando está activado */
+export function puedeVerHogar(role: string): boolean {
+  return role === 'admin' || isHogarActivated();
+}
+
+const SIN_HOGAR = () => NextResponse.json({ error: 'El Hogar no está activado' }, { status: 403 });
+
+/** Sesión con acceso de lectura al Hogar */
+export async function requireHogar(): Promise<SessionUser | NextResponse> {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+  if (!puedeVerHogar(session.role)) return SIN_HOGAR();
+  return session;
+}
+
+/** Sesión que puede modificar el Hogar: editor o administrador, y el Hogar disponible */
 export async function requireEditor(): Promise<SessionUser | NextResponse> {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+  if (!puedeVerHogar(session.role)) return SIN_HOGAR();
   if (!canEdit(session.role)) return NextResponse.json({ error: 'Sin permisos' }, { status: 403 });
   return session;
 }

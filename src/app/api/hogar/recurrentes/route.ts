@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireEditor, requireSession } from '@/lib/auth';
+import { requireEditor, requireHogar } from '@/lib/auth';
 import { getHogarRecurrentes, createHogarRecurrente } from '@/lib/db';
 import { parseRecurrenteBody } from '@/lib/recurrentes';
 
 export async function GET() {
-  const auth = await requireSession();
+  const auth = await requireHogar();
   if (auth instanceof NextResponse) return auth;
   return NextResponse.json(getHogarRecurrentes());
 }

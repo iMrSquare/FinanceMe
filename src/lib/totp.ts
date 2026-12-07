@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import type { DbUser } from './db';
+import { estaBloqueado, limpiarIntentos, registrarIntentoFallido } from './intentos';
 
 /**
  * Verificación en dos pasos con TOTP (RFC 6238): códigos de 6 dígitos que cambian cada 30 s,
@@ -127,27 +128,19 @@ export function esCodigoRecuperacion(codigo: string): boolean {
 }
 
 // ── Intentos fallidos ──
-// En memoria, por usuario: tras 5 fallos seguidos hay que esperar 5 minutos.
+// Por usuario y guardados en la BBDD: tras 5 fallos seguidos hay que esperar 5 minutos.
 
-const MAX_INTENTOS = 5;
-const BLOQUEO_MS = 5 * 60 * 1000;
-const intentos = new Map<number, { fallos: number; hasta: number }>();
+const REGLA_2FA = { max: 5, ventanaMs: 15 * 60 * 1000, bloqueoMs: 5 * 60 * 1000 };
+const clave2fa = (userId: number) => `2fa:${userId}`;
 
 export function bloqueado(userId: number): boolean {
-  const r = intentos.get(userId);
-  if (!r) return false;
-  if (r.hasta && r.hasta > Date.now()) return true;
-  if (r.hasta && r.hasta <= Date.now()) intentos.delete(userId);
-  return false;
+  return estaBloqueado(clave2fa(userId));
 }
 
 export function registrarFallo(userId: number): void {
-  const r = intentos.get(userId) ?? { fallos: 0, hasta: 0 };
-  r.fallos += 1;
-  if (r.fallos >= MAX_INTENTOS) { r.hasta = Date.now() + BLOQUEO_MS; r.fallos = 0; }
-  intentos.set(userId, r);
+  registrarIntentoFallido(clave2fa(userId), REGLA_2FA);
 }
 
 export function limpiarFallos(userId: number): void {
-  intentos.delete(userId);
+  limpiarIntentos(clave2fa(userId));
 }

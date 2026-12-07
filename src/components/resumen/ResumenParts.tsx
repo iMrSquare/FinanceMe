@@ -15,7 +15,8 @@ import {
 
 Chart.register(LineElement, LineController, PointElement, CategoryScale, LinearScale, Filler, Tooltip);
 
-export const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+import { MESES } from '@/lib/mesesResumen';
+export { MESES };
 const DIAS_SEMANA = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'];
 const DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 

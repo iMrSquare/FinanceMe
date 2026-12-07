@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
-import { getSession, canEdit } from '@/lib/auth';
+import { getSession, canEdit, puedeVerHogar } from '@/lib/auth';
 import { setMesBloqueado } from '@/lib/db';
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
-  if (!session || !canEdit(session.role)) {
+  if (!session || !canEdit(session.role) || !puedeVerHogar(session.role)) {
     return NextResponse.json({ error: 'Sin permisos' }, { status: 403 });
   }
   const { id } = await params;

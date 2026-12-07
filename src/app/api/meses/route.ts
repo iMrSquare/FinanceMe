@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { getMeses, getOrCreateMes, getMes, applyFijosToMes, clearMesData } from '@/lib/db';
-import { requireEditor, requireSession } from '@/lib/auth';
+import { requireEditor, requireHogar } from '@/lib/auth';
 
 export async function GET() {
-  const auth = await requireSession();
+  const auth = await requireHogar();
   if (auth instanceof NextResponse) return auth;
   const meses = getMeses();
   return NextResponse.json(meses);
