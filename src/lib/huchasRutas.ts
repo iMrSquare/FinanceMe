@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireEditor, requireHogar, requireSession } from '@/lib/auth';
 import {
   createHucha, getHucha, getHuchas, updateHucha, deleteHucha,
-  createMovimiento, getMovimiento, getMovimientosMes, updateMovimiento, deleteMovimiento, setMovimientoHecho,
+  createMovimiento, getMovimiento, getMovimientosMes, getMovimientosHucha, updateMovimiento, deleteMovimiento, setMovimientoHecho,
   getAhorroPrevisto, getAhorroPrevistoLinea, createAhorroPrevisto, updateAhorroPrevisto, deleteAhorroPrevisto,
   getHuchasPorMes, getMeses, getPersonalMeses, isMesBloqueado, mesDelAmbito, cerrarMes,
   getCategorias, getPersonalCategorias, getPersonalBancos,
@@ -85,7 +85,18 @@ export function rutasMovimientos(lugar: Lugar) {
     async GET(request: Request) {
       const a = await ambito(lugar, false);
       if (a instanceof NextResponse) return a;
-      const mesId = Number(new URL(request.url).searchParams.get('mes_id'));
+      const q = new URL(request.url).searchParams;
+      // ?hucha_id=: todos los movimientos de una hucha y los meses donde se puede apuntar (página de Huchas)
+      const huchaId = Number(q.get('hucha_id'));
+      if (huchaId) {
+        if (!getHucha(huchaId, a)) return error('Hucha no encontrada', 404);
+        const meses = a ? getPersonalMeses(a.userId) : getMeses();
+        return NextResponse.json({
+          movimientos: getMovimientosHucha(huchaId, a),
+          meses: meses.map(m => ({ id: m.id, anio: m.anio, mes: m.mes, bloqueado: !!m.bloqueado })),
+        });
+      }
+      const mesId = Number(q.get('mes_id'));
       if (!mesId) return error('mes_id requerido');
       return NextResponse.json(getMovimientosMes(mesId, a));
     },
@@ -121,10 +132,17 @@ export function rutasMovimiento(lugar: Lugar) {
       if (a instanceof NextResponse) return a;
       const mov = await cargar(params, a);
       if (mov instanceof NextResponse) return mov;
-      const parsed = parseMovimientoBody(await request.json().catch(() => ({})));
+      const body = await request.json().catch(() => ({}));
+      const parsed = parseMovimientoBody(body);
       if (!parsed.ok) return error(parsed.error);
       const hucha = getHucha(parsed.data.hucha_id, a);
       if (!hucha) return error('Hucha no encontrada', 404);
+      // Cambiar de mes (desde la página de la hucha): el nuevo tiene que ser del ámbito y estar abierto
+      const nuevoMes = body.mes_id != null && Number(body.mes_id) !== mov.mes_id ? Number(body.mes_id) : undefined;
+      if (nuevoMes != null) {
+        if (!mesDelAmbito(nuevoMes, a)) return error('Mes no encontrado', 404);
+        if (isMesBloqueado(nuevoMes, a)) return error('Ese mes está bloqueado', 403);
+      }
       // Una aportación prevista aún sin hacer no toca el saldo: se puede cambiar libremente
       const cuenta = mov.hecho === 1;
       // Saldo de la hucha sin este movimiento, si ya era suyo y contaba
@@ -135,7 +153,7 @@ export function rutasMovimiento(lugar: Lugar) {
         const anterior = getHucha(mov.hucha_id, a);
         if (anterior && anterior.saldo - mov.importe < -0.005) return error(`«${anterior.nombre}» se quedaría en negativo`);
       }
-      updateMovimiento(mov.id, parsed.data, a);
+      updateMovimiento(mov.id, parsed.data, a, nuevoMes);
       return NextResponse.json(getMovimiento(mov.id, a));
     },
     async DELETE(_request: Request, { params }: Ctx) {

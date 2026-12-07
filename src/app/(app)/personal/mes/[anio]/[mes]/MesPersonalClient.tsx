@@ -280,7 +280,8 @@ export default function MesPersonalClient({
         onDone={msg => { setCierre(null); if (cierre.mes_id === mesId) setBloqueado(true); toast(msg); recargarHuchas(); router.refresh(); }} />}
       {importar && mesId != null && <ImportarExtracto url={`/api/personal/mes/${mesId}/importar`} mes={mes} anio={anio} onClose={() => setImportar(false)}
         onDone={msg => { setImportar(false); toast(msg); recargarHuchas(); router.refresh(); }} />}
-      {movForm && <MovimientoFormModal form={movForm} setForm={setMovForm} huchas={huchas} onClose={() => setMovForm(null)} onSave={guardarMovimiento} saving={saving} />}
+      {movForm && <MovimientoFormModal form={movForm} setForm={setMovForm} huchas={huchas} onClose={() => setMovForm(null)} onSave={guardarMovimiento} saving={saving}
+        onDelete={movForm.id ? () => { const m = movimientos.find(x => x.id === movForm.id); if (m) { setMovForm(null); borrarMovimiento(m); } } : undefined} />}
       {gastoForm && <GastoFormModal form={gastoForm} setForm={setGastoForm} categorias={categorias} bancos={bancos} onClose={() => setGastoForm(null)} onSave={guardarGasto} saving={saving} />}
       {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
       {modalNuevoMes}

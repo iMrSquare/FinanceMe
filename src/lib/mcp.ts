@@ -2,15 +2,18 @@ import {
   getDb, getMes, getMeses, getGastos, getIngresos, getPrestamos, getMovimientosMes, getHuchas,
   getCategorias, getPersonalCategorias, getPersonalBancos, getPersonalMes, getPersonalMeses,
   getPersonalGastosMes, getPersonalIngresosMes, getEstadisticasGastos, getPersonalEstadisticas,
-  createMovimiento, isHogarActivated, getNombreMes, type Ambito, type DbUser,
+  createMovimiento, updateMovimiento, deleteMovimiento, getMovimiento, getHucha, isMesBloqueado, isPersonalMesBloqueado,
+  isHogarActivated, getNombreMes, type Ambito, type DbUser,
 } from './db';
 import { mensualHucha } from './huchas';
 import { canEdit } from './auth';
 import type { AccesoIntegracion } from './integraciones';
+import type { Permiso } from './permisos';
 
 /**
  * Servidor MCP de FinanceMe (JSON-RPC 2.0 sobre HTTP, sin estado).
- * Herramientas de consulta para cualquier clave; las de alta, solo con claves de escritura.
+ * Herramientas de consulta para cualquier clave; las de alta, con permiso de añadir; las de cambiar y
+ * borrar, solo con permiso de editar.
  */
 
 export const VERSIONES_PROTOCOLO = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -34,21 +37,24 @@ const FECHA = { type: 'string', description: 'Fecha YYYY-MM-DD. Decide en qué m
 interface Herramienta {
   name: string; title: string; description: string;
   inputSchema: { type: 'object'; properties: Record<string, unknown>; required?: string[] };
-  escritura: boolean;
+  /** Permiso mínimo: 0 consultar, 1 añadir, 2 editar y eliminar */
+  nivel: Permiso;
   run: (args: Args, ctx: Contexto) => unknown;
 }
 
-interface Contexto { user: DbUser; escritura: boolean }
+interface Contexto { user: DbUser; permiso: Permiso }
+
+const ID = { type: 'integer', description: 'Id de la línea (lo devuelven resumen_mes y buscar_gastos)' };
 
 const HERRAMIENTAS: Herramienta[] = [
   {
-    name: 'resumen_mes', title: 'Resumen de un mes', escritura: false,
+    name: 'resumen_mes', title: 'Resumen de un mes', nivel: 0,
     description: 'Ingresos, gastos, préstamos (Hogar) y aportaciones a huchas de un mes, con los totales y lo que queda en cuenta. Los gastos con cobrado=false aún no han llegado al banco.',
     inputSchema: { type: 'object', properties: { ambito: AMBITO, anio: ANIO, mes: MES } },
     run: resumenMes,
   },
   {
-    name: 'listar_meses', title: 'Meses creados', escritura: false,
+    name: 'listar_meses', title: 'Meses creados', nivel: 0,
     description: 'Meses que existen en la aplicación (solo en ellos se pueden apuntar movimientos), del más reciente al más antiguo.',
     inputSchema: { type: 'object', properties: { ambito: AMBITO } },
     run: (args, ctx) => {
@@ -58,7 +64,7 @@ const HERRAMIENTAS: Herramienta[] = [
     },
   },
   {
-    name: 'listar_huchas', title: 'Huchas de ahorro', escritura: false,
+    name: 'listar_huchas', title: 'Huchas de ahorro', nivel: 0,
     description: 'Huchas con su saldo actual, el objetivo (si tienen) y lo que habría que aportar al mes para llegar a tiempo.',
     inputSchema: { type: 'object', properties: { ambito: AMBITO } },
     run: (args, ctx) => getHuchas(ambitoDe(args, ctx, false).a).map(h => ({
@@ -67,7 +73,7 @@ const HERRAMIENTAS: Herramienta[] = [
     })),
   },
   {
-    name: 'listar_categorias', title: 'Categorías y bancos', escritura: false,
+    name: 'listar_categorias', title: 'Categorías y bancos', nivel: 0,
     description: 'Categorías de gasto (y bancos en Personal) que se pueden usar al apuntar un gasto.',
     inputSchema: { type: 'object', properties: { ambito: AMBITO } },
     run: (args, ctx) => {
@@ -77,7 +83,7 @@ const HERRAMIENTAS: Herramienta[] = [
     },
   },
   {
-    name: 'buscar_gastos', title: 'Buscar gastos', escritura: false,
+    name: 'buscar_gastos', title: 'Buscar gastos', nivel: 0,
     description: 'Busca gastos por texto del concepto, categoría y rango de meses. Devuelve como mucho 200, del más reciente al más antiguo, y la suma.',
     inputSchema: {
       type: 'object', properties: {
@@ -91,7 +97,7 @@ const HERRAMIENTAS: Herramienta[] = [
     run: buscarGastos,
   },
   {
-    name: 'gastos_por_categoria', title: 'Gasto por categoría', escritura: false,
+    name: 'gastos_por_categoria', title: 'Gasto por categoría', nivel: 0,
     description: 'Total y media mensual de gasto por categoría en los últimos meses o en un rango.',
     inputSchema: {
       type: 'object', properties: {
@@ -113,7 +119,7 @@ const HERRAMIENTAS: Herramienta[] = [
     },
   },
   {
-    name: 'anadir_gasto', title: 'Apuntar un gasto', escritura: true,
+    name: 'anadir_gasto', title: 'Apuntar un gasto', nivel: 1,
     description: 'Apunta un gasto en el mes de su fecha. El mes tiene que existir y no estar bloqueado. Usa una categoría de listar_categorias.',
     inputSchema: {
       type: 'object', required: ['concepto', 'importe'], properties: {
@@ -130,7 +136,7 @@ const HERRAMIENTAS: Herramienta[] = [
     run: anadirGasto,
   },
   {
-    name: 'anadir_ingreso', title: 'Apuntar un ingreso', escritura: true,
+    name: 'anadir_ingreso', title: 'Apuntar un ingreso', nivel: 1,
     description: 'Apunta un ingreso en el mes de su fecha. En Hogar, el concepto es quién aporta. El mes tiene que existir y no estar bloqueado.',
     inputSchema: {
       type: 'object', required: ['concepto', 'importe'], properties: {
@@ -144,7 +150,7 @@ const HERRAMIENTAS: Herramienta[] = [
     run: anadirIngreso,
   },
   {
-    name: 'mover_hucha', title: 'Aportar o retirar de una hucha', escritura: true,
+    name: 'mover_hucha', title: 'Aportar o retirar de una hucha', nivel: 1,
     description: 'Apunta una aportación a una hucha o una retirada, en el mes de su fecha. La hucha se indica por id o por nombre (de listar_huchas).',
     inputSchema: {
       type: 'object', required: ['hucha', 'tipo', 'importe'], properties: {
@@ -157,6 +163,68 @@ const HERRAMIENTAS: Herramienta[] = [
       },
     },
     run: moverHucha,
+  },
+  {
+    name: 'editar_gasto', title: 'Cambiar un gasto', nivel: 2,
+    description: 'Cambia un gasto ya apuntado. Solo se modifican los campos que pases. La fecha tiene que seguir dentro del mismo mes y el mes no puede estar bloqueado.',
+    inputSchema: {
+      type: 'object', required: ['id'], properties: {
+        ambito: AMBITO, id: ID,
+        concepto: { type: 'string' },
+        importe: { type: 'number', exclusiveMinimum: 0 },
+        fecha: { type: 'string', description: 'YYYY-MM-DD, del mismo mes' },
+        categoria: { type: 'string' }, banco: { type: 'string' }, comentario: { type: 'string' },
+        cobrado: { type: 'boolean' },
+      },
+    },
+    run: editarGasto,
+  },
+  {
+    name: 'eliminar_gasto', title: 'Borrar un gasto', nivel: 2,
+    description: 'Borra un gasto de un mes no bloqueado. No se puede deshacer: confirma antes con el usuario.',
+    inputSchema: { type: 'object', required: ['id'], properties: { ambito: AMBITO, id: ID } },
+    run: eliminarGasto,
+  },
+  {
+    name: 'editar_ingreso', title: 'Cambiar un ingreso', nivel: 2,
+    description: 'Cambia un ingreso ya apuntado (solo los campos que pases). En Hogar no hay fecha. El mes no puede estar bloqueado.',
+    inputSchema: {
+      type: 'object', required: ['id'], properties: {
+        ambito: AMBITO, id: ID,
+        concepto: { type: 'string' },
+        importe: { type: 'number', exclusiveMinimum: 0 },
+        fecha: { type: 'string', description: 'YYYY-MM-DD, del mismo mes (solo Personal)' },
+        comentario: { type: 'string' },
+      },
+    },
+    run: editarIngreso,
+  },
+  {
+    name: 'eliminar_ingreso', title: 'Borrar un ingreso', nivel: 2,
+    description: 'Borra un ingreso de un mes no bloqueado. No se puede deshacer: confirma antes con el usuario.',
+    inputSchema: { type: 'object', required: ['id'], properties: { ambito: AMBITO, id: ID } },
+    run: eliminarIngreso,
+  },
+  {
+    name: 'editar_movimiento_hucha', title: 'Cambiar un movimiento de hucha', nivel: 2,
+    description: 'Cambia una aportación o retirada de una hucha (solo los campos que pases). Ninguna hucha puede quedar en negativo y el mes no puede estar bloqueado.',
+    inputSchema: {
+      type: 'object', required: ['id'], properties: {
+        ambito: AMBITO, id: { type: 'integer', description: 'Id del movimiento (lo devuelve resumen_mes en «huchas»)' },
+        hucha: { type: ['integer', 'string'], description: 'Id o nombre de la hucha, para pasarlo a otra' },
+        tipo: { type: 'string', enum: ['aportar', 'retirar'] },
+        importe: { type: 'number', exclusiveMinimum: 0 },
+        fecha: { type: 'string', description: 'YYYY-MM-DD' },
+        comentario: { type: 'string' },
+      },
+    },
+    run: editarMovimiento,
+  },
+  {
+    name: 'eliminar_movimiento_hucha', title: 'Borrar un movimiento de hucha', nivel: 2,
+    description: 'Borra una aportación o retirada de una hucha en un mes no bloqueado. No se puede deshacer: confirma antes con el usuario.',
+    inputSchema: { type: 'object', required: ['id'], properties: { ambito: AMBITO, id: { type: 'integer' } } },
+    run: eliminarMovimiento,
   },
 ];
 
@@ -232,14 +300,14 @@ function resumenMes(args: Args, ctx: Contexto) {
   if (!m) return { mes: nombre, existe: false, aviso: 'Este mes no está creado en la aplicación' };
 
   const huchas = getMovimientosMes(m.id, a).map(mv => ({
-    hucha: mv.hucha_nombre, fecha: mv.fecha, importe: redondea(mv.importe), comentario: mv.comentario, hecho: !!mv.hecho,
+    id: mv.id, hucha: mv.hucha_nombre, fecha: mv.fecha, importe: redondea(mv.importe), comentario: mv.comentario, hecho: !!mv.hecho,
   }));
   const ahorro = huchas.reduce((s, h) => s + h.importe, 0);
 
   if (lugar === 'hogar') {
-    const ingresos = getIngresos(m.id).map(i => ({ concepto: i.inquilino, importe: i.aportacion, comentario: i.comentario }));
-    const gastos = getGastos(m.id).map(g => ({ concepto: g.gasto, fecha: g.fecha, categoria: g.categoria, banco: g.banco, importe: g.importe, comentario: g.comentario, cobrado: !!g.cobrado }));
-    const prestamos = getPrestamos(m.id).map(p => ({ concepto: p.gasto, fecha: p.fecha, categoria: p.categoria, banco: p.banco, importe: p.importe, comentario: p.comentario }));
+    const ingresos = getIngresos(m.id).map(i => ({ id: i.id, concepto: i.inquilino, importe: i.aportacion, comentario: i.comentario }));
+    const gastos = getGastos(m.id).map(g => ({ id: g.id, concepto: g.gasto, fecha: g.fecha, categoria: g.categoria, banco: g.banco, importe: g.importe, comentario: g.comentario, cobrado: !!g.cobrado }));
+    const prestamos = getPrestamos(m.id).map(p => ({ id: p.id, concepto: p.gasto, fecha: p.fecha, categoria: p.categoria, banco: p.banco, importe: p.importe, comentario: p.comentario }));
     const tIng = ingresos.reduce((s, x) => s + x.importe, 0);
     const tGas = gastos.reduce((s, x) => s + x.importe, 0);
     const tPre = prestamos.reduce((s, x) => s + x.importe, 0);
@@ -249,8 +317,8 @@ function resumenMes(args: Args, ctx: Contexto) {
       ingresos, gastos, prestamos, huchas,
     };
   }
-  const ingresos = getPersonalIngresosMes(ctx.user.id, anio, mes).map(i => ({ concepto: i.concepto, fecha: i.fecha, importe: i.importe, comentario: i.comentario }));
-  const gastos = getPersonalGastosMes(ctx.user.id, anio, mes).map(g => ({ concepto: g.concepto, fecha: g.fecha, categoria: g.categoria, banco: g.banco, importe: g.importe, comentario: g.comentario, cobrado: !!g.cobrado }));
+  const ingresos = getPersonalIngresosMes(ctx.user.id, anio, mes).map(i => ({ id: i.id, concepto: i.concepto, fecha: i.fecha, importe: i.importe, comentario: i.comentario }));
+  const gastos = getPersonalGastosMes(ctx.user.id, anio, mes).map(g => ({ id: g.id, concepto: g.concepto, fecha: g.fecha, categoria: g.categoria, banco: g.banco, importe: g.importe, comentario: g.comentario, cobrado: !!g.cobrado }));
   const tIng = ingresos.reduce((s, x) => s + x.importe, 0);
   const tGas = gastos.reduce((s, x) => s + x.importe, 0);
   return {
@@ -273,14 +341,14 @@ function buscarGastos(args: Args, ctx: Contexto) {
   if (cat) { conds.push('lower(g.categoria) = lower(?)'); params.push(cat); }
 
   const sql = lugar === 'hogar'
-    ? `SELECT m.anio, m.mes, g.fecha, g.gasto AS concepto, g.categoria, g.banco, g.importe, g.comentario, g.cobrado
+    ? `SELECT g.id, m.anio, m.mes, g.fecha, g.gasto AS concepto, g.categoria, g.banco, g.importe, g.comentario, g.cobrado
        FROM gastos g JOIN meses m ON m.id = g.mes_id WHERE 1 = 1 ${conds.map(c => 'AND ' + c).join(' ')}
        ORDER BY m.anio DESC, m.mes DESC, g.fecha DESC, g.id DESC LIMIT 200`
-    : `SELECT g.anio, g.mes, g.fecha, g.concepto, g.categoria, g.banco, g.importe, g.comentario, g.cobrado
+    : `SELECT g.id, g.anio, g.mes, g.fecha, g.concepto, g.categoria, g.banco, g.importe, g.comentario, g.cobrado
        FROM personal_gastos_mes g WHERE g.user_id = ? ${conds.map(c => 'AND ' + c).join(' ')}
        ORDER BY g.anio DESC, g.mes DESC, g.fecha DESC, g.id DESC LIMIT 200`;
   const filas = getDb().prepare(sql).all(...(lugar === 'hogar' ? params : [ctx.user.id, ...params])) as
-    { anio: number; mes: number; fecha: string | null; concepto: string; categoria: string | null; banco: string | null; importe: number; comentario: string | null; cobrado: number }[];
+    { id: number; anio: number; mes: number; fecha: string | null; concepto: string; categoria: string | null; banco: string | null; importe: number; comentario: string | null; cobrado: number }[];
   return {
     encontrados: filas.length,
     total: redondea(filas.reduce((s, f) => s + f.importe, 0)),
@@ -338,6 +406,169 @@ function moverHucha(args: Args, ctx: Contexto) {
   return { ok: true, id, saldo: redondea(saldo), mensaje: `${tipo === 'aportar' ? 'Aportados' : 'Retirados'} ${importe} € ${tipo === 'aportar' ? 'a' : 'de'} «${hucha!.nombre}» en ${getNombreMes(mes, anio)}. Saldo: ${redondea(saldo)} €` };
 }
 
+// ── Cambios y borrados (permiso de editar) ────────────────────────────────
+
+/** Valor nuevo de un campo de texto: undefined si no se pasa (no cambia), null si se vacía */
+const campo = (args: Args, k: string): string | null | undefined => (k in args ? texto(args[k]) : undefined);
+
+/** Fecha nueva, que tiene que caer en el mismo mes que la línea */
+function fechaMismoMes(args: Args, anio: number, mes: number): string | null | undefined {
+  if (!('fecha' in args)) return undefined;
+  if (args.fecha == null || args.fecha === '') return null;
+  const { fecha, anio: a2, mes: m2 } = fechaDe(args);
+  if (a2 !== anio || m2 !== mes) fallo(`La fecha tiene que ser de ${getNombreMes(mes, anio)}. Para cambiarla de mes, bórrala y apúntala otra vez.`);
+  return fecha;
+}
+
+interface LineaHogar { id: number; mes_id: number; anio: number; mes: number; bloqueado: number }
+function lineaHogar(tabla: 'gastos' | 'ingresos', id: number): LineaHogar & Record<string, unknown> {
+  const fila = getDb().prepare(`SELECT t.*, m.anio, m.mes FROM ${tabla} t JOIN meses m ON m.id = t.mes_id WHERE t.id = ?`).get(id) as (LineaHogar & Record<string, unknown>) | undefined;
+  if (!fila) fallo(`No existe ningún ${tabla === 'gastos' ? 'gasto' : 'ingreso'} con id ${id} en el Hogar`);
+  if (isMesBloqueado(fila!.mes_id)) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Desbloquéalo en la aplicación para cambiarlo.`);
+  return fila!;
+}
+interface LineaPersonal { id: number; anio: number; mes: number }
+function lineaPersonal(tabla: 'personal_gastos_mes' | 'personal_ingresos_mes', id: number, userId: number): LineaPersonal & Record<string, unknown> {
+  const fila = getDb().prepare(`SELECT * FROM ${tabla} WHERE id = ? AND user_id = ?`).get(id, userId) as (LineaPersonal & Record<string, unknown>) | undefined;
+  if (!fila) fallo(`No existe ningún ${tabla === 'personal_gastos_mes' ? 'gasto' : 'ingreso'} con id ${id} en Personal`);
+  if (isPersonalMesBloqueado(userId, fila!.anio, fila!.mes)) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Desbloquéalo en la aplicación para cambiarlo.`);
+  return fila!;
+}
+
+function editarGasto(args: Args, ctx: Contexto) {
+  const { lugar } = ambitoDe(args, ctx, true);
+  const id = entero(args.id) ?? fallo('Falta el id del gasto');
+  const db = getDb();
+  const importe = 'importe' in args ? importeDe(args.importe) : undefined;
+  const cobrado = typeof args.cobrado === 'boolean' ? (args.cobrado ? 1 : 0) : undefined;
+  if (lugar === 'hogar') {
+    const g = lineaHogar('gastos', id!);
+    if (importe !== undefined && g.registro_id != null) fallo('Este gasto toma el importe de su Registro de luz o agua: cámbialo en el Registro.');
+    const nuevo = {
+      gasto: campo(args, 'concepto') ?? g.gasto, fecha: fechaMismoMes(args, g.anio, g.mes) ?? (('fecha' in args) ? null : g.fecha),
+      categoria: 'categoria' in args ? categoriaValida(lugar, ctx.user.id, texto(args.categoria)) : g.categoria,
+      banco: campo(args, 'banco') !== undefined ? campo(args, 'banco') : g.banco,
+      importe: importe ?? g.importe, comentario: campo(args, 'comentario') !== undefined ? campo(args, 'comentario') : g.comentario,
+      cobrado: cobrado ?? g.cobrado,
+    };
+    db.prepare('UPDATE gastos SET gasto = ?, fecha = ?, categoria = ?, banco = ?, importe = ?, comentario = ?, cobrado = ? WHERE id = ?')
+      .run(nuevo.gasto, nuevo.fecha, nuevo.categoria, nuevo.banco, nuevo.importe, nuevo.comentario, nuevo.cobrado, id);
+    return { ok: true, gasto: { id, ...nuevo, cobrado: !!nuevo.cobrado }, mensaje: `Gasto «${nuevo.gasto}» cambiado en ${getNombreMes(g.mes, g.anio)} (hogar)` };
+  }
+  const g = lineaPersonal('personal_gastos_mes', id!, ctx.user.id);
+  const nuevo = {
+    concepto: campo(args, 'concepto') ?? g.concepto, fecha: fechaMismoMes(args, g.anio, g.mes) ?? (('fecha' in args) ? null : g.fecha),
+    categoria: 'categoria' in args ? categoriaValida(lugar, ctx.user.id, texto(args.categoria)) : g.categoria,
+    banco: campo(args, 'banco') !== undefined ? campo(args, 'banco') : g.banco,
+    importe: importe ?? g.importe, comentario: campo(args, 'comentario') !== undefined ? campo(args, 'comentario') : g.comentario,
+    cobrado: cobrado ?? g.cobrado,
+  };
+  db.prepare('UPDATE personal_gastos_mes SET concepto = ?, fecha = ?, categoria = ?, banco = ?, importe = ?, comentario = ?, cobrado = ? WHERE id = ? AND user_id = ?')
+    .run(nuevo.concepto, nuevo.fecha, nuevo.categoria, nuevo.banco, nuevo.importe, nuevo.comentario, nuevo.cobrado, id, ctx.user.id);
+  return { ok: true, gasto: { id, ...nuevo, cobrado: !!nuevo.cobrado }, mensaje: `Gasto «${nuevo.concepto}» cambiado en ${getNombreMes(g.mes, g.anio)} (personal)` };
+}
+
+function eliminarGasto(args: Args, ctx: Contexto) {
+  const { lugar } = ambitoDe(args, ctx, true);
+  const id = entero(args.id) ?? fallo('Falta el id del gasto');
+  if (lugar === 'hogar') {
+    const g = lineaHogar('gastos', id!);
+    getDb().prepare('DELETE FROM gastos WHERE id = ?').run(id);
+    return { ok: true, mensaje: `Gasto «${g.gasto}» de ${g.importe} € borrado de ${getNombreMes(g.mes, g.anio)} (hogar)` };
+  }
+  const g = lineaPersonal('personal_gastos_mes', id!, ctx.user.id);
+  getDb().prepare('DELETE FROM personal_gastos_mes WHERE id = ? AND user_id = ?').run(id, ctx.user.id);
+  return { ok: true, mensaje: `Gasto «${g.concepto}» de ${g.importe} € borrado de ${getNombreMes(g.mes, g.anio)} (personal)` };
+}
+
+function editarIngreso(args: Args, ctx: Contexto) {
+  const { lugar } = ambitoDe(args, ctx, true);
+  const id = entero(args.id) ?? fallo('Falta el id del ingreso');
+  const importe = 'importe' in args ? importeDe(args.importe) : undefined;
+  const db = getDb();
+  if (lugar === 'hogar') {
+    const i = lineaHogar('ingresos', id!);
+    const nuevo = {
+      concepto: campo(args, 'concepto') ?? i.inquilino, importe: importe ?? i.aportacion,
+      comentario: campo(args, 'comentario') !== undefined ? campo(args, 'comentario') : i.comentario,
+    };
+    db.prepare('UPDATE ingresos SET inquilino = ?, aportacion = ?, comentario = ? WHERE id = ?').run(nuevo.concepto, nuevo.importe, nuevo.comentario, id);
+    return { ok: true, ingreso: { id, ...nuevo }, mensaje: `Ingreso «${nuevo.concepto}» cambiado en ${getNombreMes(i.mes, i.anio)} (hogar)` };
+  }
+  const i = lineaPersonal('personal_ingresos_mes', id!, ctx.user.id);
+  const nuevo = {
+    concepto: campo(args, 'concepto') ?? i.concepto, importe: importe ?? i.importe,
+    fecha: fechaMismoMes(args, i.anio, i.mes) ?? (('fecha' in args) ? null : i.fecha),
+    comentario: campo(args, 'comentario') !== undefined ? campo(args, 'comentario') : i.comentario,
+  };
+  db.prepare('UPDATE personal_ingresos_mes SET concepto = ?, importe = ?, fecha = ?, comentario = ? WHERE id = ? AND user_id = ?')
+    .run(nuevo.concepto, nuevo.importe, nuevo.fecha, nuevo.comentario, id, ctx.user.id);
+  return { ok: true, ingreso: { id, ...nuevo }, mensaje: `Ingreso «${nuevo.concepto}» cambiado en ${getNombreMes(i.mes, i.anio)} (personal)` };
+}
+
+function eliminarIngreso(args: Args, ctx: Contexto) {
+  const { lugar } = ambitoDe(args, ctx, true);
+  const id = entero(args.id) ?? fallo('Falta el id del ingreso');
+  if (lugar === 'hogar') {
+    const i = lineaHogar('ingresos', id!);
+    getDb().prepare('DELETE FROM ingresos WHERE id = ?').run(id);
+    return { ok: true, mensaje: `Ingreso «${i.inquilino}» de ${i.aportacion} € borrado de ${getNombreMes(i.mes, i.anio)} (hogar)` };
+  }
+  const i = lineaPersonal('personal_ingresos_mes', id!, ctx.user.id);
+  getDb().prepare('DELETE FROM personal_ingresos_mes WHERE id = ? AND user_id = ?').run(id, ctx.user.id);
+  return { ok: true, mensaje: `Ingreso «${i.concepto}» de ${i.importe} € borrado de ${getNombreMes(i.mes, i.anio)} (personal)` };
+}
+
+/** Movimiento de hucha del ámbito, en un mes abierto */
+function movimientoAbierto(id: number, a: Ambito) {
+  const mov = getMovimiento(id, a);
+  if (!mov) fallo(`No existe ningún movimiento de hucha con id ${id}`);
+  if (isMesBloqueado(mov!.mes_id, a)) fallo('El mes de ese movimiento está bloqueado. Desbloquéalo en la aplicación para cambiarlo.');
+  return mov!;
+}
+
+function editarMovimiento(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, true);
+  const mov = movimientoAbierto(entero(args.id) ?? fallo('Falta el id del movimiento'), a);
+  const huchas = getHuchas(a);
+  let huchaId = mov.hucha_id;
+  if (args.hucha != null) {
+    const ref = args.hucha;
+    const h = huchas.find(x => x.id === Number(ref)) ?? (typeof ref === 'string' ? huchas.find(x => norm(x.nombre) === norm(ref)) : undefined);
+    if (!h) fallo(`No encuentro la hucha «${String(ref)}». Huchas: ${huchas.map(x => x.nombre).join(', ') || 'ninguna'}`);
+    huchaId = h!.id;
+  }
+  const tipo = args.tipo === 'retirar' ? 'retirar' : args.tipo === 'aportar' ? 'aportar' : mov.importe < 0 ? 'retirar' : 'aportar';
+  const abs = 'importe' in args ? importeDe(args.importe) : Math.abs(mov.importe);
+  const importe = tipo === 'retirar' ? -abs : abs;
+  let fecha = mov.fecha;
+  if ('fecha' in args) fecha = args.fecha == null || args.fecha === '' ? null : fechaDe(args).fecha;
+  const comentario = campo(args, 'comentario') !== undefined ? campo(args, 'comentario')! : mov.comentario;
+
+  // Mismas reglas que en la aplicación: una hecha cuenta en el saldo y no puede dejar huchas en negativo
+  if (mov.hecho === 1) {
+    const destino = getHucha(huchaId, a)!;
+    const disponible = destino.saldo - (mov.hucha_id === huchaId ? mov.importe : 0);
+    if (disponible + importe < -0.005) fallo(`En «${destino.nombre}» solo hay ${redondea(disponible)} €`);
+    if (mov.hucha_id !== huchaId) {
+      const anterior = getHucha(mov.hucha_id, a);
+      if (anterior && anterior.saldo - mov.importe < -0.005) fallo(`«${anterior.nombre}» se quedaría en negativo`);
+    }
+  }
+  updateMovimiento(mov.id, { hucha_id: huchaId, fecha, importe, comentario }, a);
+  const h = getHucha(huchaId, a)!;
+  return { ok: true, id: mov.id, saldo: redondea(h.saldo), mensaje: `Movimiento cambiado: ${tipo === 'aportar' ? 'aportación' : 'retirada'} de ${abs} € en «${h.nombre}». Saldo: ${redondea(h.saldo)} €` };
+}
+
+function eliminarMovimiento(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, true);
+  const mov = movimientoAbierto(entero(args.id) ?? fallo('Falta el id del movimiento'), a);
+  const h = getHucha(mov.hucha_id, a);
+  if (h && mov.hecho === 1 && h.saldo - mov.importe < -0.005) fallo(`«${h.nombre}» se quedaría en negativo: borra antes la retirada`);
+  deleteMovimiento(mov.id, a);
+  return { ok: true, mensaje: `${mov.importe < 0 ? 'Retirada' : 'Aportación'} de ${Math.abs(mov.importe)} € de «${mov.hucha_nombre}» borrada` };
+}
+
 // ── JSON-RPC ──────────────────────────────────────────────────────────────
 
 interface Peticion { jsonrpc?: string; id?: string | number | null; method?: string; params?: Args }
@@ -347,7 +578,14 @@ const INSTRUCCIONES = `FinanceMe es una aplicación de finanzas personales y del
 - ambito «personal» son las finanzas del usuario; «hogar», las compartidas de la casa.
 - Solo se pueden apuntar movimientos en meses que ya existan y no estén bloqueados (listar_meses).
 - El ahorro no es un gasto: se aparta en huchas con mover_hucha.
-- Importes en euros. Antes de apuntar un gasto, consulta las categorías con listar_categorias.`;
+- Importes en euros. Antes de apuntar un gasto, consulta las categorías con listar_categorias.
+- Para cambiar o borrar una línea, busca antes su id con resumen_mes o buscar_gastos, y confirma con el usuario antes de borrar.`;
+
+const AVISO_PERMISO: Record<Permiso, string> = {
+  0: '\n- Esta conexión es de solo consulta: no puede añadir, cambiar ni borrar datos.',
+  1: '\n- Esta conexión puede consultar y añadir, pero no cambiar ni borrar lo que ya hay.',
+  2: '',
+};
 
 /** Atiende un mensaje JSON-RPC; null si era una notificación (sin respuesta) */
 export function atenderMcp(msg: Peticion, acceso: AccesoIntegracion): Respuesta | null {
@@ -358,8 +596,8 @@ export function atenderMcp(msg: Peticion, acceso: AccesoIntegracion): Respuesta 
   if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return err(-32600, 'Petición no válida');
   if (msg.id === undefined) return null; // notificaciones: initialized, cancelled…
 
-  const ctx: Contexto = { user: acceso.user, escritura: acceso.escritura };
-  const disponibles = HERRAMIENTAS.filter(h => !h.escritura || ctx.escritura);
+  const ctx: Contexto = { user: acceso.user, permiso: acceso.permiso };
+  const disponibles = HERRAMIENTAS.filter(h => h.nivel <= ctx.permiso);
 
   switch (msg.method) {
     case 'initialize': {
@@ -368,7 +606,7 @@ export function atenderMcp(msg: Peticion, acceso: AccesoIntegracion): Respuesta 
         protocolVersion: VERSIONES_PROTOCOLO.includes(pedida) ? pedida : VERSIONES_PROTOCOLO[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'financeme', title: 'FinanceMe', version: process.env.npm_package_version ?? '1.0.0' },
-        instructions: INSTRUCCIONES + (ctx.escritura ? '' : '\n- Esta conexión es de solo consulta: no puede añadir datos.'),
+        instructions: INSTRUCCIONES + AVISO_PERMISO[ctx.permiso],
       });
     }
     case 'ping':
@@ -377,7 +615,7 @@ export function atenderMcp(msg: Peticion, acceso: AccesoIntegracion): Respuesta 
       return ok({
         tools: disponibles.map(h => ({
           name: h.name, title: h.title, description: h.description, inputSchema: h.inputSchema,
-          annotations: { readOnlyHint: !h.escritura, destructiveHint: false, idempotentHint: !h.escritura, openWorldHint: false },
+          annotations: { readOnlyHint: h.nivel === 0, destructiveHint: h.nivel === 2, idempotentHint: h.nivel !== 1, openWorldHint: false },
         })),
       });
     case 'tools/call': {
@@ -386,7 +624,7 @@ export function atenderMcp(msg: Peticion, acceso: AccesoIntegracion): Respuesta 
       if (!h) {
         const existe = HERRAMIENTAS.some(x => x.name === nombre);
         return existe
-          ? ok({ isError: true, content: [{ type: 'text', text: 'Esta conexión es de solo consulta: no puede añadir datos.' }] })
+          ? ok({ isError: true, content: [{ type: 'text', text: AVISO_PERMISO[ctx.permiso].replace('\n- ', '') || 'Sin permiso' }] })
           : err(-32602, `Herramienta desconocida: ${nombre}`);
       }
       const args = (msg.params?.arguments && typeof msg.params.arguments === 'object' ? msg.params.arguments : {}) as Args;

@@ -352,7 +352,7 @@ export default function MesView(p: Props) {
 
       {/* En pantallas anchas, Ingresos y Huchas lado a lado, mitad y mitad (antes no cabe la tabla de Huchas) */}
       <div className={p.huchas ? 'min-[1400px]:grid min-[1400px]:grid-cols-2 min-[1400px]:gap-6' : undefined}>
-      <Section id="sec-ingresos" title="Ingresos" count={p.ingresos.length} total={formatEUR(totalIngresos)} tone="in" toneTotal
+      <Section id="sec-ingresos" title="Ingresos" count={p.ingresos.length} total={formatEUR(totalIngresos)} tone="in" toneTotal className={p.huchas ? 'fm-cq' : ''}
         actions={puedeEditar ? <Button size="sm" variant="add" icon={<PlusIcon />} onClick={p.onAddIngreso} compactOnMobile>Añadir</Button> : undefined}>
         {p.ingresos.length === 0 ? (
           <EmptyState icon={<BanknoteIcon />} title="Aún no hay ingresos este mes"

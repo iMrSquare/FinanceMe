@@ -20,6 +20,8 @@ export interface HuchaOpcion { id: number; nombre: string; emoji: string | null;
 
 export interface MovimientoForm {
   id?: number; tipo: TipoMovimiento; hucha_id: string; importe: string; fecha: string; comentario: string;
+  /** Mes donde va (solo desde la página de una hucha; en el Mes es el abierto) */
+  mes_id?: string;
   /** Importe original del movimiento que se edita (con signo), para calcular lo disponible */
   original?: { hucha_id: number; importe: number };
 }
@@ -69,9 +71,13 @@ function HechoCheck({ m, onToggle }: { m: MesMovimientoRow; onToggle?: () => voi
 
 const nombreHucha = (h: { emoji: string | null; nombre: string }) => `${h.emoji ? `${h.emoji} ` : ''}${h.nombre}`;
 
-export function MovimientoFormModal({ form, setForm, huchas, onClose, onSave, saving }: {
+export function MovimientoFormModal({ form, setForm, huchas, onClose, onSave, onDelete, saving, conMes }: {
   form: MovimientoForm; setForm: (f: MovimientoForm) => void; huchas: HuchaOpcion[];
   onClose: () => void; onSave: () => void; saving: boolean;
+  /** Al editar: borra el movimiento (en móvil y en columnas estrechas no hay botón en la fila) */
+  onDelete?: () => void;
+  /** Meses donde se puede apuntar (desde la página de una hucha); sin esto va al Mes abierto */
+  conMes?: { opciones: { id: number; label: string; bloqueado?: boolean }[] };
 }) {
   const hucha = huchas.find(h => String(h.id) === form.hucha_id);
   // Lo que hay en la hucha sin contar este movimiento (si se está editando)
@@ -83,14 +89,25 @@ export function MovimientoFormModal({ form, setForm, huchas, onClose, onSave, sa
   return (
     <Modal title={form.id ? 'Editar movimiento' : retirar ? 'Retirar de una hucha' : 'Aportar a una hucha'} onClose={onClose}
       footer={<>
+        {form.id && onDelete && <Button variant="danger" onClick={onDelete} disabled={saving} className="mr-auto">Eliminar</Button>}
         <Button onClick={onClose}>Cancelar</Button>
-        <Button variant="primary" onClick={onSave} disabled={saving || !valido}>{saving ? 'Guardando…' : retirar ? 'Guardar retirada' : 'Guardar aportación'}</Button>
+        <Button variant="primary" onClick={onSave} disabled={saving || !valido || (conMes != null && !form.mes_id)}>{saving ? 'Guardando…' : retirar ? 'Guardar retirada' : 'Guardar aportación'}</Button>
       </>}>
       <form onSubmit={e => { e.preventDefault(); if (valido) onSave(); }}>
         <div className="mb-3.5">
           <Segmented<TipoMovimiento> value={form.tipo} onChange={tipo => setForm({ ...form, tipo })}
             options={[{ id: 'aportar', label: 'Aportar' }, { id: 'retirar', label: 'Retirar' }]} />
         </div>
+        {conMes && (
+          <div className="mb-3.5">
+            <label htmlFor="mv-mes" className="fm-label">Mes</label>
+            <select id="mv-mes" className="fm-input" value={form.mes_id ?? ''} onChange={e => setForm({ ...form, mes_id: e.target.value })}>
+              <option value="" disabled>Elige un mes</option>
+              {conMes.opciones.map(m => <option key={m.id} value={m.id} disabled={m.bloqueado}>{m.label}{m.bloqueado ? ' · bloqueado' : ''}</option>)}
+            </select>
+            {conMes.opciones.every(m => m.bloqueado) && <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>No hay ningún mes abierto. Crea o desbloquea uno en el Mes.</p>}
+          </div>
+        )}
         <div className="mb-3.5">
           <label htmlFor="mv-hucha" className="fm-label">Hucha</label>
           <select id="mv-hucha" className="fm-input" value={form.hucha_id} onChange={e => setForm({ ...form, hucha_id: e.target.value })}>
@@ -147,7 +164,7 @@ export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAporta
   const toggle = (m: MesMovimientoRow) => (puedeEditar ? () => onToggleHecho(m) : undefined);
   const { neto } = totalesAhorro(movimientos);
   return (
-    <Section id="sec-huchas" title="Huchas" count={movimientos.length} total={movimientos.length ? signo(neto) : formatEUR(0)} tone="saving" toneTotal
+    <Section id="sec-huchas" className="fm-cq" title="Huchas" count={movimientos.length} total={movimientos.length ? signo(neto) : formatEUR(0)} tone="saving" toneTotal
       actions={puedeEditar && hayHuchas ? (
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" icon={<MinusIcon />} onClick={onRetirar} compactOnMobile>Retirar</Button>

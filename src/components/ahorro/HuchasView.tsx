@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { BackToModulos } from '@/components/modulos/ModulosHub';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { MonthYearInput } from '@/components/MonthYearInput';
-import { PencilIcon, PiggyIcon, TrashIcon } from '@/components/icons';
+import { ListIcon, LockIcon, PencilIcon, PiggyIcon, TrashIcon } from '@/components/icons';
 import Button, { IconButton } from '@/components/ui/Button';
 import PageHeader from '@/components/ui/PageHeader';
 import Summary from '@/components/ui/Summary';
@@ -13,7 +13,10 @@ import { EmptyState, SkeletonRows, useToast } from '@/components/ui/Feedback';
 import { Barra, EMOJI_PRESETS, Estado, PlusIcon } from '@/components/ahorro/AhorroView';
 import { fmtMesAnio, type EstadoObjetivo } from '@/lib/ahorroObjetivos';
 import { estadoHucha, mensualHucha, mensualHuchas } from '@/lib/huchas';
-import { formatEUR } from '@/lib/format';
+import { formatEUR, formatFechaCorta } from '@/lib/format';
+import { MESES } from '@/lib/mesesResumen';
+import { MovimientoFormModal, type MovimientoForm } from '@/components/mes/HuchasMes';
+import type { TipoMovimiento } from '@/lib/huchas';
 import HuchasChart, { type HuchaMesTotal } from '@/components/ahorro/HuchasChart';
 import type { Hucha } from '@/lib/db';
 
@@ -145,6 +148,148 @@ function MetaModal({ anio, inicial, onClose, onSave }: { anio: number; inicial: 
   );
 }
 
+interface MovHucha {
+  id: number; hucha_id: number; mes_id: number; fecha: string | null; importe: number; comentario: string | null;
+  hecho: number; anio: number; mes: number; bloqueado: number;
+}
+interface MesOpcion { id: number; anio: number; mes: number; bloqueado: boolean }
+const nombreMes = (m: { anio: number; mes: number }) => `${MESES[m.mes - 1]} ${m.anio}`;
+const signo = (n: number) => `${n < 0 ? '−' : '+'}${formatEUR(Math.abs(n))}`;
+
+/** Aportaciones y retiradas de una hucha en todos los meses: se pueden añadir, cambiar y borrar desde aquí */
+function MovimientosHucha({ hucha, huchas, api, canEdit, onClose, onCambio }: {
+  hucha: Hucha; huchas: Hucha[]; api: string; canEdit: boolean; onClose: () => void; onCambio: () => void;
+}) {
+  const toast = useToast();
+  const [datos, setDatos] = useState<{ movimientos: MovHucha[]; meses: MesOpcion[] } | null>(null);
+  const [form, setForm] = useState<MovimientoForm | null>(null);
+  const [borrar, setBorrar] = useState<MovHucha | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const cargar = useCallback(() => fetch(`${api}/movimientos?hucha_id=${hucha.id}`).then(r => r.json())
+    .then(d => setDatos(d?.movimientos ? d : { movimientos: [], meses: [] })).catch(() => setDatos({ movimientos: [], meses: [] })), [api, hucha.id]);
+  useEffect(() => { cargar(); }, [cargar]);
+
+  const meses = datos?.meses ?? [];
+  const abiertos = meses.filter(m => !m.bloqueado);
+  const hoy = new Date();
+  const mesPorDefecto = abiertos.find(m => m.anio === hoy.getFullYear() && m.mes === hoy.getMonth() + 1) ?? abiertos[0];
+  // Saldo que ve el formulario: el de la hucha, ya con los cambios recargados por el padre
+  const opcionesHucha = huchas.map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji, saldo: h.saldo }));
+
+  const nuevo = (tipo: TipoMovimiento) => setForm({ tipo, hucha_id: String(hucha.id), importe: '', fecha: '', comentario: '', mes_id: mesPorDefecto ? String(mesPorDefecto.id) : '' });
+  const editar = (m: MovHucha) => setForm({
+    id: m.id, tipo: m.importe < 0 ? 'retirar' : 'aportar', hucha_id: String(m.hucha_id), importe: String(Math.abs(m.importe)),
+    fecha: m.fecha?.split('T')[0] ?? '', comentario: m.comentario ?? '', mes_id: String(m.mes_id),
+    original: m.hecho ? { hucha_id: m.hucha_id, importe: m.importe } : undefined,
+  });
+
+  async function guardar() {
+    if (!form) return;
+    setSaving(true);
+    const body = { mes_id: Number(form.mes_id), hucha_id: Number(form.hucha_id), tipo: form.tipo, importe: Number(form.importe), fecha: form.fecha || null, comentario: form.comentario || null };
+    const res = await fetch(form.id ? `${api}/movimientos/${form.id}` : `${api}/movimientos`, {
+      method: form.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    setSaving(false);
+    if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? 'No se pudo guardar', 'error'); return; }
+    toast(form.tipo === 'retirar' ? 'Retirada guardada' : 'Aportación guardada');
+    setForm(null); cargar(); onCambio();
+  }
+  async function eliminar(m: MovHucha) {
+    setBorrar(null);
+    const res = await fetch(`${api}/movimientos/${m.id}`, { method: 'DELETE' });
+    if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? 'No se pudo eliminar', 'error'); return; }
+    toast(m.importe < 0 ? 'Retirada eliminada' : 'Aportación eliminada');
+    setForm(null); cargar(); onCambio();
+  }
+
+  const movs = datos?.movimientos ?? [];
+  // Agrupados por mes, en el orden en que llegan (del más reciente al más antiguo)
+  const grupos: { clave: string; mes: MovHucha; items: MovHucha[] }[] = [];
+  for (const m of movs) {
+    const clave = `${m.anio}-${m.mes}`;
+    const g = grupos.find(x => x.clave === clave);
+    if (g) g.items.push(m); else grupos.push({ clave, mes: m, items: [m] });
+  }
+
+  return (
+    <>
+      <Modal title={<>{hucha.emoji && <span aria-hidden="true">{hucha.emoji} </span>}{hucha.nombre}</>} onClose={onClose} width="640px"
+        footer={<Button onClick={onClose}>Cerrar</Button>}>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+            Saldo: <strong style={{ color: 'var(--saving)' }}>{formatEUR(hucha.saldo)}</strong>
+            {hucha.saldo_inicial !== 0 && <span style={{ color: 'var(--text-muted)' }}> · inicial {formatEUR(hucha.saldo_inicial)}</span>}
+          </p>
+          {canEdit && (
+            <div className="flex gap-2">
+              <Button size="sm" variant="ghost" onClick={() => nuevo('retirar')} disabled={!abiertos.length || hucha.saldo <= 0}>Retirar</Button>
+              <Button size="sm" variant="add" icon={<PlusIcon />} onClick={() => nuevo('aportar')} disabled={!abiertos.length}>Aportar</Button>
+            </div>
+          )}
+        </div>
+        {canEdit && datos && !abiertos.length && (
+          <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>Todos los meses están bloqueados. Para añadir o cambiar movimientos, desbloquea el mes en su página.</p>
+        )}
+        {datos === null ? <SkeletonRows rows={3} /> : movs.length === 0 ? (
+          <EmptyState icon={<PiggyIcon />} title="Esta hucha aún no tiene movimientos" text={canEdit ? 'Aporta o retira dinero en el mes que quieras.' : undefined} />
+        ) : (
+          <div className="flex flex-col gap-4">
+            {grupos.map(g => {
+              const neto = g.items.reduce((s, m) => s + m.importe, 0);
+              return (
+                <section key={g.clave} aria-label={nombreMes(g.mes)}>
+                  <h3 className="flex items-center justify-between text-[13px] font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>
+                    <span className="flex items-center gap-1.5">{nombreMes(g.mes)}{!!g.mes.bloqueado && <span title="Mes bloqueado: desbloquéalo para cambiarlo" className="inline-flex w-3.5 h-3.5"><LockIcon /></span>}</span>
+                    <span className={neto < 0 ? 'text-money-out' : 'text-saving'}>{signo(neto)}</span>
+                  </h3>
+                  <ul className="fm-list fm-list-always">
+                    {g.items.map(m => {
+                      const editable = canEdit && !m.bloqueado;
+                      const contenido = (
+                        <>
+                          <span className="fm-list-body">
+                            <span className="fm-list-title">{m.importe < 0 ? 'Retirada' : 'Aportación'}{!m.hecho && <span style={{ color: 'var(--text-muted)' }}> prevista</span>}</span>
+                            <span className="fm-list-meta">
+                              <span>{formatFechaCorta(m.fecha)}</span>
+                              {m.comentario && <span className="truncate">{m.comentario}</span>}
+                            </span>
+                          </span>
+                          <span className={`fm-list-amount ${m.importe < 0 ? 'text-money-out' : 'text-saving'}`} style={m.hecho ? undefined : { opacity: 0.6 }}>{signo(m.importe)}</span>
+                        </>
+                      );
+                      return (
+                        <li key={m.id}>
+                          <div className="fm-list-item relative">
+                            {editable && <button type="button" className="fm-list-hit" onClick={() => editar(m)} aria-label={`${nombreMes(m)}, ${signo(m.importe)}. Editar`} />}
+                            {contenido}
+                            {editable && (
+                              <span className="fm-list-acciones flex shrink-0 -my-1 -mr-2 ml-1">
+                                <IconButton label={`Editar movimiento de ${nombreMes(m)}`} onClick={() => editar(m)}><PencilIcon /></IconButton>
+                                <IconButton label={`Eliminar movimiento de ${nombreMes(m)}`} onClick={() => setBorrar(m)} className="hover:!text-money-out"><TrashIcon /></IconButton>
+                              </span>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </Modal>
+      {form && <MovimientoFormModal form={form} setForm={setForm} huchas={opcionesHucha} onClose={() => setForm(null)} onSave={guardar} saving={saving}
+        onDelete={form.id ? () => { const m = movs.find(x => x.id === form.id); if (m) setBorrar(m); } : undefined}
+        conMes={{ opciones: meses.map(m => ({ id: m.id, label: nombreMes(m), bloqueado: m.bloqueado })) }} />}
+      {borrar && <ConfirmDialog message={`¿Eliminar esta ${borrar.importe < 0 ? 'retirada' : 'aportación'} de ${formatEUR(Math.abs(borrar.importe))}?`}
+        detail={`Es de ${nombreMes(borrar)}; el saldo de la hucha y el resumen de ese mes cambiarán.`} onConfirm={() => eliminar(borrar)} onCancel={() => setBorrar(null)} />}
+    </>
+  );
+}
+
 /** Hogar: huchas de la casa; Personal: las de quien ha iniciado sesión */
 export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdit?: boolean; scope?: 'hogar' | 'personal' }) {
   const api = scope === 'personal' ? '/api/personal/huchas' : '/api/huchas';
@@ -158,6 +303,7 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
   const [form, setForm] = useState<HuchaForm | null>(null);
   const [saving, setSaving] = useState(false);
   const [borrar, setBorrar] = useState<Hucha | null>(null);
+  const [verMovs, setVerMovs] = useState<number | null>(null);
 
   const cargar = useCallback(() => Promise.all([
     fetch(api).then(r => r.json()).then(d => setItems(Array.isArray(d) ? d : [])).catch(() => setItems([])),
@@ -241,6 +387,7 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
                   </div>
                   <div className="flex items-center gap-0.5 shrink-0">
                     {est && <Estado texto={ESTADO[est].t} tone={ESTADO[est].tone} />}
+                    <IconButton label={`Movimientos de ${h.nombre}`} onClick={() => setVerMovs(h.id)}><ListIcon /></IconButton>
                     {canEdit && <>
                       <IconButton label={`Editar ${h.nombre}`} onClick={() => setForm(aForm(h))}><PencilIcon /></IconButton>
                       <IconButton label={`Eliminar ${h.nombre}`} onClick={() => setBorrar(h)} className="hover:!text-money-out"><TrashIcon /></IconButton>
@@ -272,6 +419,9 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
 
       {lista.length > 0 && <div className="mt-6"><HuchasChart huchas={lista} movimientos={historial.movimientos} meses={historial.meses} /></div>}
 
+      {verMovs != null && lista.some(h => h.id === verMovs) && (
+        <MovimientosHucha hucha={lista.find(h => h.id === verMovs)!} huchas={lista} api={api} canEdit={canEdit} onClose={() => setVerMovs(null)} onCambio={cargar} />
+      )}
       {editMeta && <MetaModal anio={anio} inicial={meta} onClose={() => setEditMeta(false)} onSave={guardarMeta} />}
       {form && <HuchaModal form={form} setForm={setForm} onClose={() => setForm(null)} onSave={guardar} saving={saving} />}
       {borrar && <ConfirmDialog message={`¿Eliminar la hucha «${borrar.nombre}»?`}

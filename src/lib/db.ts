@@ -529,6 +529,24 @@ function runMigrations(db: Database.Database) {
   ]) { try { db.exec(sql); } catch { /* already exists */ } }
   db.exec('CREATE INDEX IF NOT EXISTS idx_gastos_registro ON gastos(registro_tipo, registro_id)');
 
+  // v0.1.7: los Registros solo se configuran en Recurrentes. Las líneas fijas del Presupuesto que esperaban
+  // un Registro (Luz, Agua) pasan a ser recurrentes mensuales con el mismo importe, categoría y banco.
+  if (!db.prepare("SELECT value FROM app_settings WHERE key = 'registros_en_recurrentes'").get()) {
+    db.transaction(() => {
+      const fijosRegistro = db.prepare("SELECT * FROM fijos WHERE tipo = 'gasto' AND registro_tipo IS NOT NULL").all() as
+        { id: number; gasto: string; categoria: string | null; banco: string | null; importe: number; comentario: string | null; registro_tipo: string }[];
+      const ins = db.prepare("INSERT INTO hogar_recurrentes (nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco, registro_tipo) VALUES (?, ?, NULL, 'mensual', NULL, ?, ?, ?, ?)");
+      for (const f of fijosRegistro) {
+        // Si ya hay un recurrente para ese Registro, solo se quita la línea fija
+        const yaHay = db.prepare('SELECT 1 FROM hogar_recurrentes WHERE registro_tipo = ?').get(f.registro_tipo);
+        if (!yaHay) ins.run(f.gasto, f.importe, f.comentario, f.categoria, f.banco, f.registro_tipo);
+        db.prepare('DELETE FROM fijos WHERE id = ?').run(f.id);
+      }
+      db.prepare("UPDATE fijos SET registro_tipo = NULL WHERE registro_tipo IS NOT NULL").run();
+      db.prepare("INSERT INTO app_settings (key, value) VALUES ('registros_en_recurrentes', '1')").run();
+    })();
+  }
+
   // v0.2.0: huchas de Hogar. Cada hucha tiene saldo y un objetivo opcional; sustituyen a los Objetivos.
   db.exec(`
     CREATE TABLE IF NOT EXISTS huchas (
@@ -2037,6 +2055,14 @@ const selectMov = (a: Ambito) => `
 export function getMovimientosMes(mesId: number, a: Ambito = HOGAR): HuchaMovimiento[] {
   return getDb().prepare(`${selectMov(a)} AND mv.mes_id = ? ORDER BY mv.fecha IS NULL, mv.fecha, mv.id`).all(mesId) as HuchaMovimiento[];
 }
+/** Todos los movimientos de una hucha, con su mes, del más reciente al más antiguo (página de la hucha) */
+export function getMovimientosHucha(huchaId: number, a: Ambito = HOGAR): (HuchaMovimiento & { anio: number; mes: number; bloqueado: number })[] {
+  return getDb().prepare(`
+    SELECT mv.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji, m.anio, m.mes, m.bloqueado
+    FROM ${T(a).mv} mv JOIN ${T(a).h} h ON h.id = mv.hucha_id JOIN ${T(a).meses} m ON m.id = mv.mes_id
+    WHERE mv.hucha_id = ?${deUsuario(a)}
+    ORDER BY m.anio DESC, m.mes DESC, mv.fecha IS NULL, mv.fecha DESC, mv.id DESC`).all(huchaId) as (HuchaMovimiento & { anio: number; mes: number; bloqueado: number })[];
+}
 export function getMovimiento(id: number, a: Ambito = HOGAR): HuchaMovimiento | undefined {
   return getDb().prepare(`${selectMov(a)} AND mv.id = ?`).get(id) as HuchaMovimiento | undefined;
 }
@@ -2046,9 +2072,10 @@ export function createMovimiento(mesId: number, d: MovimientoDatos, a: Ambito = 
     `INSERT INTO ${T(a).mv} (hucha_id, mes_id, fecha, importe, comentario, hecho) VALUES (?, ?, ?, ?, ?, ?)`
   ).run(d.hucha_id, mesId, d.fecha, d.importe, d.comentario, d.hecho === false ? 0 : 1).lastInsertRowid);
 }
-export function updateMovimiento(id: number, d: MovimientoDatos, a: Ambito = HOGAR): void {
-  getDb().prepare(`UPDATE ${T(a).mv} SET hucha_id = ?, fecha = ?, importe = ?, comentario = ? WHERE id = ?`)
-    .run(d.hucha_id, d.fecha, d.importe, d.comentario, id);
+/** Con `mesId`, lo pasa también a ese mes (quien llama comprueba que es del ámbito y no está bloqueado) */
+export function updateMovimiento(id: number, d: MovimientoDatos, a: Ambito = HOGAR, mesId?: number): void {
+  getDb().prepare(`UPDATE ${T(a).mv} SET hucha_id = ?, fecha = ?, importe = ?, comentario = ?, mes_id = COALESCE(?, mes_id) WHERE id = ?`)
+    .run(d.hucha_id, d.fecha, d.importe, d.comentario, mesId ?? null, id);
 }
 export function setMovimientoHecho(id: number, hecho: boolean, a: Ambito = HOGAR): void {
   getDb().prepare(`UPDATE ${T(a).mv} SET hecho = ? WHERE id = ?`).run(hecho ? 1 : 0, id);

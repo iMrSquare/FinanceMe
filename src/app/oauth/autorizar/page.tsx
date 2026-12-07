@@ -47,12 +47,16 @@ export default async function AutorizarPage({ searchParams }: { searchParams: Pr
               <fieldset className="space-y-2">
                 <legend className="fm-label">Qué podrá hacer</legend>
                 <label className="fm-integ-opcion">
-                  <input type="radio" name="permiso" value="leer" defaultChecked={!v.peticion.pideEscritura} />
+                  <input type="radio" name="permiso" value="leer" defaultChecked={!v.peticion.pideEscritura && !v.peticion.pideEdicion} />
                   <span><strong>Solo consultar</strong><br /><span style={{ color: 'var(--text-muted)' }}>Lee meses, gastos, huchas y estadísticas.</span></span>
                 </label>
                 <label className="fm-integ-opcion">
-                  <input type="radio" name="permiso" value="escribir" defaultChecked={v.peticion.pideEscritura} />
+                  <input type="radio" name="permiso" value="anadir" defaultChecked={v.peticion.pideEscritura && !v.peticion.pideEdicion} />
                   <span><strong>Consultar y añadir</strong><br /><span style={{ color: 'var(--text-muted)' }}>Además apunta gastos, ingresos y movimientos de huchas.</span></span>
+                </label>
+                <label className="fm-integ-opcion">
+                  <input type="radio" name="permiso" value="editar" defaultChecked={v.peticion.pideEdicion} />
+                  <span><strong>Añadir, editar y eliminar</strong><br /><span style={{ color: 'var(--text-muted)' }}>Además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos.</span></span>
                 </label>
               </fieldset>
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>

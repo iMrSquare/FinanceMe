@@ -112,10 +112,10 @@ Configura `TZ` con tu zona horaria para que «hoy» y «mañana» coincidan con 
 
 ## 6. Conectar una aplicación de IA
 
-En **Configuración › Integraciones** puedes conectar Claude, ChatGPT u otra IA compatible con MCP para que consulte tus meses, gastos, huchas y estadísticas, o apunte gastos, ingresos y movimientos de huchas por ti. Cada conexión es de **solo consultar** o de **consultar y añadir**; ninguna puede borrar ni editar lo que ya hay, y puedes revocarlas cuando quieras.
+En **Configuración › Integraciones** puedes conectar Claude, ChatGPT u otra IA compatible con MCP para que consulte tus meses, gastos, huchas y estadísticas, o apunte, cambie y borre gastos, ingresos y movimientos de huchas por ti. Cada conexión es de **solo consultar**, de **consultar y añadir** o de **añadir, editar y eliminar** (solo en meses abiertos), y puedes revocarlas cuando quieras.
 
 - **Con una clave** (Claude Code, Claude Desktop, Cursor, VS Code…): crea una clave en Integraciones y copia la configuración que te muestra. Funciona dentro de tu red local.
-- **Iniciando sesión** (claude.ai, ChatGPT): añade un conector personalizado con la URL `https://<tu-dominio>/api/mcp` y autoriza el acceso en FinanceMe. Necesita la app publicada en internet con HTTPS (proxy inverso, Cloudflare Tunnel, Tailscale Funnel…). Si la dirección que ves en Integraciones no es la pública, define `APP_URL` en el `.env`.
+- **Iniciando sesión** (claude.ai, ChatGPT): en claude.ai, ve a **Plugins › Añadir › Añadir conector personalizado** y pega la URL `https://<tu-dominio>/api/mcp`; luego autoriza el acceso en FinanceMe. Necesita la app publicada en internet con HTTPS (proxy inverso, Cloudflare Tunnel, Tailscale Funnel…). Si la dirección que ves en Integraciones no es la pública, define `APP_URL` en el `.env`.
 
 La IA llega a tu parte Personal y al Hogar si tienes acceso; en el Hogar solo puede añadir si tu usuario es editor o administrador.
 

@@ -5,7 +5,7 @@ import type { SessionUser } from '@/lib/auth-edge';
 import Modal from './ui/Modal';
 import Button from './ui/Button';
 import Logo from './Logo';
-import { CalendarIcon, GridIcon, ReceiptIcon, ModulesIcon, BellIcon, HomeIcon } from './icons';
+import { CalendarIcon, GridIcon, ReceiptIcon, ModulesIcon, BellIcon, HomeIcon, SettingsIcon } from './icons';
 import { useAppearance, ThemePicker, ColorModePicker, ModoInicioPicker } from './AppearanceControls';
 
 interface Props {
@@ -157,7 +157,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
       titulo: 'Presupuesto',
       contenido: (
         <PasoParte icon={<ReceiptIcon />} donde="Menú › Presupuesto">
-          <p>Es la base de todo: tus <strong>ingresos</strong> y <strong>gastos fijos</strong> de cada mes (alquiler, luz, nómina…), con su día de cobro.</p>
+          <p>Es la base de todo: tus <strong>ingresos</strong> y <strong>gastos fijos</strong> de cada mes (alquiler, nómina, préstamos…), con su día de cobro, y el <strong>ahorro previsto</strong> para cada hucha.</p>
           <p>Antes de añadirlos, crea tus <strong>categorías</strong> y <strong>bancos</strong> desde Presupuesto › Categorías y Bancos. Cada categoría lleva un icono y un color que verás en toda la app.</p>
         </PasoParte>
       ),
@@ -166,8 +166,9 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
       titulo: 'Mes',
       contenido: (
         <PasoParte icon={<CalendarIcon />} donde="Menú › Mes">
-          <p>Al crear un mes puedes <strong>importar el Presupuesto</strong>: se rellena solo con tus fijos y las filas de tus módulos.</p>
-          <p>Después apuntas cada gasto con su fecha, categoría y banco, y marcas el <strong>check</strong> cuando ya ha venido.</p>
+          <p>Al crear un mes puedes <strong>importar el Presupuesto</strong>: se rellena solo con tus fijos, tus recurrentes y el ahorro previsto.</p>
+          <p>Apuntas cada gasto con su fecha, categoría y banco, y marcas el <strong>check</strong> cuando ya ha venido. Con <strong>Importar</strong> subes el extracto del banco y lo apunta por ti.</p>
+          <p>En el bloque <strong>Huchas</strong> apuntas lo que apartas o retiras. Toca cualquier línea para cambiarla o borrarla.</p>
         </PasoParte>
       ),
     },
@@ -175,9 +176,9 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
       titulo: 'Módulos',
       contenido: (
         <PasoParte icon={<ModulesIcon />} donde="Menú › Módulos">
-          <p><strong>Recurrentes</strong>: pagos de cada mes, cada 2 meses, trimestre o año.</p>
-          <p><strong>Ahorro anual</strong>: tu objetivo, al año o al mes. <strong>Objetivos</strong>: metas con importe y fecha.</p>
-          <p>Los tres aparecen solos en el Presupuesto como filas <strong>Modulares</strong>. En Hogar hay además <strong>Registros</strong> de luz y agua.</p>
+          <p><strong>Huchas</strong>: tu dinero apartado, con su saldo y un objetivo opcional. Con el botón de <strong>movimientos</strong> de cada hucha ves, añades, cambias o borras sus aportaciones y retiradas de cualquier mes abierto.</p>
+          <p><strong>Recurrentes</strong>: pagos de cada mes, cada 2 meses, trimestre o año. Aparecen solos en el Presupuesto y en el Mes.</p>
+          <p>En Hogar hay además <strong>Registros</strong> de luz y agua: se configuran como recurrentes («Se completa con el registro de…») y la factura real sustituye su previsión en el Mes.</p>
         </PasoParte>
       ),
     },
@@ -187,6 +188,16 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
         <PasoParte icon={<BellIcon />} donde="Menú › Avisos">
           <p>Los <strong>próximos pagos</strong> de este mes y del siguiente, sacados del Presupuesto y de Recurrentes.</p>
           <p>Activa las <strong>notificaciones</strong> y te avisamos en este dispositivo la víspera y el mismo día de cada pago.</p>
+        </PasoParte>
+      ),
+    },
+    {
+      titulo: 'Conecta tu IA',
+      contenido: (
+        <PasoParte icon={<SettingsIcon />} donde="Configuración › Integraciones">
+          <p>Conecta <strong>Claude</strong>, ChatGPT u otra IA compatible para preguntarle por tus finanzas o pedirle que apunte cosas por ti.</p>
+          <p>En claude.ai, ve a <strong>Plugins › Añadir › Añadir conector personalizado</strong> y pega la dirección que verás en Integraciones.</p>
+          <p>Tú eliges qué puede hacer: <strong>solo consultar</strong>, <strong>consultar y añadir</strong>, o también <strong>editar y eliminar</strong>.</p>
         </PasoParte>
       ),
     },

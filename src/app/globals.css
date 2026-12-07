@@ -460,6 +460,12 @@ th.sortable-th > button[data-active] .sortable-th-indicator {
 button.fm-list-item { cursor: pointer; }
 button.fm-list-item:active { background: var(--row-hover); }
 .fm-list-body { flex: 1; min-width: 0; }
+/* Secciones que comparten fila (Ingresos y Huchas en el Mes): cambian a lista cuando su ancho no da para la tabla y sus acciones */
+.fm-cq { container-type: inline-size; }
+@container (max-width: 680px) {
+  .fm-cq .fm-table { display: none; }
+  .fm-cq .fm-list { display: block; }
+}
 .fm-list-title { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-primary); }
 .fm-list-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; margin-top: 2px; font-size: 13px; color: var(--text-muted); }
 .fm-list-meta > * + *::before { content: '·'; margin: 0 6px; color: var(--text-muted); }
@@ -471,6 +477,7 @@ button.fm-list-item:active { background: var(--row-hover); }
 .fm-list-hit:focus-visible { outline: 2px solid var(--accent-mode); outline-offset: -2px; }
 .fm-list-item:has(> .fm-list-hit) > :not(.fm-list-hit) { pointer-events: none; }
 .fm-list-item:has(> .fm-list-hit) .fm-check { pointer-events: auto; position: relative; }
+.fm-list-item:has(> .fm-list-hit) > .fm-list-acciones { pointer-events: auto; position: relative; }
 .fm-list-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 
 /* Check «ya ha venido» de los gastos del Mes: círculo discreto de 16px con área táctil de 32px */

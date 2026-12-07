@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { getDb, getUserById } from './db';
 import type { AccesoIntegracion } from './integraciones';
+import { aPermiso, type Permiso } from './permisos';
 
 /**
  * Servidor de autorización OAuth 2.1 mínimo para el servidor MCP (/api/mcp), como lo piden
@@ -8,7 +9,7 @@ import type { AccesoIntegracion } from './integraciones';
  * código de autorización con PKCE S256 y refresh tokens que rotan.
  */
 
-export const SCOPES = ['leer', 'escribir'] as const;
+export const SCOPES = ['leer', 'escribir', 'editar'] as const;
 const DURACION_CODIGO = 5 * 60_000;
 const DURACION_ACCESS = 60 * 60_000;
 const DURACION_REFRESH = 60 * 24 * 60 * 60_000;
@@ -96,7 +97,7 @@ export function getCliente(clientId: string): ClienteOAuth | null {
 
 export interface PeticionAutorizacion {
   cliente: ClienteOAuth; redirect_uri: string; state: string | null;
-  code_challenge: string; pideEscritura: boolean;
+  code_challenge: string; pideEscritura: boolean; pideEdicion: boolean;
 }
 
 /**
@@ -118,7 +119,7 @@ export function validarAutorizacion(p: Record<string, string | undefined>):
   if (!p.code_challenge || p.code_challenge_method !== 'S256') return error('invalid_request', 'Falta PKCE con code_challenge_method=S256');
   const scopes = (p.scope ?? '').split(' ').filter(Boolean);
   if (scopes.some(s => !(SCOPES as readonly string[]).includes(s))) return error('invalid_scope', `Scopes admitidos: ${SCOPES.join(', ')}`);
-  return { ok: true, peticion: { cliente, redirect_uri, state, code_challenge: p.code_challenge, pideEscritura: scopes.includes('escribir') } };
+  return { ok: true, peticion: { cliente, redirect_uri, state, code_challenge: p.code_challenge, pideEscritura: scopes.includes('escribir'), pideEdicion: scopes.includes('editar') } };
 }
 
 export function urlVuelta(redirectUri: string, params: Record<string, string | null>): string {
@@ -127,12 +128,12 @@ export function urlVuelta(redirectUri: string, params: Record<string, string | n
   return u.toString();
 }
 
-export function crearCodigo(userId: number, p: PeticionAutorizacion, escritura: boolean): string {
+export function crearCodigo(userId: number, p: PeticionAutorizacion, permiso: Permiso): string {
   const codigo = aleatorio();
   const db = getDb();
   db.prepare('DELETE FROM oauth_codigos WHERE expira < ?').run(Date.now());
   db.prepare('INSERT INTO oauth_codigos (hash, client_id, user_id, redirect_uri, challenge, escritura, expira) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(sha256(codigo), p.cliente.client_id, userId, p.redirect_uri, p.code_challenge, escritura ? 1 : 0, Date.now() + DURACION_CODIGO);
+    .run(sha256(codigo), p.cliente.client_id, userId, p.redirect_uri, p.code_challenge, permiso, Date.now() + DURACION_CODIGO);
   return codigo;
 }
 
@@ -143,11 +144,13 @@ export type ErrorToken = { error: string; error_description: string };
 
 const errorToken = (error: string, error_description: string): ErrorToken => ({ error, error_description });
 
-function emitir(escritura: boolean) {
+const SCOPE_DE: Record<Permiso, string> = { 0: 'leer', 1: 'leer escribir', 2: 'leer escribir editar' };
+
+function emitir(permiso: Permiso) {
   const access = aleatorio(PREFIJO_ACCESS), refresh = aleatorio(PREFIJO_REFRESH);
   const respuesta: RespuestaToken = {
     access_token: access, token_type: 'Bearer', expires_in: DURACION_ACCESS / 1000,
-    refresh_token: refresh, scope: escritura ? 'leer escribir' : 'leer',
+    refresh_token: refresh, scope: SCOPE_DE[permiso],
   };
   return { respuesta, access_hash: sha256(access), refresh_hash: sha256(refresh), access_expira: Date.now() + DURACION_ACCESS, refresh_expira: Date.now() + DURACION_REFRESH };
 }
@@ -165,7 +168,7 @@ export function canjearCodigo(p: Record<string, string | undefined>): RespuestaT
   const calculado = crypto.createHash('sha256').update(p.code_verifier).digest('base64url');
   if (calculado !== fila.challenge) return errorToken('invalid_grant', 'code_verifier no válido');
 
-  const t = emitir(!!fila.escritura);
+  const t = emitir(aPermiso(fila.escritura));
   db.prepare(`INSERT INTO oauth_conexiones (user_id, client_id, escritura, access_hash, access_expira, refresh_hash, refresh_expira)
     VALUES (?, ?, ?, ?, ?, ?, ?)`).run(fila.user_id, fila.client_id, fila.escritura, t.access_hash, t.access_expira, t.refresh_hash, t.refresh_expira);
   return t.respuesta;
@@ -179,7 +182,7 @@ export function refrescar(p: Record<string, string | undefined>): RespuestaToken
     .get(sha256(p.refresh_token)) as { id: number; client_id: string; escritura: number; refresh_expira: number } | undefined;
   if (!fila || fila.refresh_expira < Date.now()) return errorToken('invalid_grant', 'La autorización ha caducado o se ha revocado');
   if (p.client_id && p.client_id !== fila.client_id) return errorToken('invalid_grant', 'El token es de otra aplicación');
-  const t = emitir(!!fila.escritura);
+  const t = emitir(aPermiso(fila.escritura));
   db.prepare('UPDATE oauth_conexiones SET access_hash = ?, access_expira = ?, refresh_hash = ?, refresh_expira = ? WHERE id = ?')
     .run(t.access_hash, t.access_expira, t.refresh_hash, t.refresh_expira, fila.id);
   return t.respuesta;
@@ -200,18 +203,18 @@ export function verificarAccessToken(token: string): AccesoIntegracion | null {
   const user = getUserById(fila.user_id);
   if (!user) return null;
   db.prepare('UPDATE oauth_conexiones SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?').run(fila.id);
-  return { user, escritura: !!fila.escritura, claveId: -fila.id };
+  return { user, permiso: aPermiso(fila.escritura), claveId: -fila.id };
 }
 
 // ── Conexiones del usuario (Configuración › Integraciones) ────────────────
 
-export interface ConexionOAuth { id: number; nombre: string; escritura: boolean; created_at: string; last_used_at: string | null }
+export interface ConexionOAuth { id: number; nombre: string; permiso: Permiso; created_at: string; last_used_at: string | null }
 
 export function getConexiones(userId: number): ConexionOAuth[] {
   const filas = getDb().prepare(`SELECT c.id, cl.nombre, c.escritura, c.created_at, c.last_used_at
     FROM oauth_conexiones c JOIN oauth_clientes cl ON cl.client_id = c.client_id
-    WHERE c.user_id = ? ORDER BY c.id DESC`).all(userId) as (Omit<ConexionOAuth, 'escritura'> & { escritura: number })[];
-  return filas.map(f => ({ ...f, escritura: !!f.escritura }));
+    WHERE c.user_id = ? ORDER BY c.id DESC`).all(userId) as (Omit<ConexionOAuth, 'permiso'> & { escritura: number })[];
+  return filas.map(({ escritura, ...f }) => ({ ...f, permiso: aPermiso(escritura) }));
 }
 
 export function revocarConexion(id: number, userId: number): boolean {

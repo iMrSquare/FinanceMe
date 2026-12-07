@@ -292,7 +292,8 @@ export default function HogarMesPageClient({
         onDone={msg => { setCierre(null); if (cierre.mes_id === mesId) setBloqueado(true); toast(msg); recargarHuchas(); router.refresh(); }} />}
       {importar && <ImportarExtracto url={`/api/meses/${mesId}/importar`} mes={mesObj.mes} anio={mesObj.anio} onClose={() => setImportar(false)}
         onDone={msg => { setImportar(false); toast(msg); recargarHuchas(); router.refresh(); }} />}
-      {movForm && <MovimientoFormModal form={movForm} setForm={setMovForm} huchas={huchas} onClose={() => setMovForm(null)} onSave={guardarMovimiento} saving={saving} />}
+      {movForm && <MovimientoFormModal form={movForm} setForm={setMovForm} huchas={huchas} onClose={() => setMovForm(null)} onSave={guardarMovimiento} saving={saving}
+        onDelete={movForm.id ? () => { const m = movimientos.find(x => x.id === movForm.id); if (m) { setMovForm(null); borrarMovimiento(m); } } : undefined} />}
       {gastoForm && <GastoFormModal form={gastoForm} setForm={setGastoForm} categorias={categoriasGasto} bancos={categoriasBanco} onClose={() => setGastoForm(null)} onSave={guardarGasto} saving={saving} />}
       {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha={false} onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
       {modalNuevoMes}

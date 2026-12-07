@@ -5,7 +5,7 @@ const COLOR: Record<RegistroTipo, string> = { luz: 'var(--color-warning)', agua:
 
 /**
  * Marca una línea que completa un Registro de luz o agua.
- * pendiente: aún espera el importe real (el importe es la previsión del Presupuesto).
+ * pendiente: aún espera el importe real (el importe es la previsión de su recurrente).
  */
 export default function RegistroBadge({ tipo, pendiente = false, title }: { tipo: RegistroTipo; pendiente?: boolean; title?: string }) {
   const Icon = tipo === 'luz' ? BoltIcon : DropletIcon;
@@ -24,7 +24,7 @@ export default function RegistroBadge({ tipo, pendiente = false, title }: { tipo
   );
 }
 
-/** Selector «Se completa con el registro de…» para fijos y recurrentes de Hogar */
+/** Selector «Se completa con el registro de…» para los recurrentes de Hogar */
 export function RegistroTipoSelect({ id, value, onChange }: { id: string; value: string; onChange: (v: '' | RegistroTipo) => void }) {
   return (
     <div className="mb-3.5">

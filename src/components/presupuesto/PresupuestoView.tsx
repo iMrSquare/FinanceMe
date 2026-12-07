@@ -13,7 +13,7 @@ import { BankChip, CategoryBadge } from '@/components/ui/Chips';
 import { EmptyState, SkeletonRows } from '@/components/ui/Feedback';
 import { formatEUR } from '@/lib/format';
 import type { Opcion } from '@/components/mes/MesView';
-import RegistroBadge, { RegistroTipoSelect } from '@/components/registros/RegistroBadge';
+import RegistroBadge from '@/components/registros/RegistroBadge';
 import type { RegistroTipo } from '@/lib/recurrentes';
 
 export interface FijoRow { id: number; concepto: string; comentario: string | null; importe: number; categoria: string | null; banco: string | null; cobro: string | null; vencimiento: string | null; registro_tipo?: RegistroTipo | null }
@@ -365,10 +365,8 @@ export const fijoAForm = (f: FijoRow): FijoForm => ({
   registro_tipo: f.registro_tipo ?? '',
 });
 
-export function FijoFormModal({ form, setForm, categorias, bancos, onClose, onSave, saving, conRegistro = false }: {
+export function FijoFormModal({ form, setForm, categorias, bancos, onClose, onSave, saving }: {
   form: FijoForm; setForm: (f: FijoForm) => void; categorias: Opcion[]; bancos: Opcion[]; onClose: () => void; onSave: () => void; saving: boolean;
-  /** Hogar: permite marcar que el importe real lo pone un Registro de luz o agua */
-  conRegistro?: boolean;
 }) {
   const set = (k: keyof FijoForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
   const valido = form.concepto.trim() && form.importe !== '';
@@ -399,7 +397,6 @@ export function FijoFormModal({ form, setForm, categorias, bancos, onClose, onSa
             </select>
           ))}
         </div>
-        {conRegistro && <RegistroTipoSelect id="pf-registro" value={form.registro_tipo ?? ''} onChange={v => setForm({ ...form, registro_tipo: v })} />}
         {campo('pf-venc', 'Vencimiento (opcional)', <input id="pf-venc" className="fm-input" type="date" value={form.vencimiento} onChange={set('vencimiento')} />)}
         {campo('pf-coment', 'Comentario', <input id="pf-coment" className="fm-input" value={form.comentario} onChange={set('comentario')} placeholder="Opcional" />)}
         <button type="submit" hidden />

@@ -135,6 +135,7 @@ export const GRUPOS: Grupo[] = [
               'Al crear un mes puedes **importar el Presupuesto**: se rellena con tus fijos, tus recurrentes y el ahorro previsto.',
               'Apunta cada gasto e ingreso con su fecha, categoría y banco. Marca el **check** de un gasto cuando el cargo ya haya venido; con **Solo pendientes** ves lo que falta por llegar.',
               'En el bloque **Huchas** apuntas lo que apartas o sacas de cada hucha. El ahorro no cuenta como gasto.',
+              'Para cambiar o borrar una línea, tócala: se abre con los botones **Guardar** y **Eliminar**. En pantallas anchas también tienes el lápiz y la papelera al final de la fila.',
             ],
           },
           {
@@ -213,6 +214,7 @@ export const GRUPOS: Grupo[] = [
               'Cada hucha guarda un dinero apartado con su **saldo**. Al crearla, indica cuánto hay hoy en ella.',
               'Puede tener un **objetivo** con importe y, si quieres, fecha. Con fecha, lo que toca aportar al mes aparece como fila Modular en el Presupuesto.',
               'Las aportaciones y las retiradas se apuntan en el **Mes**, en el bloque Huchas, y actualizan el saldo al momento.',
+              'Con el botón de **movimientos** de cada hucha ves todas sus aportaciones y retiradas mes a mes, y puedes **añadir**, **cambiar** o **eliminar** las de cualquier mes abierto. Los meses bloqueados se desbloquean desde su página del Mes.',
               'La **meta del año** cuenta lo aportado menos lo retirado de todas las huchas durante el año.',
             ],
           },
@@ -241,7 +243,8 @@ export const GRUPOS: Grupo[] = [
           {
             parrafos: [
               'Apunta las facturas o lecturas de **luz** y **agua** para ver cómo evoluciona el consumo.',
-              'Con fecha de cobro, el importe pasa solo al **Mes** de esa fecha. Si en el Presupuesto o en Recurrentes marcaste un gasto como **«Se completa con el registro de luz/agua»**, su previsión se cambia por el importe real; si no, se añade como gasto. Así no lo apuntas dos veces.',
+              'La luz y el agua se configuran como **recurrentes**: en Recurrentes, elige **«Se completa con el registro de luz/agua»** y pon un importe previsto. No se vinculan con el Presupuesto.',
+              'Con fecha de cobro, el importe del registro pasa solo al **Mes** de esa fecha y sustituye la previsión de su recurrente; si no hay ninguno, se añade como gasto. Así no lo apuntas dos veces.',
             ],
           },
         ],
@@ -298,7 +301,33 @@ export const GRUPOS: Grupo[] = [
               '**Cuenta**: cambia tu contraseña, y activa la verificación en dos pasos.',
               '**Tema**: el tema, el modo claro, oscuro o el del sistema, el color de acento y qué espacio se abre al iniciar sesión.',
               '**Importar y exportar**: descarga tus datos personales en un archivo JSON o recupéralos. Los administradores también tienen aquí la copia de seguridad de Hogar.',
+              '**Integraciones**: conecta una IA (Claude, ChatGPT…) a tus finanzas. Mira el tema «Conectar una IA».',
               '**Usuarios** y **Actualizaciones** (solo administradores): crea y gestiona usuarios y mantén la aplicación al día.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'integraciones',
+        titulo: 'Conectar una IA',
+        resumen: 'Pregunta a Claude o ChatGPT por tus finanzas, o pídele que apunte por ti.',
+        icono: SettingsIcon,
+        bloques: [
+          {
+            titulo: 'Cómo conectarla',
+            pasos: [
+              'Abre **Configuración › Integraciones**.',
+              'En **claude.ai**: ve a **Plugins › Añadir › Añadir conector personalizado** y pega la dirección que aparece en Integraciones. Te pedirá iniciar sesión en FinanceMe y elegir el permiso.',
+              'En **Claude Code**, **Claude Desktop** u otras aplicaciones: crea una **clave** y copia la configuración que te da Integraciones.',
+            ],
+          },
+          {
+            titulo: 'Permisos',
+            lista: [
+              '**Solo consultar**: lee meses, gastos, huchas y estadísticas.',
+              '**Consultar y añadir**: además apunta gastos, ingresos y movimientos de huchas.',
+              '**Añadir, editar y eliminar**: además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos.',
+              'En Hogar solo puede cambiar datos si tu usuario es editor o administrador. Revoca una clave o desconecta una aplicación cuando quieras.',
             ],
           },
         ],

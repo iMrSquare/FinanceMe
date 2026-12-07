@@ -7,6 +7,17 @@ import SettingsCard, { FormError } from '@/components/ui/SettingsCard';
 import { useToast } from '@/components/ui/Feedback';
 import type { ClaveIntegracion } from '@/lib/integraciones';
 import type { ConexionOAuth } from '@/lib/oauth';
+import { PERMISO_LABEL, type Permiso } from '@/lib/permisos';
+
+const OPCIONES_PERMISO: { valor: Permiso; texto: string }[] = [
+  { valor: 0, texto: 'Lee meses, gastos, huchas y estadísticas. No puede cambiar nada.' },
+  { valor: 1, texto: 'Además apunta gastos, ingresos y movimientos de huchas. No cambia ni borra lo que ya hay.' },
+  { valor: 2, texto: 'Además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos.' },
+];
+
+function PermisoBadge({ permiso }: { permiso: Permiso }) {
+  return <span className={`fm-integ-permiso${permiso ? ' fm-integ-permiso-w' : ''}`}>{PERMISO_LABEL[permiso]}</span>;
+}
 
 type Cliente = 'web' | 'code' | 'desktop' | 'otra';
 
@@ -56,7 +67,7 @@ function Instrucciones({ url, clave, conWeb = true }: { url: string; clave: stri
         ))}
       </div>
       <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-        {cliente === 'web' && <>Sin clave: en claude.ai, ve a Ajustes › Conectores › Añadir conector personalizado y pega esta URL (en ChatGPT, Ajustes › Aplicaciones y conectores › Crear, con el modo desarrollador). Te llevará aquí para iniciar sesión y elegir qué puede hacer. {!url.startsWith('https:') && <strong>Necesita que la app se abra por HTTPS desde internet; ahora mismo usas HTTP.</strong>}</>}
+        {cliente === 'web' && <>Sin clave: en claude.ai, ve a Plugins › Añadir › Añadir conector personalizado y pega esta URL (en ChatGPT, Ajustes › Aplicaciones y conectores › Crear, con el modo desarrollador). Te llevará aquí para iniciar sesión y elegir qué puede hacer. {!url.startsWith('https:') && <strong>Necesita que la app se abra por HTTPS desde internet; ahora mismo usas HTTP.</strong>}</>}
         {cliente === 'code' && 'Ejecuta este comando en una terminal. Luego, en Claude Code, /mcp muestra si está conectado.'}
         {cliente === 'desktop' && <>En Claude Desktop, ve a Ajustes › Desarrollador › Editar configuración y añade esto a <code>claude_desktop_config.json</code>. Necesita Node.js instalado. Reinicia Claude Desktop al guardar.</>}
         {cliente === 'otra' && 'Cualquier aplicación compatible con servidores MCP remotos por HTTP (Cursor, VS Code, LM Studio…) se conecta con estos datos.'}
@@ -78,7 +89,7 @@ export default function Integraciones({ url }: { url: string }) {
   const [creando, setCreando] = useState(false);
   const [nueva, setNueva] = useState<{ clave: string; info: ClaveIntegracion } | null>(null);
   const [nombre, setNombre] = useState('');
-  const [escritura, setEscritura] = useState(false);
+  const [permiso, setPermiso] = useState<Permiso>(0);
   const [error, setError] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [revocar, setRevocar] = useState<ClaveIntegracion | null>(null);
@@ -90,13 +101,13 @@ export default function Integraciones({ url }: { url: string }) {
   }, []);
 
   function abrir() {
-    setNombre(''); setEscritura(false); setError(''); setNueva(null); setCreando(true);
+    setNombre(''); setPermiso(0); setError(''); setNueva(null); setCreando(true);
   }
 
   async function crear(e: FormEvent) {
     e.preventDefault();
     setError(''); setEnviando(true);
-    const res = await fetch('/api/integraciones', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre, escritura }) });
+    const res = await fetch('/api/integraciones', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre, permiso }) });
     const data = await res.json();
     setEnviando(false);
     if (!res.ok) { setError(data.error ?? 'No se pudo crear la clave'); return; }
@@ -135,7 +146,7 @@ export default function Integraciones({ url }: { url: string }) {
     <>
       <SettingsCard
         title="Aplicaciones de IA"
-        description="Conecta Claude u otra IA compatible con MCP para que consulte tus meses, gastos y huchas o apunte movimientos por ti."
+        description="Conecta Claude u otra IA compatible con MCP para que consulte tus meses, gastos y huchas, o apunte, cambie y borre movimientos por ti si le das permiso."
         icon={<ModulesIcon />}
         actions={<Button size="sm" variant="primary" onClick={abrir}>Nueva clave</Button>}
       >
@@ -148,7 +159,7 @@ export default function Integraciones({ url }: { url: string }) {
                   <div className="min-w-0">
                     <p className="font-medium truncate" style={{ color: 'var(--text-primary)' }}>
                       {c.nombre}
-                      <span className={`fm-integ-permiso${c.escritura ? ' fm-integ-permiso-w' : ''}`}>{c.escritura ? 'Consultar y añadir' : 'Solo consultar'}</span>
+                      <PermisoBadge permiso={c.permiso} />
                     </p>
                     <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Conectada {fecha(c.created_at)} · Último uso: {fecha(c.last_used_at)}</p>
                   </div>
@@ -170,7 +181,7 @@ export default function Integraciones({ url }: { url: string }) {
                 <div className="min-w-0">
                   <p className="font-medium truncate" style={{ color: 'var(--text-primary)' }}>
                     {c.nombre}
-                    <span className={`fm-integ-permiso${c.escritura ? ' fm-integ-permiso-w' : ''}`}>{c.escritura ? 'Consultar y añadir' : 'Solo consultar'}</span>
+                    <PermisoBadge permiso={c.permiso} />
                   </p>
                   <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
                     <code>{c.prefijo}…</code> · Creada {fecha(c.created_at)} · Último uso: {fecha(c.last_used_at)}
@@ -203,7 +214,7 @@ export default function Integraciones({ url }: { url: string }) {
           {nueva ? (
             <div className="space-y-4">
               <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                Cópiala ahora: <strong>no se volverá a mostrar</strong>. Quien la tenga puede {nueva.info.escritura ? 'ver y añadir' : 'ver'} tus datos, así que trátala como una contraseña.
+                Cópiala ahora: <strong>no se volverá a mostrar</strong>. Quien la tenga puede {['ver', 'ver y añadir', 'ver, añadir, cambiar y borrar'][nueva.info.permiso]} tus datos, así que trátala como una contraseña.
               </p>
               <div className="fm-integ-codigo">
                 <pre>{nueva.clave}</pre>
@@ -220,17 +231,15 @@ export default function Integraciones({ url }: { url: string }) {
               <fieldset>
                 <legend className="fm-label">Qué puede hacer</legend>
                 <div className="space-y-2">
-                  <label className="fm-integ-opcion">
-                    <input type="radio" name="permiso" checked={!escritura} onChange={() => setEscritura(false)} />
-                    <span><strong>Solo consultar</strong><br /><span style={{ color: 'var(--text-muted)' }}>Lee meses, gastos, huchas y estadísticas. No puede cambiar nada.</span></span>
-                  </label>
-                  <label className="fm-integ-opcion">
-                    <input type="radio" name="permiso" checked={escritura} onChange={() => setEscritura(true)} />
-                    <span><strong>Consultar y añadir</strong><br /><span style={{ color: 'var(--text-muted)' }}>Además apunta gastos, ingresos y movimientos de huchas. No borra ni edita lo que ya hay.</span></span>
-                  </label>
+                  {OPCIONES_PERMISO.map(o => (
+                    <label key={o.valor} className="fm-integ-opcion">
+                      <input type="radio" name="permiso" checked={permiso === o.valor} onChange={() => setPermiso(o.valor)} />
+                      <span><strong>{PERMISO_LABEL[o.valor]}</strong><br /><span style={{ color: 'var(--text-muted)' }}>{o.texto}</span></span>
+                    </label>
+                  ))}
                 </div>
               </fieldset>
-              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>La clave da acceso a tu parte Personal y al Hogar si lo tienes. En el Hogar solo podrá añadir si tu usuario es editor o administrador.</p>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>La clave da acceso a tu parte Personal y al Hogar si lo tienes. En el Hogar solo podrá añadir, cambiar o borrar si tu usuario es editor o administrador.</p>
               <FormError>{error}</FormError>
             </form>
           )}

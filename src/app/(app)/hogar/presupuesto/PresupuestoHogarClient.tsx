@@ -120,7 +120,7 @@ export default function PresupuestoHogarClient({
         onGestion={canEdit ? () => router.push('/hogar/gestion') : undefined}
       />
 
-      {fijoForm && <FijoFormModal form={fijoForm} setForm={setFijoForm} categorias={catGasto} bancos={catPrestamo} onClose={() => setFijoForm(null)} onSave={guardarFijo} saving={saving} conRegistro />}
+      {fijoForm && <FijoFormModal form={fijoForm} setForm={setFijoForm} categorias={catGasto} bancos={catPrestamo} onClose={() => setFijoForm(null)} onSave={guardarFijo} saving={saving} />}
       {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha={false} onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
       {editingAuto && (
         <AutoConfigModal

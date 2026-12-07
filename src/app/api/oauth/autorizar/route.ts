@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
+import { permisoDe } from '@/lib/permisos';
 import { crearCodigo, leerCuerpo, origenPublico, urlVuelta, validarAutorizacion } from '@/lib/oauth';
 
 /** Respuesta del formulario de consentimiento: crea el código y vuelve a la aplicación */
@@ -24,6 +25,6 @@ export async function POST(req: Request) {
   if (p.decision !== 'permitir') {
     return NextResponse.redirect(urlVuelta(peticion.redirect_uri, { error: 'access_denied', error_description: 'El usuario no ha permitido el acceso', state: peticion.state }), 303);
   }
-  const codigo = crearCodigo(session.id, peticion, p.permiso === 'escribir');
+  const codigo = crearCodigo(session.id, peticion, permisoDe(p.permiso));
   return NextResponse.redirect(urlVuelta(peticion.redirect_uri, { code: codigo, state: peticion.state, iss: origen }), 303);
 }

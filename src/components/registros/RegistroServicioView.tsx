@@ -202,7 +202,7 @@ function RegistroModal({ tipo, item, companias, onClose, onSaved }: { tipo: Tipo
           </select>
         </div>
         <p id="r-cobro-ayuda" className="col-span-2 text-[13px]" style={{ color: 'var(--text-muted)' }}>
-          Con fecha de cobro, el importe pasa al Mes de esa fecha: sustituye la previsión de {cfg.titulo.toLowerCase()} del Presupuesto o, si no la hay, se añade como gasto.
+          Con fecha de cobro, el importe pasa al Mes de esa fecha: sustituye la línea del recurrente de {cfg.titulo.toLowerCase()} (en Recurrentes, con «Se completa con el registro de» elegido) o, si no lo hay, se añade como gasto.
         </p>
       </form>
     </Modal>
