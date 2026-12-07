@@ -85,9 +85,9 @@ function gruposEscritorio(base: '/hogar' | '/personal'): { titulo: string | null
       ...(base === '/hogar' ? [{ href: '/hogar/modulos/registros', label: 'Suministros', icon: <ClipboardIcon className={ico} /> }] : []),
       { href: `${base}/modulos/huchas`, label: 'Huchas', icon: <PiggyIcon className={ico} /> },
       { href: `${base}/modulos/recurrentes`, label: 'Recurrentes', icon: <RepeatIcon className={ico} /> },
+      { href: `${base}/estadisticas`, label: 'Estadísticas', icon: <StatsIcon className={ico} /> },
     ] },
     { titulo: 'Ajustes', items: [
-      { href: `${base}/estadisticas`, label: 'Estadísticas', icon: <StatsIcon className={ico} /> },
       { href: `${base}/gestion`, label: base === '/personal' ? 'Categorías' : 'Categorías y bancos', icon: <TagsIcon className={ico} /> },
       ...(base === '/personal' ? [{ href: '/personal/cuentas', label: 'Cuentas', icon: <BankIcon className={ico} /> }] : []),
     ] },
