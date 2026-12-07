@@ -2,6 +2,8 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useTutorial } from '@/components/TutorialProvider';
+import { useVersionNotification } from '@/components/VersionProvider';
+import { APP_VERSION } from '@/lib/constants';
 import Button from '@/components/ui/Button';
 import { GRUPOS, type Bloque, type Tema } from './temas';
 
@@ -51,6 +53,7 @@ const LupaIcon = () => (
 
 export default function AyudaClient() {
   const tutorial = useTutorial();
+  const { show: nuevaVersion } = useVersionNotification();
   const [busqueda, setBusqueda] = useState('');
   const q = normaliza(useDeferredValue(busqueda).trim());
 
@@ -77,7 +80,11 @@ export default function AyudaClient() {
           </div>
           <div className="flex flex-wrap gap-2 shrink-0">
             <Button variant="primary" onClick={() => tutorial.open()}>Iniciar el tutorial</Button>
-            <Link href="/changelog" className="fm-ayuda-link">Ver novedades</Link>
+            <Link href="/changelog" className="fm-ayuda-link">
+              {/* El mismo punto que lleva Ayuda en el menú: aquí sigue el camino hasta las novedades sin leer */}
+              {nuevaVersion && <span className="fm-side-punto fm-ayuda-punto" title={`Novedades de la ${APP_VERSION}`} aria-hidden="true" />}
+              Ver novedades{nuevaVersion && <span className="sr-only"> (hay novedades de la {APP_VERSION} sin leer)</span>}
+            </Link>
           </div>
         </section>
       )}

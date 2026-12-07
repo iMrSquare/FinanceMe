@@ -811,6 +811,7 @@ select.fm-input {
   border: 1px solid var(--btn-border); background: var(--bg-card); color: var(--text-primary); transition: background-color .15s ease;
 }
 .fm-ayuda-link:hover { background: var(--btn-hover); }
+.fm-ayuda-punto { margin-right: 8px; }
 .fm-ayuda-buscar {
   position: relative; display: flex; align-items: center; margin-bottom: 20px;
 }
