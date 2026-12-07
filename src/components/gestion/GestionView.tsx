@@ -454,9 +454,8 @@ export default function GestionView({ scope, canEdit = true }: { scope: Scope; c
       {scope === 'personal' ? (
         <>
           {/* En Personal los bancos son Cuentas, con su propia página */}
-          <PageHeader title="Categorías" subtitle="Agrupa tus categorías; las usan el Previsto, el Mes y las Estadísticas"
-            actions={<Button href="/personal/cuentas">Cuentas</Button>} />
-          <div className="max-w-4xl"><Categorias scope={scope} canEdit={canEdit} /></div>
+          <PageHeader title="Categorías" subtitle="Agrupa tus categorías; las usan el Previsto, el Mes y las Estadísticas" />
+          <Categorias scope={scope} canEdit={canEdit} />
         </>
       ) : (
         <>
