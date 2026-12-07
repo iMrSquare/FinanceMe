@@ -14,7 +14,6 @@ import {
   type HuchaOpcion, type MesMovimientoRow, type MovimientoForm,
 } from '@/components/mes/HuchasMes';
 import { CierreAviso, CierreModal, useCierreDesdeMenu, esCierreDelMenu, type CierreInfo } from '@/components/mes/CierreMes';
-import ImportarExtracto from '@/components/mes/ImportarExtracto';
 import { formatEUR } from '@/lib/format';
 
 interface Props {
@@ -63,7 +62,6 @@ export default function MesPersonalClient({
   const [movForm, setMovForm] = useState<MovimientoForm | null>(null);
   const [cierre, setCierre] = useState<CierreInfo | null>(null);
   useCierreDesdeMenu('personal', cierrePendiente, setCierre);
-  const [importar, setImportar] = useState(false);
 
   /* eslint-disable react-hooks/set-state-in-effect -- sincroniza con los datos del servidor tras router.refresh() */
   useEffect(() => { setGastos(initGastos); }, [initGastos]);
@@ -270,7 +268,6 @@ export default function MesPersonalClient({
           onEdit: m => setMovForm(movimientoAForm(m)), onDelete: borrarMovimiento, onToggleHecho: toggleHecho,
           saldoAnterior, huchasHref: '/personal/modulos/huchas',
         } : undefined}
-        onImportar={mesId != null ? () => setImportar(true) : undefined}
         aviso={cierrePendiente ? (
           // En escritorio ya lo avisa la tarjeta del menú lateral
           <div className={esCierreDelMenu(cierrePendiente) ? 'lg:hidden' : undefined}><CierreAviso cierre={cierrePendiente} onDecidir={() => setCierre(cierrePendiente)} /></div>
@@ -278,8 +275,6 @@ export default function MesPersonalClient({
       />
       {cierre && <CierreModal cierre={cierre} huchas={huchas} url={`/api/personal/mes/${cierre.mes_id}/cierre`} onClose={() => setCierre(null)}
         onDone={msg => { setCierre(null); if (cierre.mes_id === mesId) setBloqueado(true); toast(msg); recargarHuchas(); router.refresh(); }} />}
-      {importar && mesId != null && <ImportarExtracto url={`/api/personal/mes/${mesId}/importar`} mes={mes} anio={anio} onClose={() => setImportar(false)}
-        onDone={msg => { setImportar(false); toast(msg); recargarHuchas(); router.refresh(); }} />}
       {movForm && <MovimientoFormModal form={movForm} setForm={setMovForm} huchas={huchas} cuentas={bancos} onClose={() => setMovForm(null)} onSave={guardarMovimiento} saving={saving}
         onDelete={movForm.id ? () => { const m = movimientos.find(x => x.id === movForm.id); if (m) { setMovForm(null); borrarMovimiento(m); } } : undefined} />}
       {gastoForm && <GastoFormModal form={gastoForm} setForm={setGastoForm} categorias={categorias} bancos={bancos} onClose={() => setGastoForm(null)} onSave={guardarGasto} saving={saving} />}

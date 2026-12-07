@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { PildoraMes } from '@/components/resumen/SelectorMes';
 import { SortableTh, useTableSort, type SortAccessor } from '@/components/SortableTable';
-import { CalendarIcon, LockIcon, PencilIcon, ReceiptIcon, TrashIcon, UnlockIcon, BanknoteIcon, UploadIcon } from '@/components/icons';
+import { CalendarIcon, LockIcon, PencilIcon, ReceiptIcon, TrashIcon, UnlockIcon, BanknoteIcon } from '@/components/icons';
 import Button, { IconButton } from '@/components/ui/Button';
 import PageHeader from '@/components/ui/PageHeader';
 import Summary from '@/components/ui/Summary';
@@ -141,8 +141,6 @@ interface Props {
   };
   /** Aviso sobre el resumen (p. ej. el cierre pendiente del mes anterior) */
   aviso?: ReactNode;
-  /** Abre el asistente para importar un extracto del banco */
-  onImportar?: () => void;
 }
 
 /** Frase bajo «Queda en cuenta»: qué ha pasado con el dinero del mes */
@@ -216,11 +214,6 @@ export default function MesView(p: Props) {
             </button>
           )}
           <PildoraMes id="selector-mes" className="fm-mes-sel-fila max-sm:order-first" opciones={p.meses} valor={p.mesActual} onCambiar={p.onSelectMes} />
-          {puedeEditar && p.onImportar && (
-            <button type="button" className="fm-res-btn fm-res-btn-icono-tablet" onClick={p.onImportar} aria-label="Importar extracto" title="Importar un extracto del banco">
-              <UploadIcon /><span>Importar extracto</span>
-            </button>
-          )}
           {p.canEdit && (
             <button type="button" className="fm-res-btn fm-res-btn-icono-tablet" onClick={p.onToggleBloqueo} disabled={p.togglingBloqueo}
               aria-label={p.bloqueado ? 'Desbloquear mes' : 'Bloquear mes'} title={p.bloqueado ? 'Desbloquear mes' : 'Bloquear mes'} style={p.bloqueado ? { color: 'var(--money-out)' } : undefined}>

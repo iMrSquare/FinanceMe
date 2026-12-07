@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 import { ArrowLeftRight, Minus, Plus } from 'lucide-react';
 import { Chart, LineController, LineElement, PointElement, CategoryScale, LinearScale, Tooltip, Filler } from 'chart.js';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { PencilIcon } from '@/components/icons';
+import { PencilIcon, UploadIcon } from '@/components/icons';
+import ImportarExtracto from './ImportarExtracto';
 import Button from '@/components/ui/Button';
 import PageHeader from '@/components/ui/PageHeader';
 import Summary from '@/components/ui/Summary';
@@ -102,6 +103,7 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
   const [formTransf, setFormTransf] = useState<FormTransf | null>(null);
   const [formGasto, setFormGasto] = useState<GastoForm | null>(null);
   const [formIngreso, setFormIngreso] = useState<IngresoForm | null>(null);
+  const [importar, setImportar] = useState(false);
   const [confirm, setConfirm] = useState<{ msg: string; detail?: string; fn: () => void } | null>(null);
   const { saving, conGuardando } = useGuardando();
 
@@ -223,6 +225,7 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
       </Link>
       <PageHeader title={cuenta.nombre} subtitle={`${TIPO_LABEL[cuenta.tipo] ?? 'Cuenta'}${cuenta.principal ? ' · principal' : ''}`} stackOnMobile
         actions={canEdit && <>
+          <Button size="sm" icon={<UploadIcon />} onClick={() => setImportar(true)}>Importar extracto</Button>
           {scope === 'personal' && <Button size="sm" icon={<Minus aria-hidden="true" />} onClick={() => setFormGasto({ ...gastoVacio(), banco: cuenta.nombre })}>Gasto</Button>}
           {scope === 'personal' && <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={() => setFormIngreso({ ...ingresoVacio(cuenta.nombre), fecha: hoyIso() })}>Ingreso</Button>}
           {cuentas.length > 1 && <Button size="sm" icon={<ArrowLeftRight aria-hidden="true" />} onClick={() => setFormTransf(transfVacia(cuenta.id, cuentas))}>Transferencia</Button>}
@@ -312,6 +315,8 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
         )}
       </Section>
 
+      {importar && <ImportarExtracto scope={scope} cuenta={{ id: cuenta.id, nombre: cuenta.nombre }} onClose={() => setImportar(false)}
+        onDone={msg => { setImportar(false); toast(msg); cargar(); }} />}
       {formCuenta && <ModalCuenta scope={scope} form={formCuenta} setForm={setFormCuenta} onClose={() => setFormCuenta(null)} onSave={onGuardarCuenta} onDelete={borrarCuenta} saving={saving} esPrincipal={!!cuenta.principal} />}
       {formTransf && <ModalTransferencia form={formTransf} setForm={setFormTransf} cuentas={cuentas} onClose={() => setFormTransf(null)} onSave={onGuardarTransf}
         onDelete={formTransf.id ? () => borrarTransf(formTransf.id!) : undefined} saving={saving} />}

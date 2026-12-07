@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { requireEditor, requireHogar, requireSession, type SessionUser } from './auth';
-import { createCuenta, deleteCuenta, getCuentas, getMeses, getPersonalMeses, updateCuenta } from './db';
+import { createCuenta, deleteCuenta, getCuenta, getCuentas, getCategorias, getHuchas, getMeses, getPersonalCategorias, getPersonalMeses, updateCuenta } from './db';
+import { aplicarPorCuenta, proponerPorCuenta, type AccionImport, type LineaImport, type TipoExistente } from './importacion';
+import type { MovimientoExtracto } from './extractos';
 import {
   asignarSinCuenta, createTransferencia, deleteTransferencia, getCuentaDetalle, getResumenCuentas, getSinCuenta, getTransferencia,
   updateTransferencia, validarTransferencia, type AmbitoCuentas,
@@ -43,6 +45,50 @@ export function rutasCuentas(scope: Scope) {
       // Los meses creados: para apuntar desde la cuenta hace falta que exista el mes y no esté bloqueado
       const meses = (s.a ? getPersonalMeses(s.a.userId) : getMeses()).map(m => ({ anio: m.anio, mes: m.mes, bloqueado: m.bloqueado }));
       return NextResponse.json({ ...detalle, meses });
+    },
+    /**
+     * Asistente para importar el extracto de esta cuenta: { paso: 'proponer', movimientos } devuelve qué hacer
+     * con cada uno (en el Mes de su fecha); { paso: 'aplicar', lineas } lo guarda, creando los meses que falten.
+     */
+    async importar(req: Request, { params }: Ctx) {
+      const s = await sesion(scope, true); if (s instanceof NextResponse) return s;
+      const cuenta = getCuenta(Number((await params).id), s.a);
+      if (!cuenta) return noEncontrada();
+      const body = await json(req);
+      const texto = (v: unknown, max = 300) => (typeof v === 'string' ? v : '').slice(0, max);
+      const fechaOk = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+      if (body.paso === 'aplicar') {
+        if (!Array.isArray(body.lineas)) return NextResponse.json({ error: 'Faltan los movimientos' }, { status: 400 });
+        const lineas: LineaImport[] = (body.lineas as Record<string, unknown>[]).slice(0, 3000).map(l => {
+          const ex = l.existente as { tipo?: unknown; id?: unknown } | null;
+          return {
+            fecha: fechaOk(l.fecha) ? String(l.fecha) : '', importe: Number(l.importe),
+            concepto: texto(l.concepto, 120), concepto_banco: texto(l.concepto_banco), detalle: texto(l.detalle),
+            accion: (['gasto', 'ingreso', 'hucha', 'transferencia', 'existente', 'ignorar'].includes(String(l.accion)) ? l.accion : 'ignorar') as AccionImport,
+            categoria: texto(l.categoria, 80) || null,
+            hucha_id: l.hucha_id != null ? Number(l.hucha_id) : null,
+            cuenta_id: l.cuenta_id != null ? Number(l.cuenta_id) : null,
+            existente: ex && ['gasto', 'prestamo', 'ingreso', 'movimiento', 'transferencia'].includes(String(ex.tipo)) ? { tipo: ex.tipo as TipoExistente, id: Number(ex.id) } : null,
+            recordar: l.recordar === true,
+          };
+        });
+        const r = aplicarPorCuenta(s.a, cuenta.nombre, lineas);
+        if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 });
+        return NextResponse.json(r);
+      }
+
+      if (!Array.isArray(body.movimientos)) return NextResponse.json({ error: 'Faltan los movimientos' }, { status: 400 });
+      const movs: MovimientoExtracto[] = (body.movimientos as Record<string, unknown>[]).slice(0, 3000)
+        .filter(m => fechaOk(m.fecha) && Number.isFinite(Number(m.importe)))
+        .map(m => ({ fecha: String(m.fecha), importe: Number(m.importe), concepto: texto(m.concepto), detalle: texto(m.detalle) }));
+      const { propuestas, meses } = proponerPorCuenta(s.a, cuenta.nombre, movs);
+      return NextResponse.json({
+        movimientos: movs, propuestas, meses,
+        huchas: getHuchas(s.a).map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji })),
+        categorias: (s.a ? getPersonalCategorias(s.a.userId) : getCategorias('gasto')).filter(c => !c.oculta).map(c => c.nombre),
+        cuentas: getCuentas(s.a).map(c => ({ id: c.id, nombre: c.nombre })),
+      });
     },
     /** Las cuentas sin saldo (para los selectores) */
     async opciones() {

@@ -1,7 +1,9 @@
 import {
   getDb, getHuchas, getMovimientosMes, getGastos, getIngresos, getPrestamos,
-  getPersonalGastosMes, getPersonalIngresosMes, getPersonalBancos, mesDelAmbito, isMesBloqueado, type Ambito,
+  getPersonalGastosMes, getPersonalIngresosMes, getCuentas, getMes, getPersonalMes, getOrCreateMes, applyFijosToMes,
+  mesDelAmbito, isMesBloqueado, type Ambito,
 } from './db';
+import { crearMesPersonalConPrevisto } from './mesesPersonal';
 import { claveMovimiento, conceptoSugerido, type MovimientoExtracto } from './extractos';
 
 /**
@@ -73,15 +75,19 @@ function categoriaAnterior(a: Ambito, concepto: string): string | null {
   return fila?.categoria ?? null;
 }
 
-/** Cuentas de Personal (vacío en Hogar) y la del extracto, por su nombre */
+/** Cuentas del ámbito y la del extracto, por su nombre */
 function cuentasDe(a: Ambito, banco: string | null) {
-  const cuentas = a ? getPersonalBancos(a.userId).map(c => ({ id: c.id, nombre: c.nombre })) : [];
+  const cuentas = getCuentas(a).map(c => ({ id: c.id, nombre: c.nombre }));
   const origen = banco ? cuentas.find(c => c.nombre.toLowerCase() === banco.toLowerCase()) ?? null : null;
   return { cuentas, origen };
 }
 
+/** Tablas de transferencias y de cuentas de cada ámbito */
+const tablasTransf = (a: Ambito) => (a ? { t: 'personal_transferencias', c: 'personal_bancos' } : { t: 'transferencias', c: 'categorias' });
+
 /** Todo lo que ya hay apuntado en el Mes, con el signo con el que aparecería en el banco */
-function lineasDelMes(mesId: number, a: Ambito, origenId: number | null = null): LineaExistente[] {
+function lineasDelMes(mesId: number | null, a: Ambito, origenId: number | null = null): LineaExistente[] {
+  if (mesId == null) return [];
   const m = mesDelAmbito(mesId, a)!;
   const out: LineaExistente[] = [];
   if (a) {
@@ -97,14 +103,14 @@ function lineasDelMes(mesId: number, a: Ambito, origenId: number | null = null):
   }
   // Transferencias de la cuenta del extracto (p. ej. ya importadas desde el extracto de la otra cuenta),
   // con unos días de margen a cada lado del mes
-  if (a && origenId != null) {
-    const m = mesDelAmbito(mesId, a)!;
+  if (origenId != null) {
     const desde = `${m.anio}-${String(m.mes).padStart(2, '0')}-01`;
+    const t_ = tablasTransf(a);
     const filas = getDb().prepare(`SELECT t.id, t.fecha, t.importe, t.origen_id, t.concepto, o.nombre AS origen, d.nombre AS destino
-      FROM personal_transferencias t JOIN personal_bancos o ON o.id = t.origen_id JOIN personal_bancos d ON d.id = t.destino_id
-      WHERE t.user_id = ? AND (t.origen_id = ? OR t.destino_id = ?)
+      FROM ${t_.t} t JOIN ${t_.c} o ON o.id = t.origen_id JOIN ${t_.c} d ON d.id = t.destino_id
+      WHERE ${a ? 't.user_id = ? AND ' : ''}(t.origen_id = ? OR t.destino_id = ?)
         AND t.fecha >= date(?, '-3 days') AND t.fecha < date(?, '+1 month', '+3 days')`)
-      .all(a.userId, origenId, origenId, desde, desde) as { id: number; fecha: string; importe: number; origen_id: number; concepto: string | null; origen: string; destino: string }[];
+      .all(...(a ? [a.userId] : []), origenId, origenId, desde, desde) as { id: number; fecha: string; importe: number; origen_id: number; concepto: string | null; origen: string; destino: string }[];
     for (const t of filas) {
       const sale = t.origen_id === origenId;
       out.push({ tipo: 'transferencia', id: t.id, concepto: t.concepto || (sale ? `Transferencia a ${t.destino}` : `Transferencia desde ${t.origen}`), importe: sale ? -t.importe : t.importe, fecha: t.fecha, hecho: true });
@@ -187,13 +193,13 @@ function encaje(mov: MovimientoExtracto, l: LineaExistente, regla: Regla | undef
 }
 
 /** Propuesta para cada movimiento (en el mismo orden). Los de otros meses deben filtrarse antes. */
-export function proponerImportacion(mesId: number, a: Ambito, movs: MovimientoExtracto[], banco: string | null = null): Propuesta[] {
+export function proponerImportacion(mesId: number | null, a: Ambito, movs: MovimientoExtracto[], banco: string | null = null): Propuesta[] {
   const reglas = getReglas(a);
   const { cuentas, origen } = cuentasDe(a, banco);
   const lineas = lineasDelMes(mesId, a, origen?.id ?? null);
   const huchas = getHuchas(a);
   const cuentaOk = (id: number | null | undefined) => id != null && id !== origen?.id && cuentas.some(c => c.id === id);
-  const movHucha = new Map(getMovimientosMes(mesId, a).map(mv => [mv.id, mv.hucha_id]));
+  const movHucha = new Map(mesId == null ? [] : getMovimientosMes(mesId, a).map(mv => [mv.id, mv.hucha_id]));
 
   // Cruce: se emparejan primero los encajes más claros y cada línea se usa una sola vez
   const pares: { i: number; l: LineaExistente; s: number }[] = [];
@@ -287,7 +293,7 @@ export function aplicarImportacion(mesId: number, a: Ambito, banco: string | nul
         const imp = Math.round(l.importe * 100) / 100;
         if (l.accion === 'hucha' && (l.hucha_id == null || !huchas.has(l.hucha_id))) throw new Error(`Elige la hucha de «${concepto}»`);
         if (l.accion === 'transferencia') {
-          if (!a || !origen) throw new Error('Elige la cuenta del extracto para importar transferencias');
+          if (!origen) throw new Error('Elige la cuenta del extracto para importar transferencias');
           if (l.cuenta_id == null || l.cuenta_id === origen.id || !cuentas.some(c => c.id === l.cuenta_id)) throw new Error(`Elige la otra cuenta de «${concepto}»`);
         }
 
@@ -306,16 +312,15 @@ export function aplicarImportacion(mesId: number, a: Ambito, banco: string | nul
             else db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario) VALUES (?, ?, ?, NULL)').run(mesId, concepto, imp);
             r.creados++; break;
           case 'hucha':
-            // En Personal el dinero sale de (o vuelve a) la cuenta del extracto
-            if (a) db.prepare('INSERT INTO personal_hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario, hecho, cuenta_id) VALUES (?, ?, ?, ?, ?, 1, ?)')
+            // El dinero sale de (o vuelve a) la cuenta del extracto
+            db.prepare(`INSERT INTO ${a ? 'personal_hucha_movimientos' : 'hucha_movimientos'} (hucha_id, mes_id, fecha, importe, comentario, hecho, cuenta_id) VALUES (?, ?, ?, ?, ?, 1, ?)`)
               .run(l.hucha_id, mesId, l.fecha, -imp, concepto, origen?.id ?? null);
-            else db.prepare('INSERT INTO hucha_movimientos (hucha_id, mes_id, fecha, importe, comentario, hecho) VALUES (?, ?, ?, ?, ?, 1)')
-              .run(l.hucha_id, mesId, l.fecha, -imp, concepto);
             r.creados++; break;
           case 'transferencia': {
             const sale = imp < 0;
-            db.prepare('INSERT INTO personal_transferencias (user_id, fecha, origen_id, destino_id, importe, concepto, comentario) VALUES (?, ?, ?, ?, ?, ?, NULL)')
-              .run(a!.userId, l.fecha, sale ? origen!.id : l.cuenta_id, sale ? l.cuenta_id : origen!.id, Math.abs(imp), concepto);
+            const datos = [l.fecha, sale ? origen!.id : l.cuenta_id, sale ? l.cuenta_id : origen!.id, Math.abs(imp), concepto];
+            if (a) db.prepare('INSERT INTO personal_transferencias (user_id, fecha, origen_id, destino_id, importe, concepto, comentario) VALUES (?, ?, ?, ?, ?, ?, NULL)').run(a.userId, ...datos);
+            else db.prepare('INSERT INTO transferencias (fecha, origen_id, destino_id, importe, concepto, comentario) VALUES (?, ?, ?, ?, ?, NULL)').run(...datos);
             r.creados++; break;
           }
           case 'existente': {
@@ -355,6 +360,95 @@ export function aplicarImportacion(mesId: number, a: Ambito, banco: string | nul
             cuenta_id: otraCuenta,
           });
         }
+      }
+    })();
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'No se pudo importar' };
+  }
+  return r;
+}
+
+// ── Importar desde una cuenta: cada movimiento va al Mes de su fecha ──────────
+
+export type EstadoMesImport = 'abierto' | 'nuevo' | 'bloqueado';
+export interface MesImport { clave: string; anio: number; mes: number; estado: EstadoMesImport; movimientos: number }
+
+const claveMes = (fecha: string) => fecha.slice(0, 7);
+
+/** El mes (YYYY-MM) en el ámbito: su id y si está bloqueado; null si no existe */
+function buscarMes(a: Ambito, clave: string): { id: number; bloqueado: boolean } | null {
+  const [anio, mes] = clave.split('-').map(Number);
+  const m = a ? getPersonalMes(a.userId, mes, anio) : getMes(mes, anio);
+  return m ? { id: m.id, bloqueado: !!m.bloqueado } : null;
+}
+
+function mesesDe(a: Ambito, fechas: string[]): MesImport[] {
+  const cuenta = new Map<string, number>();
+  for (const f of fechas) cuenta.set(claveMes(f), (cuenta.get(claveMes(f)) ?? 0) + 1);
+  return [...cuenta.entries()].sort(([x], [y]) => x.localeCompare(y)).map(([clave, n]) => {
+    const m = buscarMes(a, clave);
+    return { clave, anio: Number(clave.slice(0, 4)), mes: Number(clave.slice(5, 7)), estado: !m ? 'nuevo' : m.bloqueado ? 'bloqueado' : 'abierto', movimientos: n };
+  });
+}
+
+/**
+ * Propuesta para cada movimiento del extracto de una cuenta, cruzado con el Mes de su fecha.
+ * Los de meses bloqueados quedan en null (no se importan); los de meses que no existen se proponen sin cruce.
+ */
+export function proponerPorCuenta(a: Ambito, banco: string, movs: MovimientoExtracto[]): { propuestas: (Propuesta | null)[]; meses: MesImport[] } {
+  const meses = mesesDe(a, movs.map(m => m.fecha));
+  const propuestas: (Propuesta | null)[] = movs.map(() => null);
+  for (const mi of meses) {
+    if (mi.estado === 'bloqueado') continue;
+    const idx = movs.map((m, i) => (claveMes(m.fecha) === mi.clave ? i : -1)).filter(i => i >= 0);
+    const ps = proponerImportacion(mi.estado === 'nuevo' ? null : buscarMes(a, mi.clave)!.id, a, idx.map(i => movs[i]), banco);
+    idx.forEach((i, k) => { propuestas[i] = ps[k]; });
+  }
+  return { propuestas, meses };
+}
+
+export interface ResultadoImportCuenta extends ResultadoImport { mesesCreados: string[]; omitidosBloqueados: number }
+
+/** El tipo de línea del Mes que corresponde a cada acción nueva, para cruzarla con lo del Previsto */
+const COMPATIBLE: Partial<Record<AccionImport, TipoExistente[]>> = { gasto: ['gasto', 'prestamo'], ingreso: ['ingreso'], hucha: ['movimiento'] };
+
+/**
+ * Aplica lo revisado en el asistente de una cuenta, todo o nada: crea los meses que falten (con su Previsto,
+ * como «Crear mes»), salta los bloqueados y aplica cada mes por separado.
+ */
+export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]): ResultadoImportCuenta | { error: string } {
+  const db = getDb();
+  const r: ResultadoImportCuenta = { creados: 0, actualizados: 0, ignorados: 0, mesesCreados: [], omitidosBloqueados: 0 };
+  const porMes = new Map<string, LineaImport[]>();
+  for (const l of lineas) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(l.fecha)) return { error: `«${l.concepto}» no tiene una fecha válida` };
+    porMes.set(claveMes(l.fecha), [...(porMes.get(claveMes(l.fecha)) ?? []), l]);
+  }
+  try {
+    db.transaction(() => {
+      for (const [clave, ls] of [...porMes.entries()].sort(([x], [y]) => x.localeCompare(y))) {
+        const utiles = ls.filter(l => l.accion !== 'ignorar');
+        r.ignorados += ls.length - utiles.length;
+        if (!utiles.length) continue;
+        let m = buscarMes(a, clave);
+        if (m?.bloqueado) { r.omitidosBloqueados += utiles.length; continue; }
+        let lineasMes = utiles;
+        if (!m) {
+          const [anio, mes] = clave.split('-').map(Number);
+          const id = a ? crearMesPersonalConPrevisto(a.userId, mes, anio) : (() => { const x = getOrCreateMes(mes, anio); applyFijosToMes(x.id, mes, anio); return x.id; })();
+          m = { id, bloqueado: false };
+          r.mesesCreados.push(clave);
+          // Lo que se iba a apuntar como nuevo puede ser ya una línea del Previsto que acaba de entrar en el mes
+          const ps = proponerImportacion(id, a, utiles.map(l => ({ fecha: l.fecha, importe: l.importe, concepto: l.concepto_banco, detalle: l.detalle })), banco);
+          lineasMes = utiles.map((l, k) => {
+            const e = ps[k].existente;
+            return e && ps[k].accion === 'existente' && COMPATIBLE[l.accion]?.includes(e.tipo)
+              ? { ...l, accion: 'existente' as const, existente: { tipo: e.tipo, id: e.id } } : l;
+          });
+        }
+        const res = aplicarImportacion(m.id, a, banco, lineasMes);
+        if ('error' in res) throw new Error(res.error);
+        r.creados += res.creados; r.actualizados += res.actualizados; r.ignorados += res.ignorados;
       }
     })();
   } catch (e) {

@@ -158,7 +158,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
       contenido: (
         <PasoParte icon={<ReceiptIcon />} donde="Menú › Previsto">
           <p>Es la base de todo: tus <strong>ingresos</strong> y <strong>gastos fijos</strong> de cada mes (alquiler, nómina, seguros…), con su día de cobro, y el <strong>ahorro previsto</strong> para cada hucha.</p>
-          <p>Antes de añadirlos, crea tus <strong>categorías</strong> y <strong>bancos</strong> desde Ajustes › Categorías (en Personal, las cuentas están en Ajustes › Cuentas). Cada categoría lleva un icono y un color que verás en toda la app.</p>
+          <p>Antes de añadirlos, crea tus <strong>categorías</strong> en Ajustes › Categorías y tus <strong>cuentas</strong> en Ajustes › Cuentas. Cada categoría lleva un icono y un color que verás en toda la app.</p>
         </PasoParte>
       ),
     },
@@ -167,7 +167,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
       contenido: (
         <PasoParte icon={<CalendarIcon />} donde="Menú › Mes">
           <p>Al crear un mes puedes <strong>importar el Previsto</strong>: se rellena solo con tus fijos, tus recurrentes y el ahorro previsto.</p>
-          <p>Apuntas cada gasto con su fecha, categoría y banco, y marcas el <strong>check</strong> cuando ya ha venido. Con <strong>Importar</strong> subes el extracto del banco y lo apunta por ti.</p>
+          <p>Apuntas cada gasto con su fecha, categoría y banco, y marcas el <strong>check</strong> cuando ya ha venido. Desde cada <strong>cuenta</strong> puedes importar el extracto del banco y lo apunta por ti en el mes que toca.</p>
           <p>En el bloque <strong>Huchas</strong> apuntas lo que apartas o retiras. Toca cualquier línea para cambiarla o borrarla.</p>
         </PasoParte>
       ),

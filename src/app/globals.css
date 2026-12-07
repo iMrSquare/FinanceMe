@@ -504,6 +504,12 @@ button.fm-check:focus-visible { outline: 2px solid var(--accent-mode); outline-o
 .fm-import-lista { list-style: none; margin: 0; padding: 0; max-height: min(58vh, 560px); overflow-y: auto; border: 1px solid var(--border-card); border-radius: var(--radius-control); }
 .fm-import-fila { display: grid; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--divider); }
 .fm-import-fila:last-child { border-bottom: 0; }
+.fm-import-mes { position: sticky; top: 0; z-index: 1; padding: 6px 12px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); background: var(--bg-card); border-bottom: 1px solid var(--divider); }
+.fm-import-mes { display: flex; align-items: center; gap: 4px; }
+.fm-import-mes > span:not(.fm-import-mes-nombre) { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--accent-mode); }
+.fm-import-mes > button { margin-left: auto; min-height: 28px; padding: 0 8px; border-radius: 8px; font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--accent-mode); cursor: pointer; }
+.fm-import-mes > button:hover { background: var(--btn-hover); }
+.fm-import-mes > button:focus-visible { outline: 2px solid var(--accent-mode); outline-offset: 1px; }
 .fm-import-fila[data-accion="ignorar"] .fm-import-mov { opacity: .5; }
 .fm-import-fila[data-accion="existente"] { background: color-mix(in srgb, var(--money-in) 5%, transparent); }
 .fm-import-mov { display: grid; grid-template-columns: 52px 92px minmax(0, 1fr); align-items: baseline; gap: 8px; }

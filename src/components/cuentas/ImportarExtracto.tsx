@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import { UploadIcon } from '@/components/icons';
@@ -29,56 +29,58 @@ interface Fila {
 const nombreHucha = (h: HuchaOpc) => `${h.emoji ? `${h.emoji} ` : ''}${h.nombre}`;
 const ETIQUETA_TIPO: Record<LineaExistente['tipo'], string> = { gasto: 'gasto', prestamo: 'préstamo', ingreso: 'ingreso', movimiento: 'hucha', transferencia: 'transferencia' };
 
+interface MesImp { clave: string; anio: number; mes: number; estado: 'abierto' | 'nuevo' | 'bloqueado'; movimientos: number }
+
 /**
- * Asistente para importar un extracto del banco al Mes: lee el fichero en el navegador,
- * el servidor propone qué hacer con cada movimiento y aquí se revisa antes de aplicarlo.
+ * Asistente para importar el extracto de una cuenta: lee el fichero en el navegador, el servidor
+ * propone qué hacer con cada movimiento (cruzándolo con el Mes de su fecha) y aquí se revisa antes de aplicarlo.
+ * Los meses que no existen se crean con su Previsto; los bloqueados se saltan.
  */
-export default function ImportarExtracto({ url, mes, anio, onClose, onDone }: {
-  /** Ruta de importación del Mes (Hogar o Personal) */
-  url: string;
-  mes: number; anio: number;
+export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
+  scope: 'personal' | 'hogar';
+  cuenta: { id: number; nombre: string };
   onClose: () => void;
   onDone: (msg: string) => void;
 }) {
-  const [fichero, setFichero] = useState<{ nombre: string; formato: FormatoExtracto; total: number; otros: Record<string, number> } | null>(null);
+  const url = `/api/${scope}/cuentas/${cuenta.id}/importar`;
+  const [fichero, setFichero] = useState<{ nombre: string; formato: FormatoExtracto; total: number } | null>(null);
   const [filas, setFilas] = useState<Fila[] | null>(null);
+  const [meses, setMeses] = useState<MesImp[]>([]);
+  /** Meses (YYYY-MM) que se dejan fuera de esta importación */
+  const [fuera, setFuera] = useState<string[]>([]);
   const [huchas, setHuchas] = useState<HuchaOpc[]>([]);
   const [categorias, setCategorias] = useState<string[]>([]);
-  const [bancos, setBancos] = useState<string[]>([]);
   const [cuentas, setCuentas] = useState<CuentaOpc[]>([]);
-  const [banco, setBanco] = useState('');
   const [leyendo, setLeyendo] = useState(false);
   const [aplicando, setAplicando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const prefijo = `${anio}-${String(mes).padStart(2, '0')}`;
-
   async function elegirFichero(f: File | undefined) {
     if (!f) return;
-    setLeyendo(true); setError(null); setFilas(null);
+    setLeyendo(true); setError(null); setFilas(null); setMeses([]); setFuera([]);
     try {
       const ext = await leerExtracto(await f.arrayBuffer());
-      const delMes = ext.movimientos.filter(m => m.fecha.startsWith(prefijo)).sort((a, b) => a.fecha.localeCompare(b.fecha));
-      const otros: Record<string, number> = {};
-      for (const m of ext.movimientos) if (!m.fecha.startsWith(prefijo)) otros[m.fecha.slice(0, 7)] = (otros[m.fecha.slice(0, 7)] ?? 0) + 1;
-      setFichero({ nombre: f.name, formato: ext.formato, total: ext.movimientos.length, otros });
-      if (!ext.movimientos.length) { setError('No se han encontrado movimientos en el fichero. ¿Es un extracto en CSV o Excel?'); return; }
-      if (!delMes.length) { setFilas([]); return; }
+      const movs = [...ext.movimientos].sort((a, b) => a.fecha.localeCompare(b.fecha));
+      setFichero({ nombre: f.name, formato: ext.formato, total: movs.length });
+      if (!movs.length) { setError('No se han encontrado movimientos en el fichero. ¿Es un extracto en CSV o Excel?'); return; }
 
-      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paso: 'proponer', movimientos: delMes, formato: ext.formato, banco: banco || null }) }).catch(() => null);
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paso: 'proponer', movimientos: movs }) }).catch(() => null);
       const data = await res?.json().catch(() => null);
       if (!res?.ok || !data) { setError(data?.error ?? 'No se pudo preparar la importación'); return; }
-      setHuchas(data.huchas); setCategorias(data.categorias); setBancos(data.bancos); setCuentas(data.cuentas ?? []);
-      setBanco(data.banco ?? '');
-      setFilas(delMes.map((mov, i) => {
-        const p: Propuesta = data.propuestas[i];
-        return {
+      setHuchas(data.huchas); setCategorias(data.categorias); setCuentas(data.cuentas ?? []); setMeses(data.meses ?? []);
+      const lista: Fila[] = [];
+      (data.movimientos as MovimientoExtracto[]).forEach((mov, i) => {
+        const p: Propuesta | null = data.propuestas[i];
+        // Los de meses bloqueados no se importan
+        if (!p) return;
+        lista.push({
           mov, accion: p.accion, concepto: p.concepto, categoria: p.categoria ?? '',
           huchaId: p.hucha_id != null ? String(p.hucha_id) : '',
           cuentaId: p.cuenta_id != null ? String(p.cuenta_id) : '',
           existente: p.existente, recordar: true, recordado: p.recordado,
-        };
-      }));
+        });
+      });
+      setFilas(lista);
     } catch {
       setError('No se pudo leer el fichero. Sirven los extractos en CSV, XLS o XLSX.');
     } finally {
@@ -88,24 +90,28 @@ export default function ImportarExtracto({ url, mes, anio, onClose, onDone }: {
 
   const cambiar = (i: number, cambios: Partial<Fila>) => setFilas(fs => fs && fs.map((f, j) => (j === i ? { ...f, ...cambios } : f)));
 
-  /** La cuenta del extracto (solo Personal): las transferencias van de ella a otra */
-  const origen = cuentas.find(c => c.nombre === banco) ?? null;
   const resumen = useMemo(() => {
     const r = { nuevos: 0, existentes: 0, ignorados: 0, sinHucha: 0, sinCuenta: 0 };
     for (const f of filas ?? []) {
+      if (fuera.includes(f.mov.fecha.slice(0, 7))) { r.ignorados++; continue; }
       if (f.accion === 'ignorar') r.ignorados++;
       else if (f.accion === 'existente') r.existentes++;
       else r.nuevos++;
       if (f.accion === 'hucha' && !f.huchaId) r.sinHucha++;
-      if (f.accion === 'transferencia' && (!origen || !f.cuentaId || Number(f.cuentaId) === origen.id)) r.sinCuenta++;
+      if (f.accion === 'transferencia' && (!f.cuentaId || Number(f.cuentaId) === cuenta.id)) r.sinCuenta++;
     }
     return r;
-  }, [filas, origen]);
+  }, [filas, cuenta.id, fuera]);
+
+  const nombreMes = (m: { anio: number; mes: number }) => `${NOMBRES[m.mes - 1]} ${m.anio}`;
+  const bloqueados = meses.filter(m => m.estado === 'bloqueado');
+  const nuevos = meses.filter(m => m.estado === 'nuevo' && !fuera.includes(m.clave));
+  const alternarMes = (clave: string) => setFuera(fs => (fs.includes(clave) ? fs.filter(x => x !== clave) : [...fs, clave]));
 
   async function aplicar() {
     if (!filas) return;
     setAplicando(true); setError(null);
-    const lineas = filas.map(f => ({
+    const lineas = filas.filter(f => !fuera.includes(f.mov.fecha.slice(0, 7))).map(f => ({
       fecha: f.mov.fecha, importe: f.mov.importe, concepto: f.concepto, concepto_banco: f.mov.concepto, detalle: f.mov.detalle,
       accion: f.accion, categoria: f.accion === 'gasto' ? f.categoria || null : null,
       hucha_id: f.accion === 'hucha' && f.huchaId ? Number(f.huchaId) : null,
@@ -113,22 +119,20 @@ export default function ImportarExtracto({ url, mes, anio, onClose, onDone }: {
       existente: f.accion === 'existente' && f.existente ? { tipo: f.existente.tipo, id: f.existente.id } : null,
       recordar: f.recordar,
     }));
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paso: 'aplicar', banco: banco || null, lineas }) }).catch(() => null);
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paso: 'aplicar', lineas }) }).catch(() => null);
     const data = await res?.json().catch(() => null);
     setAplicando(false);
     if (!res?.ok || !data) { setError(data?.error ?? 'No se pudo importar'); return; }
     const partes = [
       data.creados && `${data.creados} nuevo${data.creados !== 1 ? 's' : ''}`,
       data.actualizados && `${data.actualizados} ya estaba${data.actualizados !== 1 ? 'n' : ''} en el Mes`,
+      data.mesesCreados?.length && `${data.mesesCreados.length} mes${data.mesesCreados.length !== 1 ? 'es' : ''} creado${data.mesesCreados.length !== 1 ? 's' : ''}`,
     ].filter(Boolean);
     onDone(partes.length ? `Extracto importado: ${partes.join(', ')}` : 'No había nada que importar');
   }
 
-  const otrosMeses = fichero ? Object.entries(fichero.otros).sort(([a], [b]) => a.localeCompare(b)) : [];
-  const nombreClave = (k: string) => `${NOMBRES[Number(k.slice(5)) - 1]} ${k.slice(0, 4)}`;
-
   return (
-    <Modal title={`Importar extracto · ${NOMBRES[mes - 1]} ${anio}`} onClose={onClose} width={filas?.length ? '980px' : '560px'}
+    <Modal title={`Importar extracto · ${cuenta.nombre}`} onClose={onClose} width={filas?.length ? '980px' : '560px'}
       footer={<>
         <Button onClick={onClose}>Cancelar</Button>
         {!!filas?.length && (
@@ -150,47 +154,61 @@ export default function ImportarExtracto({ url, mes, anio, onClose, onDone }: {
             {' · '}{NOMBRE_FORMATO[fichero.formato]}{' · '}{fichero.total} movimiento{fichero.total !== 1 ? 's' : ''}
           </p>
         )}
-        {!!filas?.length && bancos.length > 0 && (
-          <div>
-            <label htmlFor="imp-banco" className="fm-label">{cuentas.length ? 'Cuenta del extracto' : 'Banco de los gastos nuevos'}</label>
-            <select id="imp-banco" className="fm-input !min-h-10 !py-1.5" value={banco} onChange={e => setBanco(e.target.value)}>
-              <option value="">{cuentas.length ? 'Sin cuenta' : 'Sin banco'}</option>
-              {bancos.map(b => <option key={b} value={b}>{b}</option>)}
-            </select>
-          </div>
-        )}
       </div>
 
       {!fichero && !error && (
         <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-          Descarga los movimientos desde la web o la app de tu banco (CSV o Excel) y elígelos aquí. Se reconocen los de Revolut, BBVA y Cajamar,
-          y de otros bancos se intentan leer las columnas de fecha, concepto e importe. Solo se importa lo de {NOMBRES[mes - 1]}.
-          Lo que ya esté apuntado en el Mes se marca como venido en vez de duplicarse, y lo que decidas se recuerda para la próxima vez.
+          Descarga los movimientos de {cuenta.nombre} desde la web o la app de tu banco (CSV o Excel) y elígelos aquí. Se reconocen los de Revolut, BBVA y Cajamar,
+          y de otros bancos se intentan leer las columnas de fecha, concepto e importe. Cada movimiento va al Mes de su fecha: si el mes no existe se crea con su Previsto,
+          y los meses bloqueados no se tocan. Lo que ya esté apuntado se marca como venido en vez de duplicarse, y lo que decidas se recuerda para la próxima vez.
         </p>
       )}
 
       {filas && filas.length === 0 && (
         <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-          El extracto no tiene movimientos de {NOMBRES[mes - 1]} {anio}.
-          {otrosMeses.length > 0 && <> Trae {otrosMeses.map(([k, n]) => `${nombreClave(k)} (${n})`).join(', ')}: ábrelo desde ese mes.</>}
+          {bloqueados.length ? `Todos los movimientos son de meses bloqueados (${bloqueados.map(nombreMes).join(', ')}). Desbloquéalos en el Mes para importarlos.` : 'No hay movimientos que importar.'}
         </p>
       )}
 
       {!!filas?.length && (
         <>
-          <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
+          <p className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>
             {resumen.nuevos} nuevo{resumen.nuevos !== 1 ? 's' : ''} · {resumen.existentes} ya en el Mes · {resumen.ignorados} sin importar
-            {otrosMeses.length > 0 && <> · Se omiten {otrosMeses.reduce((s, [, n]) => s + n, 0)} de otros meses</>}
           </p>
-          {resumen.sinCuenta > 0 && (
-            <p className="text-xs mb-3 font-medium text-money-out" role="status">
-              {origen ? 'Elige la otra cuenta de cada transferencia (distinta de la del extracto).' : 'Elige arriba la cuenta del extracto para importar transferencias.'}
+          {nuevos.length > 0 && (
+            <p className="text-xs mb-2" role="status" style={{ color: 'var(--text-secondary)' }}>
+              Se crea{nuevos.length !== 1 ? 'n' : ''} {nuevos.map(nombreMes).join(', ')} con su Previsto, y lo que ya esté previsto se marca como venido.
             </p>
           )}
-          <ul className="fm-import-lista" aria-label="Movimientos del extracto">
-            {filas.map((f, i) => (
-              <FilaImport key={i} f={f} huchas={huchas} categorias={categorias} cuentas={cuentas} origenId={origen?.id ?? null} onChange={c => cambiar(i, c)} />
-            ))}
+          {bloqueados.length > 0 && (
+            <p className="text-xs mb-2 font-medium" role="status" style={{ color: 'var(--color-warning)' }}>
+              Se omiten {bloqueados.reduce((s, m) => s + m.movimientos, 0)} movimientos de {bloqueados.map(nombreMes).join(', ')}: {bloqueados.length !== 1 ? 'están bloqueados' : 'está bloqueado'}.
+            </p>
+          )}
+          {resumen.sinCuenta > 0 && (
+            <p className="text-xs mb-2 font-medium text-money-out" role="status">Elige la otra cuenta de cada transferencia.</p>
+          )}
+          <ul className="fm-import-lista mt-2" aria-label="Movimientos del extracto">
+            {filas.map((f, i) => {
+              const clave = f.mov.fecha.slice(0, 7);
+              const cabecera = i === 0 || filas[i - 1].mov.fecha.slice(0, 7) !== clave;
+              const m = meses.find(x => x.clave === clave);
+              const excluido = fuera.includes(clave);
+              return (
+                <Fragment key={i}>
+                  {cabecera && m && (
+                    <li className="fm-import-mes">
+                      <span className="fm-import-mes-nombre">{nombreMes(m)}</span>
+                      {excluido ? <span> · no se importa</span> : m.estado === 'nuevo' && <span> · se creará</span>}
+                      <button type="button" onClick={() => alternarMes(clave)} aria-pressed={!excluido}>
+                        {excluido ? 'Importar este mes' : 'No importar este mes'}
+                      </button>
+                    </li>
+                  )}
+                  {!excluido && <FilaImport f={f} huchas={huchas} categorias={categorias} cuentas={cuentas} origenId={cuenta.id} onChange={c => cambiar(i, c)} />}
+                </Fragment>
+              );
+            })}
           </ul>
         </>
       )}
@@ -201,7 +219,7 @@ export default function ImportarExtracto({ url, mes, anio, onClose, onDone }: {
 
 function FilaImport({ f, huchas, categorias, cuentas, origenId, onChange }: {
   f: Fila; huchas: HuchaOpc[]; categorias: string[];
-  /** Cuentas de Personal (vacío en Hogar) y la del extracto */
+  /** Cuentas del ámbito y la del extracto */
   cuentas: CuentaOpc[]; origenId: number | null;
   onChange: (c: Partial<Fila>) => void;
 }) {

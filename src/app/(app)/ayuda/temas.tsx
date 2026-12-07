@@ -76,7 +76,7 @@ export const GRUPOS: Grupo[] = [
               'Rellena el **Previsto** con tus ingresos y gastos fijos de cada mes, con su día de cobro.',
               'Añade tus **Recurrentes** (suscripciones, seguros…) y crea tus **Huchas** con lo que ya tienes ahorrado.',
               'Crea el **Mes** e importa el Previsto: se rellena solo.',
-              'Durante el mes, apunta lo que gastas o **importa el extracto** del banco, y marca lo que ya ha venido.',
+              'Durante el mes, apunta lo que gastas o **importa el extracto** del banco desde su cuenta, y marca lo que ya ha venido.',
               'Al acabar el mes, **ciérralo** y decide qué hacer con lo que sobró.',
             ],
           },
@@ -172,9 +172,9 @@ export const GRUPOS: Grupo[] = [
         bloques: [
           {
             parrafos: [
-              'En el Mes, pulsa **Importar** y sube el extracto en **CSV o Excel**. Reconoce los formatos de **Revolut**, **BBVA** y **Cajamar**.',
-              'Antes de guardar, revisas cada movimiento y eliges qué hacer con él: apuntarlo como gasto o ingreso, como aportación a una hucha, como **transferencia** a otra de tus cuentas (en Personal), o ignorarlo.',
-              'En Personal, elige la **cuenta del extracto**: los gastos, ingresos y transferencias nuevos se apuntan en ella. Si el concepto nombra otra de tus cuentas, se propone como transferencia (o como aportación, si es la cuenta de una hucha).',
+              'Abre la cuenta en **Ajustes › Cuentas**, pulsa **Importar extracto** y sube el extracto de esa cuenta en **CSV o Excel**. Reconoce los formatos de **Revolut**, **BBVA** y **Cajamar**.',
+              'Cada movimiento va al **Mes de su fecha**, aunque el extracto traiga varios meses. Si un mes aún no existe, se crea con su Previsto, como al crearlo a mano. Los **meses bloqueados** no se tocan: se avisa de cuántos movimientos se quedan fuera. Con **No importar este mes** dejas fuera un mes entero.',
+              'Antes de guardar, revisas cada movimiento y eliges qué hacer con él: apuntarlo como gasto o ingreso, como aportación a una hucha, como **transferencia** a otra de tus cuentas, o ignorarlo. Lo nuevo se apunta en la cuenta del extracto. Si el concepto nombra otra de tus cuentas, se propone como transferencia (o como aportación, si es la cuenta de una hucha).',
             ],
           },
           {

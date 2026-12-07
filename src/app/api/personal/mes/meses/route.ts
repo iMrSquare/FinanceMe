@@ -1,38 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession, verifyPassword } from '@/lib/auth';
-import { lineasRecurrentesMes } from '@/lib/recurrentes';
+import { llenarMesPersonal } from '@/lib/mesesPersonal';
 import {
-  createPersonalMes, getPersonalGastos, createPersonalGastoMes,
-  getPersonalIngresosFijos, createPersonalIngresoMes,
-  getPersonalSuscripciones, getPresupuestoAutoConfigs, getPersonalMes, insertarAhorroPrevistoMes, clearPersonalMesPrevistas,
+  createPersonalMes, clearPersonalMesPrevistas,
   personalMesExists, clearPersonalMesGastos, clearPersonalMesIngresos, deletePersonalMes, getUserById, isPersonalMesBloqueado,
 } from '@/lib/db';
-import type { PersonalGastoFijo } from '@/lib/db';
-
-function cobroFecha(cobro: string | null, mes: number, anio: number): string | null {
-  if (!cobro) return null;
-  const day = Math.min(parseInt(cobro), new Date(anio, mes, 0).getDate());
-  return `${anio}-${String(mes).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-}
-
-function isVencido(f: PersonalGastoFijo, mes: number, anio: number): boolean {
-  if (!f.vencimiento) return false;
-  const [vAnio, vMes] = f.vencimiento.split('T')[0].split('-').map(Number);
-  return vAnio < anio || (vAnio === anio && vMes < mes);
-}
-
-function applyVirtualRows(userId: number, anioNum: number, mesNum: number) {
-  const autoConfigs = getPresupuestoAutoConfigs(userId);
-
-  const recurrentesCfg = autoConfigs.find(c => c.tipo === 'suscripciones') ?? { banco: null, categoria: null };
-  for (const linea of lineasRecurrentesMes(getPersonalSuscripciones(userId), recurrentesCfg, anioNum, mesNum)) {
-    createPersonalGastoMes(userId, anioNum, mesNum, linea);
-  }
-
-  // El ahorro ya no es un gasto: lo previsto para cada hucha entra como aportación pendiente
-  const mesObj = getPersonalMes(userId, mesNum, anioNum);
-  if (mesObj) insertarAhorroPrevistoMes(mesObj.id, { userId });
-}
 
 export async function POST(request: NextRequest) {
   const session = await getSession();
@@ -54,24 +26,7 @@ export async function POST(request: NextRequest) {
     clearPersonalMesGastos(session.id, mesNum, anioNum);
     clearPersonalMesIngresos(session.id, mesNum, anioNum);
     clearPersonalMesPrevistas(session.id, mesNum, anioNum);
-    // Import fijos with cobro→fecha conversion
-    const fijos = getPersonalGastos(session.id);
-    for (const f of fijos) {
-      if (isVencido(f, mesNum, anioNum)) continue;
-      createPersonalGastoMes(session.id, anioNum, mesNum, {
-        concepto: f.gasto, importe: f.importe,
-        categoria: f.categoria, banco: f.banco,
-        fecha: cobroFecha(f.cobro, mesNum, anioNum),
-        comentario: f.comentario,
-      });
-    }
-    const ingresosFijos = getPersonalIngresosFijos(session.id);
-    for (const i of ingresosFijos) {
-      createPersonalIngresoMes(session.id, anioNum, mesNum, {
-        concepto: i.concepto, importe: i.importe, fecha: null, comentario: i.comentario, banco: i.banco,
-      });
-    }
-    applyVirtualRows(session.id, anioNum, mesNum);
+    llenarMesPersonal(session.id, mesNum, anioNum);
     return NextResponse.json({ ok: true, anio: anioNum, mes: mesNum });
   }
 
@@ -81,27 +36,7 @@ export async function POST(request: NextRequest) {
 
   createPersonalMes(session.id, mesNum, anioNum);
 
-  if (importarFijos) {
-    const fijos = getPersonalGastos(session.id);
-    for (const f of fijos) {
-      if (isVencido(f, mesNum, anioNum)) continue;
-      createPersonalGastoMes(session.id, anioNum, mesNum, {
-        concepto: f.gasto, importe: f.importe,
-        categoria: f.categoria, banco: f.banco,
-        fecha: cobroFecha(f.cobro, mesNum, anioNum),
-        comentario: f.comentario,
-      });
-    }
-
-    applyVirtualRows(session.id, anioNum, mesNum);
-
-    const ingresosFijos = getPersonalIngresosFijos(session.id);
-    for (const i of ingresosFijos) {
-      createPersonalIngresoMes(session.id, anioNum, mesNum, {
-        concepto: i.concepto, importe: i.importe, fecha: null, comentario: i.comentario, banco: i.banco,
-      });
-    }
-  }
+  if (importarFijos) llenarMesPersonal(session.id, mesNum, anioNum);
 
   return NextResponse.json({ ok: true, anio: anioNum, mes: mesNum });
 }
