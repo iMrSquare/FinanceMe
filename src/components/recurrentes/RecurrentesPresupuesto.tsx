@@ -8,6 +8,7 @@ import { monthlyEquivalent, nextBillingDate } from '@/lib/billing';
 import { formatEUR } from '@/lib/format';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
+import OpcionesCategoria from '@/components/ui/OpcionesCategoria';
 
 type Recurrente = RecurrenteLike & { categoria?: string | null; banco?: string | null };
 
@@ -92,7 +93,7 @@ export function RecurrenteAjustesModal({ recurrente, apiBase, recurrentesHref, c
           <label htmlFor="ra-cat" className="fm-label">Categoría</label>
           <select id="ra-cat" className="fm-input" value={categoria} onChange={e => setCategoria(e.target.value)}>
             <option value="">Sin categoría</option>
-            {categorias.map(c => <option key={c.nombre} value={c.nombre}>{c.nombre}</option>)}
+            <OpcionesCategoria categorias={categorias} valor={categoria} />
           </select>
         </div>
         <div>

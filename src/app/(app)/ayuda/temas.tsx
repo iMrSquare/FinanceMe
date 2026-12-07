@@ -243,8 +243,8 @@ export const GRUPOS: Grupo[] = [
           {
             parrafos: [
               'Apunta las facturas o lecturas de **luz** y **agua** para ver cómo evoluciona el consumo.',
-              'La luz y el agua se configuran como **recurrentes**: en Recurrentes, elige **«Se completa con el registro de luz/agua»** y pon un importe previsto. No se vinculan con el Presupuesto.',
-              'Con fecha de cobro, el importe del registro pasa solo al **Mes** de esa fecha y sustituye la previsión de su recurrente; si no hay ninguno, se añade como gasto. Así no lo apuntas dos veces.',
+              '**Luz** y **Agua** son categorías fijas del sistema (grupo Suministros). Crea un **recurrente** con la categoría Luz o Agua y un importe previsto: en el Mes será una previsión.',
+              'Con fecha de cobro, el importe del registro pasa solo al **Mes** de esa fecha y completa el gasto de su categoría (la previsión del recurrente o uno que ya hayas apuntado con esa categoría); si no hay ninguno, se añade como gasto. Así no lo apuntas dos veces.',
             ],
           },
         ],
@@ -277,8 +277,11 @@ export const GRUPOS: Grupo[] = [
         bloques: [
           {
             parrafos: [
-              'Crea las **categorías** y los **bancos** que usarás en el Presupuesto, el Mes y las Estadísticas. Cada categoría lleva un **icono** y un **color** que verás en toda la aplicación.',
-              'Personal y Hogar tienen sus propias categorías y bancos.',
+              'Crea las **categorías** y los **bancos** que usarás en el Presupuesto, el Mes y las Estadísticas. Cada categoría lleva un **icono** o un **emoji** y un **color** que verás en toda la aplicación.',
+              'Ordena las categorías en **grupos** (Vivienda, Transporte, Ocio…), cada uno con su color e icono. Pliega un grupo para verlo más recogido y cambia su orden con las flechas. Al borrar un grupo, sus categorías quedan «Sin grupo».',
+              'Opciones de cada categoría: **Tratar como transferencia** (movimientos entre tus cuentas: no cuentan como gasto en las Estadísticas), **Ignorar en los informes** (se quedan en el Mes, pero no salen en las Estadísticas ni en el Resumen) y **Ocultar** (no sale al elegir categoría; lo ya apuntado la conserva).',
+              'En Hogar, **Luz** y **Agua** son categorías del sistema: las completan los Registros y no se pueden borrar ni renombrar.',
+              'Personal y Hogar tienen sus propias categorías, grupos y bancos.',
             ],
           },
         ],

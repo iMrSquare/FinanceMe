@@ -21,7 +21,7 @@ function runImport(
   opts: { commit: boolean; overwrite: boolean },
 ): ImportResult {
   const {
-    categorias = [], bancos = [], gastos_fijos = [], ingresos_fijos = [], suscripciones = [],
+    categorias = [], categoria_grupos = [], bancos = [], gastos_fijos = [], ingresos_fijos = [], suscripciones = [],
     ahorro = [], ahorro_mes = [], ahorro_objetivos = [],
     meses = [], gastos_mes = [], ingresos_mes = [], presupuesto_auto = [],
     huchas = [], hucha_movimientos = [], ahorro_previsto = [],
@@ -34,14 +34,35 @@ function runImport(
   const bump = (key: string) => { duplicates++; breakdown[key] = (breakdown[key] ?? 0) + 1; };
 
   const txn = db.transaction(() => {
+    // ── Grupos de categorías (dedup por user_id+nombre) ─────────────────
+    const grupoNuevo = new Map<number, number>();
+    for (const g of categoria_grupos as Array<Record<string, unknown>>) {
+      const existing = db.prepare('SELECT id FROM personal_categoria_grupos WHERE user_id = ? AND nombre = ?').get(userId, g.nombre) as { id: number } | undefined;
+      if (existing) {
+        bump('categoria_grupos');
+        if (opts.overwrite) { db.prepare('UPDATE personal_categoria_grupos SET color = ?, icono = ? WHERE id = ?').run(g.color ?? '#64748b', g.icono ?? null, existing.id); importado++; }
+        grupoNuevo.set(Number(g.id), existing.id);
+      } else {
+        const { m } = db.prepare('SELECT COALESCE(MAX(orden), -1) AS m FROM personal_categoria_grupos WHERE user_id = ?').get(userId) as { m: number };
+        grupoNuevo.set(Number(g.id), Number(db.prepare('INSERT INTO personal_categoria_grupos (user_id, nombre, color, icono, orden) VALUES (?, ?, ?, ?, ?)').run(userId, g.nombre, g.color ?? '#64748b', g.icono ?? null, m + 1).lastInsertRowid));
+        importado++;
+      }
+    }
+    const opcionesCat = (c: Record<string, unknown>) => [c.grupo_id != null ? grupoNuevo.get(Number(c.grupo_id)) ?? null : null, c.oculta ? 1 : 0, c.transferencia ? 1 : 0, c.ignorar ? 1 : 0];
+
     // ── Categorías (dedup por user_id+nombre) ───────────────────────────
     for (const c of categorias as Array<Record<string, unknown>>) {
       const existing = db.prepare('SELECT id FROM personal_categorias WHERE user_id = ? AND nombre = ?').get(userId, c.nombre) as { id: number } | undefined;
       if (existing) {
         bump('categorias');
-        if (opts.overwrite) { db.prepare('UPDATE personal_categorias SET color = ?, icono = COALESCE(?, icono) WHERE id = ?').run(c.color, c.icono ?? null, existing.id); importado++; }
+        if (opts.overwrite) {
+          db.prepare('UPDATE personal_categorias SET color = ?, icono = COALESCE(?, icono) WHERE id = ?').run(c.color, c.icono ?? null, existing.id);
+          if ('grupo_id' in c) db.prepare('UPDATE personal_categorias SET grupo_id = COALESCE(?, grupo_id), oculta = ?, transferencia = ?, ignorar = ? WHERE id = ?').run(...opcionesCat(c), existing.id);
+          importado++;
+        }
       } else {
-        db.prepare('INSERT INTO personal_categorias (user_id, nombre, color, icono) VALUES (?, ?, ?, ?)').run(userId, c.nombre, c.color, c.icono ?? sugerirIcono(String(c.nombre)));
+        db.prepare('INSERT INTO personal_categorias (user_id, nombre, color, icono, grupo_id, oculta, transferencia, ignorar) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(userId, c.nombre, c.color, c.icono ?? sugerirIcono(String(c.nombre)), ...opcionesCat(c));
         importado++;
       }
     }

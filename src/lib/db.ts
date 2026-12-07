@@ -547,6 +547,64 @@ function runMigrations(db: Database.Database) {
     })();
   }
 
+  // v0.2.0: grupos de categorías y opciones por categoría (ocultar, tratar como transferencia, ignorar).
+  // En Hogar, Luz y Agua son categorías del sistema (sistema = 'luz' | 'agua'): los Registros completan
+  // el gasto de esa categoría en su mes. Las categorías existentes quedan en el grupo «Otros».
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS categoria_grupos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nombre TEXT NOT NULL,
+      color TEXT NOT NULL DEFAULT '#64748b',
+      icono TEXT,
+      orden INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS personal_categoria_grupos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      nombre TEXT NOT NULL,
+      color TEXT NOT NULL DEFAULT '#64748b',
+      icono TEXT,
+      orden INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_pcat_grupos_user ON personal_categoria_grupos(user_id);
+  `);
+  for (const tabla of ['categorias', 'personal_categorias']) {
+    for (const col of ['grupo_id INTEGER', 'oculta INTEGER NOT NULL DEFAULT 0', 'transferencia INTEGER NOT NULL DEFAULT 0', 'ignorar INTEGER NOT NULL DEFAULT 0', 'sistema TEXT']) {
+      try { db.exec(`ALTER TABLE ${tabla} ADD COLUMN ${col}`); } catch { /* ya existe */ }
+    }
+  }
+  if (!db.prepare("SELECT value FROM app_settings WHERE key = 'categorias_grupos_v1'").get()) {
+    db.transaction(() => {
+      // Hogar: «Suministros» con Luz y Agua del sistema; el resto, a «Otros»
+      const nuevoGrupo = (nombre: string, color: string, icono: string, orden: number) =>
+        Number(db.prepare('INSERT INTO categoria_grupos (nombre, color, icono, orden) VALUES (?, ?, ?, ?)').run(nombre, color, icono, orden).lastInsertRowid);
+      const suministros = nuevoGrupo('Suministros', '#f59e0b', 'Zap', 0);
+      const otros = nuevoGrupo('Otros', '#64748b', 'Tag', 1);
+      db.prepare("UPDATE categorias SET grupo_id = ? WHERE tipo = 'gasto' AND grupo_id IS NULL").run(otros);
+      for (const [sistema, nombre, color, icono] of [['luz', 'Luz', '#f59e0b', 'Zap'], ['agua', 'Agua', '#0ea5e9', 'Droplet']] as const) {
+        const existe = db.prepare("SELECT id FROM categorias WHERE tipo = 'gasto' AND lower(nombre) = ?").get(nombre.toLowerCase()) as { id: number } | undefined;
+        if (existe) db.prepare('UPDATE categorias SET nombre = ?, sistema = ?, grupo_id = ? WHERE id = ?').run(nombre, sistema, suministros, existe.id);
+        else db.prepare("INSERT INTO categorias (tipo, nombre, color, icono, grupo_id, sistema) VALUES ('gasto', ?, ?, ?, ?, ?)").run(nombre, color, icono, suministros, sistema);
+        // Lo que ya esperaba o llevaba un Registro pasa a esa categoría
+        db.prepare('UPDATE gastos SET categoria = ? WHERE registro_tipo = ?').run(nombre, sistema);
+        db.prepare('UPDATE hogar_recurrentes SET categoria = ? WHERE registro_tipo = ?').run(nombre, sistema);
+        db.prepare("UPDATE fijos SET categoria = ? WHERE tipo = 'gasto' AND registro_tipo = ?").run(nombre, sistema);
+      }
+      // Personal: un grupo «Otros» por usuario con categorías
+      const usuarios = db.prepare('SELECT DISTINCT user_id FROM personal_categorias').all() as { user_id: number }[];
+      for (const { user_id } of usuarios) {
+        const g = Number(db.prepare("INSERT INTO personal_categoria_grupos (user_id, nombre, color, icono, orden) VALUES (?, 'Otros', '#64748b', 'Tag', 0)").run(user_id).lastInsertRowid);
+        db.prepare('UPDATE personal_categorias SET grupo_id = ? WHERE user_id = ? AND grupo_id IS NULL').run(g, user_id);
+      }
+      // Y al revés: lo que ya tenía la categoría Luz o Agua lo completará su Registro
+      for (const t of ['hogar_recurrentes', 'fijos']) {
+        db.prepare(`UPDATE ${t} SET registro_tipo = (SELECT sistema FROM categorias c WHERE c.tipo = 'gasto' AND c.nombre = ${t}.categoria AND c.sistema IS NOT NULL)
+          WHERE registro_tipo IS NULL AND categoria IN (SELECT nombre FROM categorias WHERE tipo = 'gasto' AND sistema IS NOT NULL)${t === 'fijos' ? " AND tipo = 'gasto'" : ''}`).run();
+      }
+      db.prepare("INSERT INTO app_settings (key, value) VALUES ('categorias_grupos_v1', '1')").run();
+    })();
+  }
+
   // v0.2.0: huchas de Hogar. Cada hucha tiene saldo y un objetivo opcional; sustituyen a los Objetivos.
   db.exec(`
     CREATE TABLE IF NOT EXISTS huchas (
@@ -814,13 +872,30 @@ export interface Prestamo {
   comentario: string | null;
 }
 
-export interface Categoria {
+export interface Categoria extends OpcionesCategoria {
   id: number;
   tipo: 'gasto' | 'prestamo' | 'luz' | 'agua';
   nombre: string;
   color: string;
   icono?: string | null;
 }
+
+/** Grupo, opciones y nombre del grupo de una categoría de gasto (Hogar o Personal) */
+export interface OpcionesCategoria {
+  grupo_id?: number | null;
+  /** Nombre del grupo (para los selectores agrupados) */
+  grupo?: string | null;
+  /** 1: no sale en los selectores, pero lo ya apuntado la conserva */
+  oculta?: number;
+  /** 1: no cuenta como gasto ni ingreso en los informes (movimientos entre cuentas propias) */
+  transferencia?: number;
+  /** 1: no sale en los informes */
+  ignorar?: number;
+  /** 'luz' | 'agua': categoría fija del sistema que completan los Registros (solo Hogar) */
+  sistema?: RegistroTipo | null;
+}
+
+export interface GrupoCategoria { id: number; nombre: string; color: string; icono: string | null; orden: number }
 
 export interface RegistroAgua {
   id: number;
@@ -1060,7 +1135,10 @@ export function getIngresos(mesId: number): Ingreso[] {
 
 export function getCategorias(tipo: 'gasto' | 'prestamo' | 'luz' | 'agua'): Categoria[] {
   const db = getDb();
-  return db.prepare('SELECT * FROM categorias WHERE tipo = ? ORDER BY id ASC').all(tipo) as Categoria[];
+  // Las de gasto, agrupadas: por el orden del grupo (sin grupo, al final) y por nombre
+  return db.prepare(`
+    SELECT c.*, g.nombre AS grupo FROM categorias c LEFT JOIN categoria_grupos g ON g.id = c.grupo_id
+    WHERE c.tipo = ? ORDER BY g.orden IS NULL, g.orden, g.id, c.nombre COLLATE NOCASE, c.id`).all(tipo) as Categoria[];
 }
 
 export function getFijos(tipo: 'gasto' | 'prestamo' | 'ingreso'): Fijo[] {
@@ -1069,15 +1147,16 @@ export function getFijos(tipo: 'gasto' | 'prestamo' | 'ingreso'): Fijo[] {
   return db.prepare('SELECT * FROM fijos WHERE tipo = ? ORDER BY id ASC').all(tipo) as Fijo[];
 }
 
-export function createFijo(tipo: 'gasto' | 'prestamo' | 'ingreso', gasto: string, categoria: string | null, banco: string | null, importe: number, comentario: string | null, cobro: string | null, vencimiento: string | null, registroTipo: RegistroTipo | null = null): Fijo {
+/** El Registro (luz o agua) que completará la línea lo decide su categoría del sistema */
+export function createFijo(tipo: 'gasto' | 'prestamo' | 'ingreso', gasto: string, categoria: string | null, banco: string | null, importe: number, comentario: string | null, cobro: string | null, vencimiento: string | null): Fijo {
   const db = getDb();
-  const result = db.prepare('INSERT INTO fijos (tipo, gasto, categoria, banco, importe, comentario, cobro, vencimiento, registro_tipo) VALUES (?,?,?,?,?,?,?,?,?)').run(tipo, gasto, categoria, banco, importe, comentario, cobro, vencimiento, tipo === 'gasto' ? registroTipo : null);
+  const result = db.prepare('INSERT INTO fijos (tipo, gasto, categoria, banco, importe, comentario, cobro, vencimiento, registro_tipo) VALUES (?,?,?,?,?,?,?,?,?)').run(tipo, gasto, categoria, banco, importe, comentario, cobro, vencimiento, tipo === 'gasto' ? registroDeCategoria(categoria) : null);
   return db.prepare('SELECT * FROM fijos WHERE id = ?').get(result.lastInsertRowid) as Fijo;
 }
 
-export function updateFijo(id: number, gasto: string, categoria: string | null, banco: string | null, importe: number, comentario: string | null, cobro: string | null, vencimiento: string | null, registroTipo: RegistroTipo | null = null) {
+export function updateFijo(id: number, gasto: string, categoria: string | null, banco: string | null, importe: number, comentario: string | null, cobro: string | null, vencimiento: string | null) {
   const db = getDb();
-  db.prepare("UPDATE fijos SET gasto=?, categoria=?, banco=?, importe=?, comentario=?, cobro=?, vencimiento=?, registro_tipo=CASE WHEN tipo='gasto' THEN ? END WHERE id=?").run(gasto, categoria, banco, importe, comentario, cobro, vencimiento, registroTipo, id);
+  db.prepare("UPDATE fijos SET gasto=?, categoria=?, banco=?, importe=?, comentario=?, cobro=?, vencimiento=?, registro_tipo=CASE WHEN tipo='gasto' THEN ? END WHERE id=?").run(gasto, categoria, banco, importe, comentario, cobro, vencimiento, registroDeCategoria(categoria), id);
 }
 
 export function deleteFijo(id: number) {
@@ -1128,7 +1207,8 @@ export function applyFijosToMes(mesId: number, mes: number, anio: number) {
 
   for (const f of gastosFijos) {
     if (isVencido(f)) continue;
-    if (f.registro_tipo) insertPrevista.run(mesId, f.gasto, cobroFecha(f.cobro), f.categoria, f.banco, f.importe, f.comentario, f.registro_tipo, f.importe);
+    const regFijo = f.registro_tipo ?? registroDeCategoria(f.categoria);
+    if (regFijo) insertPrevista.run(mesId, f.gasto, cobroFecha(f.cobro), f.categoria, f.banco, f.importe, f.comentario, regFijo, f.importe);
     else insertGasto.run(mesId, f.gasto, cobroFecha(f.cobro), f.categoria, f.banco, f.importe, f.comentario);
   }
   for (const f of ingresosFijos) {
@@ -1140,7 +1220,8 @@ export function applyFijosToMes(mesId: number, mes: number, anio: number) {
 
   const recurrentesCfg = autoConfigs.find(c => c.tipo === 'recurrentes') ?? { banco: null, categoria: null };
   for (const l of lineasRecurrentesMes(getHogarRecurrentes(), recurrentesCfg, anio, mes)) {
-    if (l.registro_tipo) insertPrevista.run(mesId, l.concepto, l.fecha, l.categoria, l.banco, l.importe, l.comentario, l.registro_tipo, l.importe);
+    const regRec = l.registro_tipo ?? registroDeCategoria(l.categoria);
+    if (regRec) insertPrevista.run(mesId, l.concepto, l.fecha, l.categoria, l.banco, l.importe, l.comentario, regRec, l.importe);
     else insertGasto.run(mesId, l.concepto, l.fecha, l.categoria, l.banco, l.importe, l.comentario);
   }
 
@@ -1208,7 +1289,8 @@ export function getGastosPorCategoria(mesId: number): GastoCatTotal[] {
   const cats = db.prepare("SELECT nombre, color FROM categorias WHERE tipo='gasto'").all() as Array<{ nombre: string; color: string }>;
   const colorMap = Object.fromEntries(cats.map(c => [c.nombre, c.color]));
   const PALETTE = ['#6366f1','#0ea5e9','#10b981','#f97316','#f59e0b','#ec4899','#8b5cf6','#06b6d4'];
-  return rows.map((r, i) => ({ ...r, color: colorMap[r.categoria] ?? PALETTE[i % PALETTE.length] }));
+  const fuera = categoriasFueraDeInformes(null);
+  return rows.filter(r => !fuera.has(r.categoria)).map((r, i) => ({ ...r, color: colorMap[r.categoria] ?? PALETTE[i % PALETTE.length] }));
 }
 
 export interface CategoriaStats {
@@ -1263,7 +1345,11 @@ function construirEstadisticas<T extends { anio: number; mes: number }>(
   cats: Array<{ nombre: string; color: string; icono?: string | null }>,
   palette: string[],
   f: EstadisticasFiltro,
+  excluir: Set<string> = new Set(),
 ): EstadisticasData {
+  // Las categorías tratadas como transferencia o ignoradas no cuentan
+  cats = cats.filter(c => !excluir.has(c.nombre));
+  rows = rows.filter(r => !excluir.has(r.categoria));
   const colorMap = Object.fromEntries(cats.map(c => [c.nombre, c.color]));
   const iconoMap = Object.fromEntries(cats.map(c => [c.nombre, c.icono ?? null]));
   const catNames = [...new Set([...cats.map(c => c.nombre), ...rows.map(r => r.categoria)])];
@@ -1312,7 +1398,7 @@ export function getEstadisticasGastos(filtro: EstadisticasFiltro | number = 12):
     `).all(...meses.map(m => m.id)) as Array<{ mes_id: number; categoria: string; total: number }>)
       .map(r => ({ anio: byId.get(r.mes_id)!.anio, mes: byId.get(r.mes_id)!.mes, categoria: r.categoria, total: r.total }));
   }
-  return construirEstadisticas(mesesAsc, meses, m => m.nombre, rows, cats, PALETTE, f);
+  return construirEstadisticas(mesesAsc, meses, m => m.nombre, rows, cats, PALETTE, f, categoriasFueraDeInformes(null));
 }
 
 export function getPersonalEstadisticas(userId: number, filtro: EstadisticasFiltro | number = 12): EstadisticasData {
@@ -1335,7 +1421,7 @@ export function getPersonalEstadisticas(userId: number, filtro: EstadisticasFilt
       GROUP BY anio, mes, categoria
     `).all(userId, ...keys) as Array<{ anio: number; mes: number; categoria: string; total: number }>;
   }
-  return construirEstadisticas(mesesAsc, meses, m => `${MESES_NOMBRES_ES[m.mes - 1]} ${m.anio}`, rows, cats, PALETTE, f);
+  return construirEstadisticas(mesesAsc, meses, m => `${MESES_NOMBRES_ES[m.mes - 1]} ${m.anio}`, rows, cats, PALETTE, f, categoriasFueraDeInformes({ userId }));
 }
 
 export function getRegistroLuz(): RegistroLuz[] {
@@ -1395,7 +1481,7 @@ function categoriaBancoRegistro(tipo: RegistroTipo): { categoria: string | null;
   const fuente = (db.prepare("SELECT categoria, banco FROM fijos WHERE tipo = 'gasto' AND registro_tipo = ? ORDER BY id LIMIT 1").get(tipo)
     ?? db.prepare('SELECT categoria, banco FROM hogar_recurrentes WHERE registro_tipo = ? ORDER BY id LIMIT 1').get(tipo)
     ?? db.prepare('SELECT categoria, banco FROM gastos WHERE registro_tipo = ? ORDER BY id DESC LIMIT 1').get(tipo)) as { categoria: string | null; banco: string | null } | undefined;
-  return { categoria: fuente?.categoria ?? null, banco: fuente?.banco ?? null };
+  return { categoria: categoriaDeRegistro(tipo) ?? fuente?.categoria ?? null, banco: fuente?.banco ?? null };
 }
 
 export type EstadoVinculo =
@@ -1449,12 +1535,15 @@ export function sincronizarRegistro(tipo: RegistroTipo, registroId: number): Est
     let gastoId = 0;
     let creado = false;
     const bloqueado = enMesDesbloqueado(mesObj.id, () => {
-      const prevista = db.prepare(
+      // La línea prevista o, si no la hay, un gasto de su categoría del sistema (Luz, Agua) sin registro
+      const prevista = (db.prepare(
         'SELECT id FROM gastos WHERE mes_id = ? AND registro_tipo = ? AND registro_id IS NULL ORDER BY fecha ASC, id ASC LIMIT 1'
-      ).get(mesObj.id, tipo) as { id: number } | undefined;
+      ).get(mesObj.id, tipo) ?? db.prepare(
+        'SELECT id FROM gastos WHERE mes_id = ? AND registro_tipo IS NULL AND registro_id IS NULL AND categoria = ? ORDER BY fecha ASC, id ASC LIMIT 1'
+      ).get(mesObj.id, categoriaDeRegistro(tipo))) as { id: number } | undefined;
       if (prevista) {
-        db.prepare('UPDATE gastos SET registro_id = ?, importe = ?, fecha = COALESCE(?, fecha) WHERE id = ?')
-          .run(registroId, reg.importe ?? 0, reg.fecha_cobro, prevista.id);
+        db.prepare('UPDATE gastos SET registro_tipo = ?, registro_id = ?, importe_previsto = COALESCE(importe_previsto, importe), importe = ?, fecha = COALESCE(?, fecha) WHERE id = ?')
+          .run(tipo, registroId, reg.importe ?? 0, reg.fecha_cobro, prevista.id);
         gastoId = prevista.id;
         return;
       }
@@ -1725,27 +1814,113 @@ export function updateUserProfile(id: number, nombre: string): void {
 
 // ── Personal: Categorías ───────────────────────────────────────────────────
 
-export interface PersonalCategoria { id: number; user_id: number; nombre: string; color: string; icono?: string | null; }
+export interface PersonalCategoria extends OpcionesCategoria { id: number; user_id: number; nombre: string; color: string; icono?: string | null; }
 
 export function getPersonalCategorias(userId: number): PersonalCategoria[] {
-  return getDb().prepare('SELECT * FROM personal_categorias WHERE user_id = ? ORDER BY nombre').all(userId) as PersonalCategoria[];
+  return getDb().prepare(`
+    SELECT c.*, g.nombre AS grupo FROM personal_categorias c LEFT JOIN personal_categoria_grupos g ON g.id = c.grupo_id
+    WHERE c.user_id = ? ORDER BY g.orden IS NULL, g.orden, g.id, c.nombre COLLATE NOCASE, c.id`).all(userId) as PersonalCategoria[];
 }
-export function createPersonalCategoria(userId: number, nombre: string, color: string, icono?: string | null): number {
-  const result = getDb().prepare('INSERT INTO personal_categorias (user_id, nombre, color, icono) VALUES (?, ?, ?, ?)').run(userId, nombre, color, icono || sugerirIcono(nombre));
+export function createPersonalCategoria(userId: number, nombre: string, color: string, icono?: string | null, op: DatosOpcionesCategoria = {}): number {
+  const result = getDb().prepare('INSERT INTO personal_categorias (user_id, nombre, color, icono, grupo_id, oculta, transferencia, ignorar) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(userId, nombre, color, icono || sugerirIcono(nombre), grupoValido({ userId }, op.grupo_id), op.oculta ? 1 : 0, op.transferencia ? 1 : 0, op.ignorar ? 1 : 0);
   return Number(result.lastInsertRowid);
 }
-export function updatePersonalCategoria(id: number, userId: number, nombre: string, color: string, icono?: string | null): void {
+export function updatePersonalCategoria(id: number, userId: number, nombre: string, color: string, icono?: string | null, op?: DatosOpcionesCategoria): void {
   const db = getDb();
   const prev = db.prepare('SELECT nombre FROM personal_categorias WHERE id = ? AND user_id = ?').get(id, userId) as { nombre: string } | undefined;
   db.prepare('UPDATE personal_categorias SET nombre = ?, color = ?, icono = COALESCE(?, icono) WHERE id = ? AND user_id = ?').run(nombre, color, icono || null, id, userId);
-  if (prev && prev.nombre !== nombre) {
-    db.prepare('UPDATE personal_gastos_fijos SET categoria = ? WHERE categoria = ? AND user_id = ?').run(nombre, prev.nombre, userId);
-    db.prepare('UPDATE personal_gastos_mes SET categoria = ? WHERE categoria = ? AND user_id = ?').run(nombre, prev.nombre, userId);
-    db.prepare('UPDATE personal_presupuesto_auto SET categoria = ? WHERE categoria = ? AND user_id = ?').run(nombre, prev.nombre, userId);
-  }
+  if (op) setOpcionesCategoria({ userId }, id, op);
+  if (prev && prev.nombre !== nombre) renombrarCategoriaEnUso({ userId }, prev.nombre, nombre);
 }
 export function deletePersonalCategoria(id: number, userId: number): void {
   getDb().prepare('DELETE FROM personal_categorias WHERE id = ? AND user_id = ?').run(id, userId);
+}
+
+// ── Grupos y opciones de categorías (Hogar: userId null) ──────────────────
+
+type AmbitoCat = { userId: number } | null;
+const TCAT = (a: AmbitoCat) => (a ? { c: 'personal_categorias', g: 'personal_categoria_grupos' } : { c: 'categorias', g: 'categoria_grupos' });
+/** Filtro de usuario (vacío en Hogar) */
+const deUsuarioCat = (a: AmbitoCat, alias?: string) => (a ? ` AND ${alias ? `${alias}.` : ''}user_id = ${Number(a.userId)}` : '');
+
+export interface DatosOpcionesCategoria { grupo_id?: number | null; oculta?: boolean; transferencia?: boolean; ignorar?: boolean }
+
+/** El grupo existe en el ámbito; si no, null (sin grupo) */
+function grupoValido(a: AmbitoCat, grupoId: number | null | undefined): number | null {
+  if (grupoId == null) return null;
+  const g = getDb().prepare(`SELECT id FROM ${TCAT(a).g} WHERE id = ?${deUsuarioCat(a)}`).get(grupoId) as { id: number } | undefined;
+  return g?.id ?? null;
+}
+
+export function setOpcionesCategoria(a: AmbitoCat, id: number, op: DatosOpcionesCategoria): void {
+  getDb().prepare(`UPDATE ${TCAT(a).c} SET grupo_id = ?, oculta = ?, transferencia = ?, ignorar = ? WHERE id = ?${deUsuarioCat(a)}`)
+    .run(grupoValido(a, op.grupo_id), op.oculta ? 1 : 0, op.transferencia ? 1 : 0, op.ignorar ? 1 : 0, id);
+}
+
+/** Lleva un cambio de nombre de categoría a todo lo que la usa (por nombre) */
+export function renombrarCategoriaEnUso(a: AmbitoCat, antes: string, despues: string): void {
+  const db = getDb();
+  const tablas = a
+    ? ['personal_gastos_fijos', 'personal_gastos_mes', 'personal_presupuesto_auto', 'personal_suscripciones']
+    : ['gastos', 'fijos', 'presupuesto_auto', 'hogar_recurrentes'];
+  for (const t of tablas) db.prepare(`UPDATE ${t} SET categoria = ? WHERE categoria = ?${deUsuarioCat(a)}`).run(despues, antes);
+  db.prepare(`UPDATE import_reglas SET categoria = ? WHERE categoria = ? AND COALESCE(user_id, 0) = ?`).run(despues, antes, a ? a.userId : 0);
+}
+
+export function getGruposCategorias(a: AmbitoCat): GrupoCategoria[] {
+  return getDb().prepare(`SELECT id, nombre, color, icono, orden FROM ${TCAT(a).g} WHERE 1 = 1${deUsuarioCat(a)} ORDER BY orden, id`).all() as GrupoCategoria[];
+}
+export function createGrupoCategoria(a: AmbitoCat, d: { nombre: string; color: string; icono: string | null }): number {
+  const db = getDb();
+  const { m } = db.prepare(`SELECT COALESCE(MAX(orden), -1) AS m FROM ${TCAT(a).g} WHERE 1 = 1${deUsuarioCat(a)}`).get() as { m: number };
+  const r = a
+    ? db.prepare('INSERT INTO personal_categoria_grupos (user_id, nombre, color, icono, orden) VALUES (?, ?, ?, ?, ?)').run(a.userId, d.nombre, d.color, d.icono, m + 1)
+    : db.prepare('INSERT INTO categoria_grupos (nombre, color, icono, orden) VALUES (?, ?, ?, ?)').run(d.nombre, d.color, d.icono, m + 1);
+  return Number(r.lastInsertRowid);
+}
+export function updateGrupoCategoria(a: AmbitoCat, id: number, d: { nombre: string; color: string; icono: string | null }): boolean {
+  return getDb().prepare(`UPDATE ${TCAT(a).g} SET nombre = ?, color = ?, icono = ? WHERE id = ?${deUsuarioCat(a)}`).run(d.nombre, d.color, d.icono, id).changes > 0;
+}
+/** Borra el grupo; sus categorías quedan sin grupo */
+export function deleteGrupoCategoria(a: AmbitoCat, id: number): boolean {
+  const db = getDb();
+  return db.transaction(() => {
+    const ok = db.prepare(`DELETE FROM ${TCAT(a).g} WHERE id = ?${deUsuarioCat(a)}`).run(id).changes > 0;
+    if (ok) db.prepare(`UPDATE ${TCAT(a).c} SET grupo_id = NULL WHERE grupo_id = ?${deUsuarioCat(a)}`).run(id);
+    return ok;
+  })();
+}
+/** Sube (-1) o baja (+1) un grupo un puesto */
+export function moverGrupoCategoria(a: AmbitoCat, id: number, dir: -1 | 1): void {
+  const db = getDb();
+  db.transaction(() => {
+    const grupos = getGruposCategorias(a);
+    const i = grupos.findIndex(g => g.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= grupos.length) return;
+    [grupos[i], grupos[j]] = [grupos[j], grupos[i]];
+    const set = db.prepare(`UPDATE ${TCAT(a).g} SET orden = ? WHERE id = ?`);
+    grupos.forEach((g, k) => set.run(k, g.id));
+  })();
+}
+
+/** Nombre de la categoría del sistema de un Registro (Hogar) */
+export function categoriaDeRegistro(tipo: RegistroTipo): string | null {
+  const c = getDb().prepare("SELECT nombre FROM categorias WHERE tipo = 'gasto' AND sistema = ?").get(tipo) as { nombre: string } | undefined;
+  return c?.nombre ?? null;
+}
+/** Registro que completa una categoría de Hogar (null si no es de sistema) */
+export function registroDeCategoria(categoria: string | null | undefined): RegistroTipo | null {
+  if (!categoria) return null;
+  const c = getDb().prepare("SELECT sistema FROM categorias WHERE tipo = 'gasto' AND nombre = ? AND sistema IS NOT NULL").get(categoria) as { sistema: RegistroTipo } | undefined;
+  return c?.sistema ?? null;
+}
+
+/** Categorías que no cuentan en los informes (tratadas como transferencia o ignoradas) */
+export function categoriasFueraDeInformes(a: AmbitoCat): Set<string> {
+  const filas = getDb().prepare(`SELECT nombre FROM ${TCAT(a).c} WHERE (transferencia = 1 OR ignorar = 1)${a ? '' : " AND tipo = 'gasto'"}${deUsuarioCat(a)}`).all() as { nombre: string }[];
+  return new Set(filas.map(f => f.nombre));
 }
 
 // ── Personal: Bancos ───────────────────────────────────────────────────────
@@ -1868,12 +2043,12 @@ export function getHogarRecurrentes(): HogarRecurrente[] {
 export function createHogarRecurrente(data: HogarRecurrenteInput): void {
   getDb().prepare(
     'INSERT INTO hogar_recurrentes (nombre, importe, cobro, periodicidad, meses, comentario, categoria, banco, registro_tipo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco, data.registro_tipo ?? null);
+  ).run(data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco, registroDeCategoria(data.categoria));
 }
 export function updateHogarRecurrente(id: number, data: HogarRecurrenteInput): void {
   getDb().prepare(
     'UPDATE hogar_recurrentes SET nombre = ?, importe = ?, cobro = ?, periodicidad = ?, meses = ?, comentario = ?, categoria = ?, banco = ?, registro_tipo = ? WHERE id = ?'
-  ).run(data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco, data.registro_tipo ?? null, id);
+  ).run(data.nombre, data.importe, data.cobro, data.periodicidad, data.meses, data.comentario, data.categoria, data.banco, registroDeCategoria(data.categoria), id);
 }
 export function deleteHogarRecurrente(id: number): void {
   getDb().prepare('DELETE FROM hogar_recurrentes WHERE id = ?').run(id);

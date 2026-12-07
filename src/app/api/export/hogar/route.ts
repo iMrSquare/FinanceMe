@@ -21,6 +21,7 @@ export async function GET() {
       gastos:       db.prepare('SELECT * FROM gastos ORDER BY id').all(),
       prestamos:    db.prepare('SELECT * FROM prestamos ORDER BY id').all(),
       categorias:   db.prepare('SELECT * FROM categorias ORDER BY id').all(),
+      categoria_grupos: db.prepare('SELECT * FROM categoria_grupos ORDER BY orden, id').all(),
       fijos:        db.prepare('SELECT * FROM fijos ORDER BY id').all(),
       registro_luz: db.prepare('SELECT * FROM registro_luz ORDER BY anio, id').all(),
       registro_agua:db.prepare('SELECT * FROM registro_agua ORDER BY anio, id').all(),

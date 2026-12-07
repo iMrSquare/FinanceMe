@@ -178,7 +178,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
         <PasoParte icon={<ModulesIcon />} donde="Menú › Módulos">
           <p><strong>Huchas</strong>: tu dinero apartado, con su saldo y un objetivo opcional. Con el botón de <strong>movimientos</strong> de cada hucha ves, añades, cambias o borras sus aportaciones y retiradas de cualquier mes, también de los ya cerrados (con aviso).</p>
           <p><strong>Recurrentes</strong>: pagos de cada mes, cada 2 meses, trimestre o año. Aparecen solos en el Presupuesto y en el Mes.</p>
-          <p>En Hogar hay además <strong>Registros</strong> de luz y agua: se configuran como recurrentes («Se completa con el registro de…») y la factura real sustituye su previsión en el Mes.</p>
+          <p>En Hogar hay además <strong>Registros</strong> de luz y agua: crea un recurrente con la categoría Luz o Agua y la factura real completa ese gasto en el Mes.</p>
         </PasoParte>
       ),
     },

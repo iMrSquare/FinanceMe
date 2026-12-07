@@ -7,7 +7,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   if (auth instanceof NextResponse) return auth;
   const { id } = await params;
   const { gasto, categoria, banco, importe, comentario, cobro, vencimiento } = await req.json();
-  updateFijo(Number(id), gasto, categoria ?? null, banco ?? null, Number(importe) || 0, comentario ?? null, cobro ?? null, vencimiento ?? null, null);
+  updateFijo(Number(id), gasto, categoria ?? null, banco ?? null, Number(importe) || 0, comentario ?? null, cobro ?? null, vencimiento ?? null);
   return NextResponse.json({ ok: true });
 }
 

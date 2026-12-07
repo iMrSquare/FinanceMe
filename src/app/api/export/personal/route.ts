@@ -16,6 +16,7 @@ export async function GET() {
     exportedAt: new Date().toISOString(),
     data: {
       categorias:        db.prepare('SELECT * FROM personal_categorias WHERE user_id = ? ORDER BY id').all(userId),
+      categoria_grupos:  db.prepare('SELECT * FROM personal_categoria_grupos WHERE user_id = ? ORDER BY orden, id').all(userId),
       bancos:            db.prepare('SELECT * FROM personal_bancos WHERE user_id = ? ORDER BY id').all(userId),
       gastos_fijos:      db.prepare('SELECT * FROM personal_gastos_fijos WHERE user_id = ? ORDER BY id').all(userId),
       ingresos_fijos:    db.prepare('SELECT * FROM personal_ingresos_fijos WHERE user_id = ? ORDER BY id').all(userId),

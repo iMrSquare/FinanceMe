@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
-import { getDb, getCategorias } from '@/lib/db';
+import { getDb, getCategorias, setOpcionesCategoria } from '@/lib/db';
 import { sugerirIcono } from '@/lib/categoryIcons';
 import { getSession, canEdit, puedeVerHogar, requireHogar } from '@/lib/auth';
+import { leerOpcionesCategoria } from '@/lib/categoriasApi';
 
 export async function GET(req: Request) {
   const auth = await requireHogar();
@@ -17,11 +18,17 @@ export async function POST(req: Request) {
   if (!session || !canEdit(session.role) || !puedeVerHogar(session.role)) {
     return NextResponse.json({ error: 'Sin permisos' }, { status: 403 });
   }
-  const { tipo, nombre, color, icono } = await req.json();
+  const body = await req.json();
+  const { tipo, color, icono } = body;
+  const nombre = typeof body.nombre === 'string' ? body.nombre.trim() : '';
   if (!tipo || !nombre) return NextResponse.json({ error: 'tipo y nombre requeridos' }, { status: 400 });
   const db = getDb();
-  const result = db.prepare(
+  if (db.prepare('SELECT 1 FROM categorias WHERE tipo = ? AND lower(nombre) = lower(?)').get(tipo, nombre)) {
+    return NextResponse.json({ error: 'Ya existe una con ese nombre' }, { status: 409 });
+  }
+  const id = Number(db.prepare(
     'INSERT INTO categorias (tipo, nombre, color, icono) VALUES (?, ?, ?, ?)'
-  ).run(tipo, nombre, color ?? '#e5e7eb', typeof icono === 'string' && icono ? icono : tipo === 'gasto' ? sugerirIcono(nombre) : null);
-  return NextResponse.json({ id: result.lastInsertRowid }, { status: 201 });
+  ).run(tipo, nombre, color ?? '#e5e7eb', typeof icono === 'string' && icono ? icono : tipo === 'gasto' ? sugerirIcono(nombre) : null).lastInsertRowid);
+  if (tipo === 'gasto') setOpcionesCategoria(null, id, leerOpcionesCategoria(body));
+  return NextResponse.json({ id }, { status: 201 });
 }

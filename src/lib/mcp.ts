@@ -78,8 +78,8 @@ const HERRAMIENTAS: Herramienta[] = [
     inputSchema: { type: 'object', properties: { ambito: AMBITO } },
     run: (args, ctx) => {
       const { lugar } = ambitoDe(args, ctx, false);
-      if (lugar === 'hogar') return { categorias: getCategorias('gasto').map(c => c.nombre) };
-      return { categorias: getPersonalCategorias(ctx.user.id).map(c => c.nombre), bancos: getPersonalBancos(ctx.user.id).map(b => b.nombre) };
+      if (lugar === 'hogar') return { categorias: getCategorias('gasto').filter(c => !c.oculta).map(c => c.nombre) };
+      return { categorias: getPersonalCategorias(ctx.user.id).filter(c => !c.oculta).map(c => c.nombre), bancos: getPersonalBancos(ctx.user.id).map(b => b.nombre) };
     },
   },
   {

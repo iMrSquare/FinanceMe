@@ -19,6 +19,7 @@ import Link from 'next/link';
 import RegistroBadge from '@/components/registros/RegistroBadge';
 import { REGISTRO_LABEL, type RegistroTipo } from '@/lib/recurrentes';
 import { HuchasMesSection, totalesAhorro, type MesMovimientoRow } from '@/components/mes/HuchasMes';
+import OpcionesCategoria from '@/components/ui/OpcionesCategoria';
 
 export const MESES_NOMBRES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
@@ -514,7 +515,7 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
           <Campo id="g-cat" label="Categoría">
             <select id="g-cat" className="fm-input" value={form.categoria} onChange={set('categoria')}>
               <option value="">Sin categoría</option>
-              {categorias.map(c => <option key={c.nombre} value={c.nombre}>{c.nombre}</option>)}
+              <OpcionesCategoria categorias={categorias} valor={form.categoria} />
             </select>
           </Campo>
           <Campo id="g-banco" label="Banco">

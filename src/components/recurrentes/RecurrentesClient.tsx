@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import RegistroBadge, { RegistroTipoSelect } from '@/components/registros/RegistroBadge';
+import RegistroBadge from '@/components/registros/RegistroBadge';
 import type { RegistroTipo } from '@/lib/recurrentes';
 import { BackToModulos } from '@/components/modulos/ModulosHub';
 import { SortableTh, useTableSort, type SortAccessor } from '@/components/SortableTable';
@@ -20,6 +20,7 @@ import { EmptyState, SkeletonRows, useToast } from '@/components/ui/Feedback';
 import { formatEUR } from '@/lib/format';
 import { CategoryBadge, BankChip } from '@/components/ui/Chips';
 import { cobroTexto } from './RecurrentesPresupuesto';
+import OpcionesCategoria from '@/components/ui/OpcionesCategoria';
 
 type Periodicidad = 'mensual' | 'bimensual' | 'trimestral' | 'anual';
 const PERIODICIDADES: Periodicidad[] = ['mensual', 'bimensual', 'trimestral', 'anual'];
@@ -98,13 +99,11 @@ function PeriodoBadge({ p }: { p: Periodicidad }) {
   );
 }
 
-function RecurrenteModal({ form, setForm, onClose, onSave, saving, placeholder, categorias, bancos, conCategoriaBanco: conCatBancoModo, conRegistro }: {
+function RecurrenteModal({ form, setForm, onClose, onSave, saving, placeholder, categorias, bancos, conCategoriaBanco: conCatBancoModo }: {
   form: RecForm; setForm: (f: RecForm) => void; onClose: () => void; onSave: () => void; saving: boolean; placeholder: string;
   categorias: Opcion[]; bancos: Opcion[];
   /** En «Total mensual» la categoría y el banco los pone la fila del Presupuesto */
   conCategoriaBanco: boolean;
-  /** Hogar: permite marcar que el importe real lo pone un Registro de luz o agua */
-  conRegistro: boolean;
 }) {
   // Los que completa un Registro van siempre en su propia línea: necesitan su categoría y banco
   const conCategoriaBanco = conCatBancoModo || !!form.registro_tipo;
@@ -163,14 +162,19 @@ function RecurrenteModal({ form, setForm, onClose, onSave, saving, placeholder, 
             </p>
           </fieldset>
         )}
-        {conRegistro && <RegistroTipoSelect id="rec-registro" value={form.registro_tipo} onChange={v => setForm({ ...form, registro_tipo: v })} />}
         {conCategoriaBanco && <div className="grid grid-cols-2 gap-3 mb-3.5">
           <div>
             <label htmlFor="rec-categoria" className="fm-label">Categoría</label>
-            <select id="rec-categoria" className="fm-input" value={form.categoria} onChange={set('categoria')}>
+            <select id="rec-categoria" className="fm-input" value={form.categoria}
+              onChange={e => {
+                // Luz y Agua (Hogar) son categorías del sistema: su importe lo completa el Registro
+                const sistema = (categorias.find(c => c.nombre === e.target.value) as { sistema?: RegistroTipo | null } | undefined)?.sistema;
+                setForm({ ...form, categoria: e.target.value, registro_tipo: sistema ?? '' });
+              }}>
               <option value="">Sin categoría</option>
-              {categorias.map(c => <option key={c.nombre} value={c.nombre}>{c.nombre}</option>)}
+              <OpcionesCategoria categorias={categorias} valor={form.categoria} />
             </select>
+            {form.registro_tipo && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Previsión: en el Mes se cambia por el importe del Registro.</p>}
           </div>
           <div>
             <label htmlFor="rec-banco" className="fm-label">Banco</label>
@@ -387,7 +391,7 @@ export default function RecurrentesClient({ scope, canEdit = true }: { scope: 'p
       </Section>
 
       {modal && <RecurrenteModal form={modal} setForm={setModal} onClose={() => setModal(null)} onSave={guardar} saving={saving}
-        placeholder={scope === 'personal' ? 'Ej: Netflix' : 'Ej: Seguro del hogar'} categorias={categorias} bancos={bancos} conCategoriaBanco={conCatBanco} conRegistro={scope === 'hogar'} />}
+        placeholder={scope === 'personal' ? 'Ej: Netflix' : 'Ej: Seguro del hogar'} categorias={categorias} bancos={bancos} conCategoriaBanco={conCatBanco} />}
       {borrar && <ConfirmDialog message={`¿Eliminar «${borrar.nombre}»?`} onConfirm={() => eliminar(borrar)} onCancel={() => setBorrar(null)} />}
     </div>
   );

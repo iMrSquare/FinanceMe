@@ -23,20 +23,3 @@ export default function RegistroBadge({ tipo, pendiente = false, title }: { tipo
     </span>
   );
 }
-
-/** Selector «Se completa con el registro de…» para los recurrentes de Hogar */
-export function RegistroTipoSelect({ id, value, onChange }: { id: string; value: string; onChange: (v: '' | RegistroTipo) => void }) {
-  return (
-    <div className="mb-3.5">
-      <label htmlFor={id} className="fm-label">Se completa con el registro de</label>
-      <select id={id} className="fm-input" value={value} onChange={e => onChange(e.target.value as '' | RegistroTipo)}>
-        <option value="">Ninguno</option>
-        <option value="luz">Luz</option>
-        <option value="agua">Agua</option>
-      </select>
-      <p className="text-[13px] mt-1" style={{ color: 'var(--text-muted)' }}>
-        En el Mes, este importe es una previsión: al apuntar la factura en Registros se cambia por el real.
-      </p>
-    </div>
-  );
-}

@@ -3,6 +3,7 @@ import Button from '@/components/ui/Button';
 
 const LABELS: Record<string, string> = {
   categorias: 'Categorías',
+  categoria_grupos: 'Grupos de categorías',
   bancos: 'Bancos',
   gastos_fijos: 'Gastos fijos',
   ingresos_fijos: 'Ingresos fijos',

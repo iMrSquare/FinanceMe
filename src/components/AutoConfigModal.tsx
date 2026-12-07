@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Button from './ui/Button';
 import Modal from './ui/Modal';
 import Switch from './ui/Switch';
+import OpcionesCategoria from '@/components/ui/OpcionesCategoria';
 
 export interface AutoConfigValues {
   banco: string | null;
@@ -56,7 +57,7 @@ export default function AutoConfigModal({ titulo, current, categorias, bancos, r
             <label htmlFor="ac-cat" className="fm-label">Categoría</label>
             <select id="ac-cat" className="fm-input" value={categoria} onChange={e => setCategoria(e.target.value)}>
               <option value="">Sin categoría</option>
-              {categorias.map(c => <option key={c.nombre} value={c.nombre}>{c.nombre}</option>)}
+              <OpcionesCategoria categorias={categorias} valor={categoria} />
             </select>
           </div>
           <div>

@@ -295,7 +295,7 @@ export function rutaImportar(lugar: Lugar) {
       return NextResponse.json({
         propuestas: proponerImportacion(mesId, a, movs),
         huchas: getHuchas(a).map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji })),
-        categorias: (userId != null ? getPersonalCategorias(userId) : getCategorias('gasto')).map(c => c.nombre),
+        categorias: (userId != null ? getPersonalCategorias(userId) : getCategorias('gasto')).filter(c => !c.oculta).map(c => c.nombre),
         bancos: (userId != null ? getPersonalBancos(userId) : getCategorias('prestamo')).map(b => b.nombre),
       });
     },

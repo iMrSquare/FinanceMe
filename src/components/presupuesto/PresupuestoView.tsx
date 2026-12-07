@@ -15,6 +15,7 @@ import { formatEUR } from '@/lib/format';
 import type { Opcion } from '@/components/mes/MesView';
 import RegistroBadge from '@/components/registros/RegistroBadge';
 import type { RegistroTipo } from '@/lib/recurrentes';
+import OpcionesCategoria from '@/components/ui/OpcionesCategoria';
 
 export interface FijoRow { id: number; concepto: string; comentario: string | null; importe: number; categoria: string | null; banco: string | null; cobro: string | null; vencimiento: string | null; registro_tipo?: RegistroTipo | null }
 export interface AutoRow {
@@ -167,7 +168,7 @@ export default function PresupuestoView(p: Props) {
             <label className="sr-only" htmlFor="f-cat">Filtrar por categoría</label>
             <select id="f-cat" className="fm-input !w-auto !min-h-10 !py-1.5 flex-1 sm:flex-none min-w-0" value={p.filtroCategoria} onChange={e => p.onFiltro({ categoria: e.target.value })}>
               <option value="">Todas las categorías</option>
-              {p.categorias.map(c => <option key={c.nombre} value={c.nombre}>{c.nombre}</option>)}
+              <OpcionesCategoria categorias={p.categorias} valor={p.filtroCategoria} todas />
             </select>
             <label className="sr-only" htmlFor="f-banco">Filtrar por banco</label>
             <select id="f-banco" className="fm-input !w-auto !min-h-10 !py-1.5 flex-1 sm:flex-none min-w-0" value={p.filtroBanco} onChange={e => p.onFiltro({ banco: e.target.value })}>
@@ -387,7 +388,7 @@ export function FijoFormModal({ form, setForm, categorias, bancos, onClose, onSa
           {campo('pf-cat', 'Categoría', (
             <select id="pf-cat" className="fm-input" value={form.categoria} onChange={set('categoria')}>
               <option value="">Sin categoría</option>
-              {categorias.map(c => <option key={c.nombre} value={c.nombre}>{c.nombre}</option>)}
+              <OpcionesCategoria categorias={categorias} valor={form.categoria} />
             </select>
           ))}
           {campo('pf-banco', 'Banco', (
