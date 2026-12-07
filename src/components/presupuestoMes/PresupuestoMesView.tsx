@@ -7,6 +7,7 @@ import Button, { IconButton } from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import PageHeader from '@/components/ui/PageHeader';
 import Summary from '@/components/ui/Summary';
+import Section from '@/components/ui/Section';
 import { CategoryBadge } from '@/components/ui/Chips';
 import { EmptyState, SkeletonRows, useToast } from '@/components/ui/Feedback';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -62,8 +63,8 @@ function Barra({ gastado, importe, etiqueta }: { gastado: number; importe: numbe
 function Queda({ gastado, importe }: { gastado: number; importe: number }) {
   const q = importe - gastado;
   return q >= -0.005
-    ? <span style={{ color: 'var(--text-muted)' }}>Quedan {formatEUR(q)}</span>
-    : <span className="text-money-out font-medium">Te pasas {formatEUR(-q)}</span>;
+    ? <span className="whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>Quedan {formatEUR(q)}</span>
+    : <span className="whitespace-nowrap text-money-out font-medium">Te pasas {formatEUR(-q)}</span>;
 }
 
 // ── Crear o editar el presupuesto del mes: qué categorías entran y con qué importe ──
@@ -232,27 +233,30 @@ export default function PresupuestoMesView({ scope, canEdit = true }: { scope: S
   const nombreMesMin = MESES[mes - 1].toLowerCase();
   const anterior = datos?.anterior;
 
-  const acciones = canEdit && !cargando && cats.length > 0 && (
+  const pildora = <PildoraMes id="presupuesto-mes" opciones={opciones} valor={String(k)} onCambiar={v => setK(Number(v))} />;
+  const editable = canEdit && !cargando && cats.length > 0;
+  // Como en el Previsto: el selector de mes, un botón secundario y el botón de añadir
+  const acciones = (
     <>
-      <Button icon={<Copy aria-hidden="true" />} disabled={!anterior || copiando}
-        title={anterior ? `Copiar el presupuesto de ${nombreMes(anterior.anio, anterior.mes).toLowerCase()}` : 'No hay ningún mes anterior con presupuesto'}
-        onClick={() => (hayPresupuesto ? setConfirmarCopia(true) : copiar())} compactOnMobile>
-        Copiar mes anterior
-      </Button>
-      <Button variant="primary" icon={hayPresupuesto ? <Pencil aria-hidden="true" /> : <Plus aria-hidden="true" />} onClick={() => setEditar({})} compactOnMobile>
-        {hayPresupuesto ? 'Editar presupuesto' : 'Crear presupuesto'}
-      </Button>
+      {pildora}
+      {editable && (
+        <button type="button" className="fm-res-btn" disabled={!anterior || copiando}
+          title={anterior ? `Copiar el presupuesto de ${nombreMes(anterior.anio, anterior.mes).toLowerCase()}` : 'No hay ningún mes anterior con presupuesto'}
+          aria-label="Copiar mes anterior" onClick={() => (hayPresupuesto ? setConfirmarCopia(true) : copiar())}>
+          <Copy aria-hidden="true" /><span>Copiar mes anterior</span>
+        </button>
+      )}
+      {editable && (
+        <Button variant="add" icon={hayPresupuesto ? <Pencil aria-hidden="true" /> : <Plus aria-hidden="true" />} onClick={() => setEditar({})} compactOnMobile>
+          {hayPresupuesto ? 'Editar presupuesto' : 'Crear presupuesto'}
+        </Button>
+      )}
     </>
   );
 
   return (
     <div>
-      <PageHeader title="Presupuesto" subtitle="Cuánto prevés gastar como máximo en cada categoría, mes a mes" actions={acciones || undefined} />
-
-      <div className="flex flex-wrap items-center gap-3 mb-5">
-        <PildoraMes id="presupuesto-mes" opciones={opciones} valor={String(k)} onCambiar={v => setK(Number(v))} />
-        {k !== kHoy && <Button size="sm" onClick={() => setK(kHoy)}>Este mes</Button>}
-      </div>
+      <PageHeader title="Presupuesto" subtitle="Cuánto prevés gastar como máximo en cada categoría, mes a mes" actions={acciones} stackOnMobile />
 
       {cargando || !datos ? <SkeletonRows rows={6} /> : cats.length === 0 ? (
         <section className="fm-card">
@@ -260,7 +264,7 @@ export default function PresupuestoMesView({ scope, canEdit = true }: { scope: S
             action={canEdit ? <Button variant="primary" href={`/${scope}/gestion`}>Ir a Categorías</Button> : undefined} />
         </section>
       ) : !hayPresupuesto ? (
-        <section className="fm-card max-w-4xl">
+        <section className="fm-card">
           <EmptyState title={`Sin presupuesto para ${nombreMesMin}`}
             text={`Elige las categorías que quieres controlar en ${nombreMesMin} y cuánto prevés gastar en cada una${anterior ? `, o copia el de ${nombreMes(anterior.anio, anterior.mes).toLowerCase()}` : ''}.`}
             action={canEdit ? (
@@ -275,7 +279,7 @@ export default function PresupuestoMesView({ scope, canEdit = true }: { scope: S
         </section>
       ) : (
         <>
-          <Summary variant="card" label={`Presupuesto de ${nombreMesMin}`} value={formatEUR(previsto)}
+          <Summary label={`Presupuesto de ${nombreMesMin}`} value={formatEUR(previsto)}
             note={`${enPresupuesto.length} categoría${enPresupuesto.length !== 1 ? 's' : ''}`}
             stats={[
               { label: 'Gastado', value: formatEUR(gastado), tone: 'out', sub: `${previsto > 0 ? Math.round((gastado / previsto) * 100) : 0} % del presupuesto` },
@@ -285,70 +289,57 @@ export default function PresupuestoMesView({ scope, canEdit = true }: { scope: S
               { label: 'Fuera del presupuesto', value: formatEUR(fuera), sub: 'en otras categorías' },
             ]} />
 
-          <div className="flex flex-col gap-3 max-w-4xl">
-            {agrupar(datos.grupos, enPresupuesto).map(({ key, grupo, items }) => {
-              const nombre = grupo?.nombre ?? 'Sin grupo';
-              const gPrev = items.reduce((s, c) => s + (c.importe ?? 0), 0);
-              const gGast = items.reduce((s, c) => s + c.gastado, 0);
-              return (
-                <section key={key} className="fm-card overflow-hidden" aria-label={nombre}>
-                  <div className="flex items-center gap-2.5 px-3 py-2 min-h-12" style={{ background: 'var(--row-hover)' }}>
-                    {grupo && <CategoryBadge color={grupo.color} icono={grupo.icono} />}
-                    <span className="font-semibold truncate flex-1">{nombre}</span>
-                    <span className="text-sm tabular-nums text-right">
-                      {formatEUR(gGast)}<span style={{ color: 'var(--text-muted)' }}> de {formatEUR(gPrev)}</span>
-                    </span>
-                  </div>
-                  <ul>
-                    {items.map(c => (
-                      <li key={c.id} className="flex items-center gap-3 px-3 py-3 border-t" style={{ borderColor: 'var(--divider)' }}>
-                        <CategoryBadge color={c.color} icono={c.icono} />
-                        <span className="flex-1 min-w-0">
-                          <span className="flex items-baseline justify-between gap-3">
-                            <span className="font-medium truncate">{c.nombre}</span>
-                            <span className="text-sm tabular-nums whitespace-nowrap">
-                              {formatEUR(c.gastado)}<span style={{ color: 'var(--text-muted)' }}> de </span><strong>{formatEUR(c.importe ?? 0)}</strong>
-                            </span>
-                          </span>
-                          <span className="block mt-1.5"><Barra gastado={c.gastado} importe={c.importe ?? 0} etiqueta={`${c.nombre}: gastado sobre lo previsto`} /></span>
-                          <span className="flex justify-between gap-3 mt-1 text-[13px] tabular-nums">
-                            <span style={{ color: 'var(--text-muted)' }}>Previsto {formatEUR(c.importe ?? 0)}</span>
-                            <Queda gastado={c.gastado} importe={c.importe ?? 0} />
+          {agrupar(datos.grupos, enPresupuesto).map(({ key, grupo, items }) => {
+            const gPrev = items.reduce((s, c) => s + (c.importe ?? 0), 0);
+            const gGast = items.reduce((s, c) => s + c.gastado, 0);
+            return (
+              <Section key={key} id={`pres-${key}`} title={grupo?.nombre ?? 'Sin grupo'} count={items.length} color={grupo?.color}
+                total={<>{formatEUR(gGast)}<span style={{ color: 'var(--text-muted)' }}> de {formatEUR(gPrev)}</span></>}>
+                <ul>
+                  {items.map((c, i) => (
+                    <li key={c.id} className={`flex items-center gap-3 px-4 sm:px-5 py-3 ${i ? 'border-t' : ''}`} style={{ borderColor: 'var(--divider)' }}>
+                      <CategoryBadge color={c.color} icono={c.icono} />
+                      <span className="flex-1 min-w-0">
+                        <span className="flex items-baseline justify-between gap-3">
+                          <span className="font-medium truncate">{c.nombre}</span>
+                          <span className="text-sm tabular-nums whitespace-nowrap">
+                            {formatEUR(c.gastado)}<span style={{ color: 'var(--text-muted)' }}> de </span><strong>{formatEUR(c.importe ?? 0)}</strong>
                           </span>
                         </span>
-                        {canEdit && <IconButton label={`Cambiar lo previsto para ${c.nombre}`} onClick={() => setEditar({ enfoque: c.id })}><Pencil /></IconButton>}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              );
-            })}
-
-            {(fueraCats.length > 0 || datos.sinCategoria !== 0) && (
-              <section className="fm-card overflow-hidden" aria-label="Fuera del presupuesto">
-                <div className="flex items-center gap-2.5 px-3 py-2 min-h-12" style={{ background: 'var(--row-hover)' }}>
-                  <span className="font-semibold flex-1">Fuera del presupuesto</span>
-                  <span className="text-sm tabular-nums">{formatEUR(fuera)}</span>
-                </div>
-                <ul>
-                  {fueraCats.map(c => (
-                    <li key={c.id} className="flex items-center gap-3 px-3 py-2 min-h-12 border-t" style={{ borderColor: 'var(--divider)' }}>
-                      <CategoryBadge color={c.color} icono={c.icono} />
-                      <span className="flex-1 truncate">{c.nombre}</span>
-                      <span className="text-sm tabular-nums">{formatEUR(c.gastado)}</span>
-                      {canEdit && <Button size="sm" variant="add" icon={<Plus aria-hidden="true" />} onClick={() => setEditar({ enfoque: c.id })} aria-label={`Añadir ${c.nombre} al presupuesto`}>Añadir</Button>}
+                        <span className="block mt-1.5"><Barra gastado={c.gastado} importe={c.importe ?? 0} etiqueta={`${c.nombre}: gastado sobre lo previsto`} /></span>
+                        <span className="flex justify-between gap-3 mt-1 text-[13px] tabular-nums">
+                          <span className="whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>Previsto {formatEUR(c.importe ?? 0)}</span>
+                          <Queda gastado={c.gastado} importe={c.importe ?? 0} />
+                        </span>
+                      </span>
+                      {canEdit && <IconButton label={`Cambiar lo previsto para ${c.nombre}`} onClick={() => setEditar({ enfoque: c.id })}><Pencil /></IconButton>}
                     </li>
                   ))}
-                  {datos.sinCategoria !== 0 && (
-                    <li className="flex items-center gap-3 px-3 py-2 min-h-12 border-t" style={{ borderColor: 'var(--divider)', color: 'var(--text-muted)' }}>
-                      <span className="flex-1">Sin categoría</span>
-                      <span className="text-sm tabular-nums">{formatEUR(datos.sinCategoria)}</span>
-                    </li>
-                  )}
                 </ul>
-              </section>
-            )}
-          </div>
+              </Section>
+            );
+          })}
+
+          {(fueraCats.length > 0 || datos.sinCategoria !== 0) && (
+            <Section id="pres-fuera" title="Fuera del presupuesto" count={fueraCats.length} total={formatEUR(fuera)} tone="neutral">
+              <ul>
+                {fueraCats.map((c, i) => (
+                  <li key={c.id} className={`flex items-center gap-3 px-4 sm:px-5 py-2 min-h-14 ${i ? 'border-t' : ''}`} style={{ borderColor: 'var(--divider)' }}>
+                    <CategoryBadge color={c.color} icono={c.icono} />
+                    <span className="flex-1 truncate">{c.nombre}</span>
+                    <span className="text-sm tabular-nums">{formatEUR(c.gastado)}</span>
+                    {canEdit && <Button size="sm" variant="add" icon={<Plus aria-hidden="true" />} onClick={() => setEditar({ enfoque: c.id })} aria-label={`Añadir ${c.nombre} al presupuesto`}>Añadir</Button>}
+                  </li>
+                ))}
+                {datos.sinCategoria !== 0 && (
+                  <li className={`flex items-center gap-3 px-4 sm:px-5 py-2 min-h-14 ${fueraCats.length ? 'border-t' : ''}`} style={{ borderColor: 'var(--divider)', color: 'var(--text-muted)' }}>
+                    <span className="flex-1">Sin categoría</span>
+                    <span className="text-sm tabular-nums">{formatEUR(datos.sinCategoria)}</span>
+                  </li>
+                )}
+              </ul>
+            </Section>
+          )}
         </>
       )}
 
