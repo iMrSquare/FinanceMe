@@ -55,9 +55,9 @@ export const GRUPOS: Grupo[] = [
           {
             titulo: 'El menú',
             lista: [
-              'Arriba, **Resumen**, **Mes**, **Previsto** y **Presupuesto**: lo que usarás cada día.',
-              '**Módulos**: Huchas, Recurrentes y, en Hogar, Suministros.',
-              '**Ajustes**: Estadísticas, Categorías y, en Personal, Cuentas (en Hogar, Categorías y bancos).',
+              'Arriba, **Resumen**, **Mes** y **Previsto**: lo que usarás cada día.',
+              '**Módulos**: Presupuesto, Huchas, Recurrentes, Estadísticas y, en Hogar, Suministros.',
+              '**Ajustes**: Categorías y, en Personal, Cuentas (en Hogar, Categorías y bancos).',
               'Abajo, **Avisos**, **Configuración** y esta **Ayuda**. El botón junto al logo contrae el menú y deja solo los iconos.',
               'En el móvil, las secciones están en la barra de abajo, y el cambio entre Personal y Hogar, en el menú de tu avatar.',
             ],
