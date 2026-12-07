@@ -28,9 +28,48 @@ const TIPO_META: Record<Tipo, { color: string; Icon: LucideIcon }> = {
 
 const RELEASES: Release[] = [
   {
+    version: 'v0.1.6',
+    fecha: '7 de diciembre de 2026',
+    destacado: true,
+    intro: 'Huchas de ahorro en Hogar y Personal, asistente para importar extractos del banco, nuevo diseño de escritorio, verificación en dos pasos y conexión con aplicaciones de IA, más una revisión de seguridad. Tras actualizar hay que volver a iniciar sesión una vez.',
+    grupos: [
+      {
+        tipo: 'Novedades',
+        items: [
+          'Huchas: el ahorro deja de ser un gasto. Cada hucha tiene su saldo y un objetivo opcional, con aportaciones y retiradas en el Mes, en Hogar y en Personal. Sustituyen a Objetivos y Ahorro anual.',
+          'Presupuesto: ahorro previsto por hucha, que entra en cada Mes como aportación pendiente.',
+          'Cierre del mes: al bloquearlo decides qué hacer con lo que queda en cuenta; el resto pasa al mes siguiente como «Saldo del mes anterior».',
+          'Mes: «Importar extracto» lee los CSV y Excel de Revolut, BBVA, Cajamar y otros bancos, marca como venido lo que ya estaba apuntado y recuerda lo que decides.',
+          'Registros: las lecturas de luz y agua se vinculan con su gasto en el Mes de Hogar.',
+          'Verificación en dos pasos con una app de autenticación y códigos de recuperación; el administrador puede hacerla obligatoria.',
+          'Configuración › Integraciones: conecta Claude, ChatGPT u otra IA compatible con MCP para que consulte tus datos o apunte movimientos, con una clave o iniciando sesión.',
+          'Ayuda nueva con buscador, temas y preguntas frecuentes.',
+        ],
+      },
+      {
+        tipo: 'Mejoras',
+        items: [
+          'Escritorio: menú lateral con selector Personal | Hogar, Configuración con pestañas y franja de cifras en las vistas principales.',
+          'Resumen y Mes con selector de mes; el Resumen compara cada cifra con el mes anterior.',
+          'Estadísticas con nuevo diseño y barras rayadas en el Resumen.',
+          'Ajustes de diseño en tablet y móvil, y barras de desplazamiento más finas.',
+          'El Mes carga más rápido: ya no descarga la librería de gráficos.',
+        ],
+      },
+      {
+        tipo: 'Correcciones',
+        items: [
+          'Seguridad: las sesiones se cierran al cambiar la contraseña o borrar el usuario, el inicio de sesión limita los intentos, la app genera un secreto de sesión propio si falta y el cambio de contraseña inicial ahora sí es obligatorio.',
+          'Seguridad: la app no se puede incrustar en otras webs, la foto de perfil se comprueba y la copia del Hogar es solo para administradores.',
+          'Seguridad: Next.js 16.5.0 y dependencias sin vulnerabilidades conocidas.',
+          'Registros: error al cargar la barra de consumo.',
+        ],
+      },
+    ],
+  },
+  {
     version: 'v0.1.5',
     fecha: '23 de octubre de 2026',
-    destacado: true,
     intro: 'Parches de seguridad del stack, notificaciones de Avisos que funcionan en iPhone y pequeñas mejoras visuales.',
     grupos: [
       {

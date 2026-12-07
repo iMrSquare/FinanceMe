@@ -3,7 +3,7 @@
 
   # FinanceMe
 
-  Aplicación web de gestión financiera personal y del hogar. Registra gastos, ingresos, préstamos, pagos recurrentes y servicios (luz, agua), con presupuesto, ahorro anual, objetivos, avisos de próximos pagos y estadísticas mes a mes.
+  Aplicación web de gestión financiera personal y del hogar. Registra gastos, ingresos, préstamos, pagos recurrentes y servicios (luz, agua), con presupuesto, huchas de ahorro, importación de extractos del banco, avisos de próximos pagos, estadísticas mes a mes y conexión con aplicaciones de IA.
 </div>
 
 ---
@@ -72,7 +72,7 @@ En el primer arranque se crea automáticamente un usuario administrador:
 | Usuario    | `admin`    |
 | Contraseña | `admin123` |
 
-⚠️ Se te pedirá cambiarla en el primer inicio de sesión — hazlo antes de continuar.
+⚠️ La app te obligará a cambiarla en el primer inicio de sesión antes de dejarte continuar.
 
 ## 3. Variables de entorno
 
@@ -93,7 +93,10 @@ En el primer arranque se crea automáticamente un usuario administrador:
 1. Abre [http://localhost:3000](http://localhost:3000) desde el mismo equipo, o `http://<IP-de-tu-servidor>:3000` desde otro dispositivo de tu red local.
 2. Inicia sesión con las credenciales por defecto (`admin` / `admin123`) y cambia la contraseña cuando se te solicite.
 3. Cambia entre **Personal** (tus finanzas) y **Hogar** (gastos compartidos de la casa) desde el menú lateral; en el móvil, desde el menú de tu cuenta. Hogar lo activa el administrador la primera vez que lo abre.
-4. Ve a **Presupuesto › Categorías y Bancos** para crear tus categorías y bancos antes de dar de alta tu primer gasto: de ahí se nutren los filtros, las estadísticas y los desplegables del resto de la app.
+4. Ve a **Categorías y bancos** (en el menú lateral) para crear tus categorías y bancos antes de dar de alta tu primer gasto: de ahí se nutren los filtros, las estadísticas y los desplegables del resto de la app.
+5. Recomendado: activa la **verificación en dos pasos** en **Configuración › Cuenta**. Desde **Configuración › Usuarios**, el administrador puede hacerla obligatoria para cada usuario.
+
+En **Ayuda** tienes la guía de cada sección y las preguntas frecuentes.
 
 ## 5. Avisos y notificaciones
 
@@ -107,7 +110,16 @@ Requisitos del navegador:
 
 Configura `TZ` con tu zona horaria para que «hoy» y «mañana» coincidan con tu calendario. Las claves VAPID se generan solas; si cambias de servidor sin conservar la carpeta `data/`, tendrás que volver a activar las notificaciones en cada dispositivo.
 
-## 6. Actualizaciones
+## 6. Conectar una aplicación de IA
+
+En **Configuración › Integraciones** puedes conectar Claude, ChatGPT u otra IA compatible con MCP para que consulte tus meses, gastos, huchas y estadísticas, o apunte gastos, ingresos y movimientos de huchas por ti. Cada conexión es de **solo consultar** o de **consultar y añadir**; ninguna puede borrar ni editar lo que ya hay, y puedes revocarlas cuando quieras.
+
+- **Con una clave** (Claude Code, Claude Desktop, Cursor, VS Code…): crea una clave en Integraciones y copia la configuración que te muestra. Funciona dentro de tu red local.
+- **Iniciando sesión** (claude.ai, ChatGPT): añade un conector personalizado con la URL `https://<tu-dominio>/api/mcp` y autoriza el acceso en FinanceMe. Necesita la app publicada en internet con HTTPS (proxy inverso, Cloudflare Tunnel, Tailscale Funnel…). Si la dirección que ves en Integraciones no es la pública, define `APP_URL` en el `.env`.
+
+La IA llega a tu parte Personal y al Hogar si tienes acceso; en el Hogar solo puede añadir si tu usuario es editor o administrador.
+
+## 7. Actualizaciones
 
 Cada 12 horas el servidor consulta la última versión publicada en [GitHub Releases](https://github.com/iMrSquare/FinanceMe/releases). Si hay una más reciente, los administradores ven el aviso junto a la versión en el menú y, en **Configuración › Actualizaciones**, las novedades y los comandos para actualizar:
 
@@ -122,7 +134,7 @@ La comprobación solo lee la API pública de GitHub. Se desactiva con `UPDATE_CH
 
 > **Si vienes de v1.x:** desde la v0.1.4 las versiones se numeran 0.1.x (v1.2.0 pasó a ser v0.1.3). Una instalación en v1.2.0 no avisará de las nuevas: actualízala a mano una vez con los comandos de arriba.
 
-## 7. Imágenes de la aplicación
+## 8. Imágenes de la aplicación
 
 <table>
   <tr>
