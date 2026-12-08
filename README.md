@@ -3,7 +3,7 @@
 
   # FinanceMe
 
-  Aplicación web de gestión financiera personal y del hogar. Registra gastos, ingresos, préstamos, pagos recurrentes y servicios (luz, agua), con previsto mensual, huchas de ahorro, cuentas con su saldo, importación de extractos del banco, avisos de próximos pagos, estadísticas mes a mes y conexión con aplicaciones de IA.
+  Aplicación web de gestión financiera personal y del hogar. Registra gastos, ingresos, préstamos, pagos recurrentes y servicios (luz, agua), con previsto mensual, presupuesto por categoría, huchas de ahorro, cuentas con su saldo, importación de extractos del banco, avisos de próximos pagos, estadísticas mes a mes y conexión con aplicaciones de IA.
 </div>
 
 ---
@@ -93,15 +93,18 @@ En el primer arranque se crea automáticamente un usuario administrador:
 1. Abre [http://localhost:3000](http://localhost:3000) desde el mismo equipo, o `http://<IP-de-tu-servidor>:3000` desde otro dispositivo de tu red local.
 2. Inicia sesión con las credenciales por defecto (`admin` / `admin123`) y cambia la contraseña cuando se te solicite.
 3. Cambia entre **Personal** (tus finanzas) y **Hogar** (gastos compartidos de la casa) desde el menú lateral; en el móvil, desde el menú de tu cuenta. Hogar lo activa el administrador la primera vez que lo abre.
-4. Ve a **Categorías y bancos** (en el menú lateral) para crear tus categorías y bancos antes de dar de alta tu primer gasto: de ahí se nutren los filtros, las estadísticas y los desplegables del resto de la app. Las categorías se ordenan en **grupos** con color e icono, y cada una puede ocultarse, tratarse como transferencia o ignorarse en los informes. En Hogar, **Luz** y **Agua** son categorías del sistema: cada factura del módulo **Suministros** completa el gasto de esa categoría en su mes.
-   En Personal, los bancos son **Cuentas** (menú lateral): cada una con su tipo y saldo inicial, el saldo de hoy y el proyectado, gráfica y movimientos con saldo. Las transferencias entre tus cuentas no cuentan como gasto ni ingreso, las huchas pueden estar en una cuenta y el importador detecta las transferencias.
+4. Prepara la base en **Ajustes**, en Personal y en Hogar:
+   - **Categorías**: en qué gastas, ordenadas en **grupos** con color e icono. Cada una puede ocultarse, tratarse como transferencia o ignorarse en los informes. En Hogar, **Luz** y **Agua** son categorías del sistema: cada factura del módulo **Suministros** completa su gasto en el mes.
+   - **Cuentas**: tus bancos, con saldo inicial, saldo de hoy y proyectado, gráfica y movimientos. Las transferencias entre tus cuentas no cuentan como gasto ni ingreso, y las huchas pueden estar en una cuenta.
+   - Después, el **Previsto** (ingresos, gastos fijos y ahorro de cada mes) y, si quieres, el **Presupuesto** por categoría.
+   Desde cada cuenta puedes **importar el extracto del banco** (CSV o Excel de Revolut, BBVA, Cajamar y otros): cada movimiento va a su mes y la app recuerda cómo lo clasificas. Si cobras a final de mes, marca tu nómina en la cuenta y tu mes empezará ese día.
 5. Recomendado: activa la **verificación en dos pasos** en **Configuración › Cuenta**. Desde **Configuración › Usuarios**, el administrador puede hacerla obligatoria para cada usuario.
 
 En **Ayuda** tienes la guía de cada sección y las preguntas frecuentes.
 
 ## 5. Avisos y notificaciones
 
-La sección **Avisos** (en Personal y en Hogar) muestra los pagos de este mes y del siguiente: los gastos del Previsto con día de cobro y los Recurrentes con fecha de cobro (hasta su fecha de fin) (salvo en los meses que hayas excluido). Desde ahí puedes activar las **notificaciones en cada dispositivo**; se envían la víspera y el mismo día de cada pago, a partir de la hora indicada en `AVISOS_HORA`.
+La sección **Avisos** (en Personal y en Hogar) muestra los pagos de este mes y del siguiente: los gastos del Previsto con día de cobro y los Recurrentes con fecha de cobro, hasta su fecha de fin y salvo en los meses que hayas excluido. Desde ahí puedes activar las **notificaciones en cada dispositivo**; se envían la víspera y el mismo día de cada pago, a partir de la hora indicada en `AVISOS_HORA`.
 
 Requisitos del navegador:
 
@@ -113,7 +116,7 @@ Configura `TZ` con tu zona horaria para que «hoy» y «mañana» coincidan con 
 
 ## 6. Conectar una aplicación de IA
 
-En **Configuración › Integraciones** puedes conectar Claude, ChatGPT u otra IA compatible con MCP para que consulte tus meses, gastos, huchas y estadísticas, o apunte, cambie y borre gastos, ingresos y movimientos de huchas por ti. Cada conexión es de **solo consultar**, de **consultar y añadir** o de **añadir, editar y eliminar** (solo en meses abiertos), y puedes revocarlas cuando quieras.
+En **Configuración › Integraciones** puedes conectar Claude, ChatGPT u otra IA compatible con MCP para que consulte tus meses, gastos, cuentas, huchas, presupuesto y estadísticas, o apunte, cambie y borre gastos, ingresos, transferencias y movimientos de huchas por ti. También puede importar el extracto de una cuenta: te enseña lo que propone para cada movimiento e importa lo que le confirmes. Cada conexión es de **solo consultar**, de **consultar y añadir** o de **añadir, editar y eliminar** (solo en meses abiertos), y puedes revocarlas cuando quieras.
 
 - **Con una clave** (Claude Code, Claude Desktop, Cursor, VS Code…): crea una clave en Integraciones y copia la configuración que te muestra. Funciona dentro de tu red local.
 - **Iniciando sesión** (claude.ai, ChatGPT): en claude.ai, ve a **Plugins › Añadir › Añadir conector personalizado** y pega la URL `https://<tu-dominio>/api/mcp`; luego autoriza el acceso en FinanceMe. Necesita la app publicada en internet con HTTPS (proxy inverso, Cloudflare Tunnel, Tailscale Funnel…). Si la dirección que ves en Integraciones no es la pública, define `APP_URL` en el `.env`.
