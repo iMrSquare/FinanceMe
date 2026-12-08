@@ -304,7 +304,7 @@ export default function PresupuestoView(p: Props) {
               <thead>
                 <tr>
                   <th>Concepto</th>
-                  <th>Cobro</th>
+                  <th>Fecha</th>
                   <th>Cuenta</th>
                   <th className="fm-num">Importe</th>
                   {p.canEdit && <th style={{ width: 96 }} aria-label="Acciones" />}

@@ -559,7 +559,7 @@ export function IngresoFormModal({ form, setForm, conFecha, cuentas, onClose, on
         <div className={conFecha || conDia ? 'grid grid-cols-2 gap-3' : ''}>
           <Campo id="i-importe" label="Importe (€)"><input id="i-importe" className="fm-input" type="number" step="0.01" min="0" inputMode="decimal" value={form.importe} onChange={set('importe')} placeholder="0,00" /></Campo>
           {conFecha && <Campo id="i-fecha" label="Fecha"><input id="i-fecha" className="fm-input" type="date" value={form.fecha} onChange={set('fecha')} /></Campo>}
-          {conDia && <Campo id="i-dia" label="Día de cobro"><input id="i-dia" className="fm-input" type="number" min="1" max="31" inputMode="numeric" value={form.fecha} onChange={set('fecha')} placeholder="Ej: 28" /></Campo>}
+          {conDia && <Campo id="i-dia" label="Fecha (día del mes)"><input id="i-dia" className="fm-input" type="number" min="1" max="31" inputMode="numeric" value={form.fecha} onChange={set('fecha')} placeholder="Ej: 28" /></Campo>}
         </div>
         {cuentas && (
           <Campo id="i-cuenta" label="Cuenta">
