@@ -46,7 +46,7 @@ export function llenarMesPersonal(userId: number, mes: number, anio: number): vo
   applyVirtualRows(userId, anio, mes);
   for (const i of getPersonalIngresosFijos(userId)) {
     createPersonalIngresoMes(userId, anio, mes, {
-      concepto: i.concepto, importe: i.importe, fecha: null, comentario: i.comentario, banco: i.banco,
+      concepto: i.concepto, importe: i.importe, fecha: cobroFecha(i.cobro ?? null, mes, anio), comentario: i.comentario, banco: i.banco,
     });
   }
 }

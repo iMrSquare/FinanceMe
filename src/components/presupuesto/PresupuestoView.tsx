@@ -26,7 +26,7 @@ export interface AutoRow {
   cobroTexto?: string;
   registro_tipo?: RegistroTipo | null;
 }
-export interface IngresoFijoRow { id: number; concepto: string; comentario: string | null; importe: number; /** Cuenta donde se cobra */ banco?: string | null }
+export interface IngresoFijoRow { id: number; concepto: string; comentario: string | null; importe: number; /** Cuenta donde se cobra */ banco?: string | null; /** Día del mes en que se cobra */ cobro?: string | null }
 
 type Key = 'concepto' | 'importe' | 'categoria' | 'banco' | 'cobro';
 export const diaCobro = (c: string | null): number | null => {
@@ -304,6 +304,7 @@ export default function PresupuestoView(p: Props) {
               <thead>
                 <tr>
                   <th>Concepto</th>
+                  <th>Cobro</th>
                   <th>Cuenta</th>
                   <th className="fm-num">Importe</th>
                   {p.canEdit && <th style={{ width: 96 }} aria-label="Acciones" />}
@@ -316,6 +317,7 @@ export default function PresupuestoView(p: Props) {
                       <span className="font-medium">{i.concepto}</span>
                       {i.comentario && <span className="block text-[13px] truncate max-w-xs" style={{ color: 'var(--text-muted)' }}>{i.comentario}</span>}
                     </td>
+                    <td className="whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{diaCobro(i.cobro ?? null) ? `Día ${diaCobro(i.cobro ?? null)}` : '—'}</td>
                     <td>{i.banco ? <BankChip nombre={i.banco} color={banco(i.banco)?.color} /> : <span style={{ color: 'var(--text-muted)' }}>—</span>}</td>
                     <td className="fm-num text-money-in">{formatEUR(i.importe)}</td>
                     {p.canEdit && (
@@ -335,8 +337,9 @@ export default function PresupuestoView(p: Props) {
                 <>
                   <span className="fm-list-body">
                     <span className="fm-list-title">{i.concepto}</span>
-                    {(i.comentario || i.banco) && (
+                    {(i.comentario || i.banco || diaCobro(i.cobro ?? null)) && (
                       <span className="fm-list-meta">
+                        {diaCobro(i.cobro ?? null) && <span>Día {diaCobro(i.cobro ?? null)}</span>}
                         {i.banco && <BankChip nombre={i.banco} color={banco(i.banco)?.color} />}
                         {i.comentario && <span>{i.comentario}</span>}
                       </span>

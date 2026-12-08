@@ -827,6 +827,8 @@ function runMigrations(db: Database.Database) {
     'ALTER TABLE personal_bancos ADD COLUMN principal INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE personal_ingresos_mes ADD COLUMN banco TEXT',
     'ALTER TABLE personal_ingresos_fijos ADD COLUMN banco TEXT',
+    // Día de cobro de los ingresos fijos (la fecha con la que entran en cada mes)
+    'ALTER TABLE personal_ingresos_fijos ADD COLUMN cobro TEXT',
     'ALTER TABLE personal_huchas ADD COLUMN cuenta_id INTEGER',
     'ALTER TABLE personal_hucha_movimientos ADD COLUMN cuenta_id INTEGER',
     // Regla del importador «es una transferencia a/desde esta cuenta»
@@ -1337,7 +1339,7 @@ export function applyFijosToMes(mesId: number, mes: number, anio: number) {
   const insertGasto = db.prepare('INSERT INTO gastos (mes_id, gasto, fecha, categoria, banco, importe, comentario) VALUES (?,?,?,?,?,?,?)');
   // Línea prevista que completará un Registro: guarda la estimación en importe_previsto
   const insertPrevista = db.prepare('INSERT INTO gastos (mes_id, gasto, fecha, categoria, banco, importe, comentario, registro_tipo, importe_previsto) VALUES (?,?,?,?,?,?,?,?,?)');
-  const insertIngreso = db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario, banco) VALUES (?,?,?,?,?)');
+  const insertIngreso = db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario, banco, fecha) VALUES (?,?,?,?,?,?)');
 
   for (const f of gastosFijos) {
     if (isVencido(f)) continue;
@@ -1347,7 +1349,7 @@ export function applyFijosToMes(mesId: number, mes: number, anio: number) {
   }
   for (const f of ingresosFijos) {
     if (isVencido(f)) continue;
-    insertIngreso.run(mesId, f.gasto, f.importe, f.comentario, f.banco);
+    insertIngreso.run(mesId, f.gasto, f.importe, f.comentario, f.banco, cobroFecha(f.cobro));
   }
 
   const autoConfigs = getPresupuestoAutoConfigsHogar();
@@ -2228,6 +2230,8 @@ export interface PersonalIngresoFijo {
   comentario: string | null; created_at: string;
   /** Cuenta donde se cobra */
   banco: string | null;
+  /** Día del mes en que se cobra ('1'–'31'); null si no tiene */
+  cobro?: string | null;
 }
 
 export function getPersonalIngresosFijos(userId: number): PersonalIngresoFijo[] {
@@ -2235,13 +2239,13 @@ export function getPersonalIngresosFijos(userId: number): PersonalIngresoFijo[] 
 }
 export function createPersonalIngresoFijo(userId: number, data: Omit<PersonalIngresoFijo, 'id' | 'user_id' | 'created_at'>): void {
   getDb().prepare(
-    'INSERT INTO personal_ingresos_fijos (user_id, concepto, importe, comentario, banco) VALUES (?, ?, ?, ?, ?)'
-  ).run(userId, data.concepto, data.importe, data.comentario, data.banco ?? null);
+    'INSERT INTO personal_ingresos_fijos (user_id, concepto, importe, comentario, banco, cobro) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(userId, data.concepto, data.importe, data.comentario, data.banco ?? null, data.cobro ?? null);
 }
 export function updatePersonalIngresoFijo(id: number, userId: number, data: Omit<PersonalIngresoFijo, 'id' | 'user_id' | 'created_at'>): void {
   getDb().prepare(
-    'UPDATE personal_ingresos_fijos SET concepto = ?, importe = ?, comentario = ?, banco = ? WHERE id = ? AND user_id = ?'
-  ).run(data.concepto, data.importe, data.comentario, data.banco ?? null, id, userId);
+    'UPDATE personal_ingresos_fijos SET concepto = ?, importe = ?, comentario = ?, banco = ?, cobro = ? WHERE id = ? AND user_id = ?'
+  ).run(data.concepto, data.importe, data.comentario, data.banco ?? null, data.cobro ?? null, id, userId);
 }
 export function deletePersonalIngresoFijo(id: number, userId: number): void {
   getDb().prepare('DELETE FROM personal_ingresos_fijos WHERE id = ? AND user_id = ?').run(id, userId);

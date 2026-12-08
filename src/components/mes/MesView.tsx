@@ -536,13 +536,15 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
   );
 }
 
-export function IngresoFormModal({ form, setForm, conFecha, cuentas, onClose, onSave, saving, children }: {
+export function IngresoFormModal({ form, setForm, conFecha, cuentas, onClose, onSave, saving, children, conDia }: {
   form: IngresoForm; setForm: (f: IngresoForm) => void; conFecha: boolean;
   /** La cuenta donde se cobra */
   cuentas?: Opcion[];
   onClose: () => void; onSave: () => void; saving: boolean;
   /** Campos extra al final (p. ej. marcar la nómina desde la cuenta) */
   children?: ReactNode;
+  /** Previsto: en vez de la fecha, el día del mes en que se cobra (se guarda en `fecha`) */
+  conDia?: boolean;
 }) {
   const set = (k: keyof IngresoForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
   const valido = form.concepto.trim() && form.importe !== '';
@@ -554,9 +556,10 @@ export function IngresoFormModal({ form, setForm, conFecha, cuentas, onClose, on
       </>}>
       <form onSubmit={e => { e.preventDefault(); if (valido) onSave(); }}>
         <Campo id="i-concepto" label="Concepto"><input id="i-concepto" className="fm-input" value={form.concepto} onChange={set('concepto')} placeholder="Ej: Nómina" /></Campo>
-        <div className={conFecha ? 'grid grid-cols-2 gap-3' : ''}>
+        <div className={conFecha || conDia ? 'grid grid-cols-2 gap-3' : ''}>
           <Campo id="i-importe" label="Importe (€)"><input id="i-importe" className="fm-input" type="number" step="0.01" min="0" inputMode="decimal" value={form.importe} onChange={set('importe')} placeholder="0,00" /></Campo>
           {conFecha && <Campo id="i-fecha" label="Fecha"><input id="i-fecha" className="fm-input" type="date" value={form.fecha} onChange={set('fecha')} /></Campo>}
+          {conDia && <Campo id="i-dia" label="Día de cobro"><input id="i-dia" className="fm-input" type="number" min="1" max="31" inputMode="numeric" value={form.fecha} onChange={set('fecha')} placeholder="Ej: 28" /></Campo>}
         </div>
         {cuentas && (
           <Campo id="i-cuenta" label="Cuenta">

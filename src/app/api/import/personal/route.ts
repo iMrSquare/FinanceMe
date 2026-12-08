@@ -126,9 +126,9 @@ function runImport(
       const existing = db.prepare('SELECT id FROM personal_ingresos_fijos WHERE user_id = ? AND concepto = ?').get(userId, i.concepto) as { id: number } | undefined;
       if (existing) {
         bump('ingresos_fijos');
-        if (opts.overwrite) { db.prepare('UPDATE personal_ingresos_fijos SET importe = ?, comentario = ?, banco = ? WHERE id = ?').run(i.importe, i.comentario ?? null, i.banco ?? null, existing.id); importado++; }
+        if (opts.overwrite) { db.prepare('UPDATE personal_ingresos_fijos SET importe = ?, comentario = ?, banco = ?, cobro = ? WHERE id = ?').run(i.importe, i.comentario ?? null, i.banco ?? null, i.cobro ?? null, existing.id); importado++; }
       } else {
-        db.prepare('INSERT INTO personal_ingresos_fijos (user_id, concepto, importe, comentario, banco) VALUES (?, ?, ?, ?, ?)').run(userId, i.concepto, i.importe, i.comentario ?? null, i.banco ?? null);
+        db.prepare('INSERT INTO personal_ingresos_fijos (user_id, concepto, importe, comentario, banco, cobro) VALUES (?, ?, ?, ?, ?, ?)').run(userId, i.concepto, i.importe, i.comentario ?? null, i.banco ?? null, i.cobro ?? null);
         importado++;
       }
     }

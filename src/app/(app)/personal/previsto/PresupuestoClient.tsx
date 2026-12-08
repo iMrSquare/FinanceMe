@@ -5,7 +5,7 @@ import type { PersonalGastoFijo, PersonalIngresoFijo, PersonalCategoria, Persona
 import AutoConfigModal from '@/components/AutoConfigModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/ui/Feedback';
-import PresupuestoView, { FijoFormModal, fijoVacio, fijoAForm, type AutoRow, type FijoForm, type FijoRow, type IngresoFijoRow } from '@/components/presupuesto/PresupuestoView';
+import PresupuestoView, { FijoFormModal, diaCobro, fijoVacio, fijoAForm, type AutoRow, type FijoForm, type FijoRow, type IngresoFijoRow } from '@/components/presupuesto/PresupuestoView';
 import { IngresoFormModal, ingresoVacio, type IngresoForm } from '@/components/mes/MesView';
 import { filasRecurrentes, RecurrenteAjustesModal } from '@/components/recurrentes/RecurrentesPresupuesto';
 import AhorroPrevistoSection from '@/components/presupuesto/AhorroPrevisto';
@@ -61,7 +61,7 @@ export default function PresupuestoClient() {
   autos.push(...filasRecurrentes(recurrentes, recCfg, 'suscripciones'));
 
   const fijos: FijoRow[] = gastos.map(g => ({ id: g.id, concepto: g.gasto, comentario: g.comentario, importe: g.importe, categoria: g.categoria, banco: g.banco, cobro: g.cobro, vencimiento: g.vencimiento }));
-  const ingresosRows: IngresoFijoRow[] = ingresos.map(i => ({ id: i.id, concepto: i.concepto, comentario: i.comentario, importe: i.importe, banco: i.banco }));
+  const ingresosRows: IngresoFijoRow[] = ingresos.map(i => ({ id: i.id, concepto: i.concepto, comentario: i.comentario, importe: i.importe, banco: i.banco, cobro: i.cobro ?? null }));
 
   async function guardarFijo() {
     if (!fijoForm) return;
@@ -83,7 +83,7 @@ export default function PresupuestoClient() {
   async function guardarIngreso() {
     if (!ingresoForm) return;
     setSaving(true);
-    const body = { concepto: ingresoForm.concepto.trim(), importe: Number(ingresoForm.importe) || 0, comentario: ingresoForm.comentario || null, banco: ingresoForm.banco || null };
+    const body = { concepto: ingresoForm.concepto.trim(), importe: Number(ingresoForm.importe) || 0, comentario: ingresoForm.comentario || null, banco: ingresoForm.banco || null, cobro: ingresoForm.fecha || null };
     const res = await fetch(ingresoForm.id ? `/api/personal/ingresos/${ingresoForm.id}` : '/api/personal/ingresos', {
       method: ingresoForm.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
@@ -122,7 +122,7 @@ export default function PresupuestoClient() {
           if (r) setRecEdit(r); else setEditingAuto(a.tipo as AutoTipo);
         }}
         onAddIngreso={() => setIngresoForm(ingresoVacio(bancos.find(b => b.principal)?.nombre ?? ''))}
-        onEditIngreso={i => setIngresoForm({ id: i.id, concepto: i.concepto, importe: String(i.importe), fecha: '', comentario: i.comentario ?? '', banco: ingresos.find(x => x.id === i.id)?.banco ?? '' })}
+        onEditIngreso={i => setIngresoForm({ id: i.id, concepto: i.concepto, importe: String(i.importe), fecha: diaCobro(i.cobro ?? null)?.toString() ?? '', comentario: i.comentario ?? '', banco: ingresos.find(x => x.id === i.id)?.banco ?? '' })}
         onDeleteIngreso={i => setConfirm({ msg: `¿Eliminar «${i.concepto}»?`, fn: async () => {
           await fetch(`/api/personal/ingresos/${i.id}`, { method: 'DELETE' }); toast('Ingreso fijo eliminado'); fetchAll();
         }})}
@@ -130,7 +130,7 @@ export default function PresupuestoClient() {
       />
 
       {fijoForm && <FijoFormModal form={fijoForm} setForm={setFijoForm} categorias={categorias} bancos={bancos} onClose={() => setFijoForm(null)} onSave={guardarFijo} saving={saving} />}
-      {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha={false} cuentas={bancos} onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
+      {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha={false} conDia cuentas={bancos} onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
       {editingAuto && (
         <AutoConfigModal
           titulo={AUTO_TITULOS[editingAuto]}

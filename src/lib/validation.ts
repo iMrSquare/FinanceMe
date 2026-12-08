@@ -14,3 +14,9 @@ export function validatePassword(password: string): string | null {
   if (!/[^a-zA-Z0-9]/.test(password)) return 'Debe incluir al menos un carácter especial (!@#$%...)';
   return null;
 }
+
+/** Día de cobro del mes ('1'–'31') a partir de lo que llegue en la petición; null si no es válido */
+export function diaValido(v: unknown): string | null {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 31 ? String(n) : null;
+}
