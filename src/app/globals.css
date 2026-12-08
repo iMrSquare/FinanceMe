@@ -909,6 +909,9 @@ select.fm-input {
   background: var(--bg-card); border: 1px solid var(--border-card); box-shadow: 0 1px 2px var(--shadow-card);
 }
 .fm-kpi-note { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-muted); }
+.fm-kpi-barra { display: block; height: 4px; border-radius: 2px; background: var(--divider); overflow: hidden; margin: -2px 0 8px; max-width: 220px; }
+.fm-kpi-barra > span { display: block; height: 100%; border-radius: inherit; }
+.fm-stat .fm-kpi-barra { margin: 6px 0 4px; }
 /* Con cinco cifras o más, algo más pequeñas para que quepan sin cortarse */
 .fm-kpis[data-n="5"] .fm-kpi-value, .fm-kpis[data-n="6"] .fm-kpi-value { font-size: clamp(22px, 1.9vw, 32px); }
 .fm-kpi-label { display: flex; align-items: center; gap: 8px; min-width: 0; }

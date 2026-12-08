@@ -34,7 +34,7 @@ export function IngresosGastos({ ingresos, gastos, previo }: { ingresos: number;
 }
 
 /** Pastilla «▲ 12 %» frente al mes anterior; verde si el cambio es bueno */
-function Variacion({ actual, antes, subirEsBueno }: { actual: number; antes: number; subirEsBueno?: boolean }) {
+export function Variacion({ actual, antes, subirEsBueno }: { actual: number; antes: number; subirEsBueno?: boolean }) {
   if (antes <= 0) return null;
   const pct = ((actual - antes) / antes) * 100;
   const redondo = Math.round(Math.abs(pct) * 10) / 10;

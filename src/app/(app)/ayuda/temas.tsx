@@ -93,12 +93,12 @@ export const GRUPOS: Grupo[] = [
       {
         id: 'resumen',
         titulo: 'Resumen',
-        resumen: 'Tu mes de un vistazo: lo que queda en cuenta, el previsto, el ahorro y los próximos pagos.',
+        resumen: 'Tu mes de un vistazo: tus cuentas, lo que entra y sale, el presupuesto, el ahorro y los próximos pagos.',
         icono: GridIcon,
         bloques: [
           {
             parrafos: [
-              'Arriba ves lo que **queda en cuenta** este mes, el **Previsto**, los **Recurrentes**, el **ahorro del mes** y el **total ahorrado** en tus huchas. Toca cualquier cifra para ir a su sección.',
+              'Arriba están las cifras del mes. **Dinero en cuentas** es el saldo de hoy de todas tus cuentas y cuánto quedará con lo pendiente. **Ingresos** y **Gastos** comparan con el mes anterior; bajo los gastos ves cuánto falta por venir y, en Hogar, bajo los ingresos, la aportación de cada persona. **Presupuesto** es lo gastado frente a tu límite, **Ahorro** lo aportado frente a lo previsto, y **Total ahorrado** lo que hay en tus huchas. Toca cualquier cifra para ir a su sección.',
               'Debajo están el **calendario** del mes con los cobros de cada día, los **próximos pagos**, la gráfica de ahorro y las categorías en las que más gastas. En Hogar también aparecen los registros de luz y agua.',
             ],
           },

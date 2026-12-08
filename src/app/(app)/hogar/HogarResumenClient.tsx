@@ -1,18 +1,18 @@
 'use client';
-import { nombreMesAnterior, notaArrastre } from '@/lib/arrastre';
 import PageHeader from '@/components/ui/PageHeader';
-import Summary from '@/components/ui/Summary';
+import TarjetasResumen from '@/components/resumen/TarjetasResumen';
+import type { TarjetasResumen as DatosTarjetas } from '@/lib/resumenTarjetas';
 import {
-  CalendarioPagos, ProximosPagos, RecurrentesResumen, TopCategorias, RegistrosResumen, EvolucionChart, MESES, IngresosGastos, type Pago,
+  CalendarioPagos, ProximosPagos, RecurrentesResumen, TopCategorias, RegistrosResumen, EvolucionChart, MESES, type Pago,
 } from '@/components/resumen/ResumenParts';
 import { formatEUR } from '@/lib/format';
-import { importeVirtualRecurrentes, totalMensualRecurrentes, vigenteEn, vigentes } from '@/lib/recurrentes';
+import { vigenteEn } from '@/lib/recurrentes';
 import { billingDayInMonth } from '@/lib/billing';
 import SelectorMes, { BotonEstadisticas } from '@/components/resumen/SelectorMes';
 import type { MesRef } from '@/lib/mesesResumen';
 import type {
   Fijo, Hucha, HuchaMovimiento, Ahorro, Mes, Gasto, EstadisticasData, RegistroLuz, RegistroAgua, MesBalance, HogarRecurrente,
-  PresupuestoAutoConfig, Categoria,
+  Categoria, Ingreso,
 } from '@/lib/db';
 
 const fmtNum = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits: 2 });
@@ -36,7 +36,11 @@ interface Props {
   anioActual: number;
   mesActual: Mes | null;
   mesGastos: Gasto[];
-  fijosGasto: Fijo[];
+  /** Aportación prevista de cada persona (ingresos del Previsto) */
+  fijosIngreso: Fijo[];
+  /** Aportaciones del mes elegido */
+  mesIngresos: Ingreso[];
+  tarjetas: DatosTarjetas;
   huchas: Hucha[];
   ahorro: Ahorro;
   estadisticas: EstadisticasData;
@@ -48,13 +52,12 @@ interface Props {
   /** Aportaciones y retiradas del mes en curso */
   movimientosMes: HuchaMovimiento[];
   recurrentes: HogarRecurrente[];
-  autoConfigs: PresupuestoAutoConfig[];
   categorias: Categoria[];
 }
 
 export default function HogarResumenClient({
-  elegido, actual: mesHoy, opciones, balanceMes, balancePrevio, anioActual, mesActual, mesGastos, fijosGasto, huchas, ahorro,
-  estadisticas, registrosLuz, registrosAgua, historial, ahorroAnio, movimientosMes, recurrentes, autoConfigs, categorias,
+  elegido, actual: mesHoy, opciones, balanceMes, balancePrevio, anioActual, mesActual, mesGastos, fijosIngreso, mesIngresos, tarjetas, huchas, ahorro,
+  estadisticas, registrosLuz, registrosAgua, historial, ahorroAnio, movimientosMes, recurrentes, categorias,
 }: Props) {
   const mesNombre = MESES[elegido.mes - 1];
 
@@ -64,21 +67,20 @@ export default function HogarResumenClient({
     ? { ingresos: balancePrevio.totalIngresos, gastos: balancePrevio.totalGastos + balancePrevio.totalPrestamos } : null;
   const ingresosMes = actual?.totalIngresos ?? 0;
   const gastosMes = (actual?.totalGastos ?? 0) + (actual?.totalPrestamos ?? 0);
-  // Lo que queda en cuenta: el ahorro neto del mes sale de la cuenta, pero no es un gasto
-  // (más lo que se dejó en cuenta al cerrar el mes anterior)
-  const balance = (actual?.saldoAnterior ?? 0) + ingresosMes - gastosMes - (actual?.ahorroNeto ?? 0);
-  // Con saldo arrastrado del mes anterior, se explica por qué no coincide con ingresos − gastos
-  const saldoAnterior = actual?.saldoAnterior ?? 0;
-  const arrastre = Math.abs(saldoAnterior) >= 0.005 ? notaArrastre(balance - saldoAnterior, saldoAnterior, nombreMesAnterior(elegido.mes)) : null;
-
-  // Previsto mensual: fijos + recurrentes (el ahorro no es un gasto)
-  const recCfg = autoConfigs.find(c => c.tipo === 'recurrentes') ?? { banco: null, categoria: null, redondeo: 1, desglose: 0 };
-  const recVirtual = importeVirtualRecurrentes(recurrentes, recCfg);
-  const presupuestoTotal = fijosGasto.reduce((s, f) => s + f.importe, 0) + recVirtual;
-  const presupuestoConceptos = fijosGasto.length + (recVirtual > 0 ? (recCfg.desglose ? vigentes(recurrentes).filter(r => r.importe > 0).length : 1) : 0);
+  // Aportación de cada persona: sus ingresos del mes («Jose - BBVA» cuenta para «Jose») frente a lo previsto
+  const deQuien = (inquilino: string, nombre: string) => {
+    const a = inquilino.trim().toLowerCase(), b = nombre.trim().toLowerCase();
+    return a === b || a.startsWith(`${b} `) || a.startsWith(`${b}-`);
+  };
+  const personas = fijosIngreso.map(f => ({ nombre: f.gasto, previsto: f.importe, llegado: mesIngresos.filter(i => deQuien(i.inquilino, f.gasto)).reduce((t, i) => t + i.aportacion, 0) }));
+  const faltan = personas.filter(x => x.llegado < 0.005);
+  const ingresosSub = !personas.length ? null
+    : faltan.length ? `Falta${faltan.length !== 1 ? 'n' : ''} ${faltan.map(x => x.nombre).join(' y ')}`
+    : personas.map(x => `${x.nombre} ${formatEUR(x.llegado)}`).join(' · ');
 
   const totalHuchas = huchas.reduce((s, h) => s + h.saldo, 0);
   const aportadoMes = movimientosMes.filter(m => m.importe > 0).reduce((s, m) => s + m.importe, 0);
+  const porVenir = mesGastos.filter(g => !g.cobrado).reduce((t, g) => t + g.importe, 0);
   const retiradoMes = movimientosMes.filter(m => m.importe < 0).reduce((s, m) => s - m.importe, 0);
   const pendienteMes = movimientosMes.filter(m => !m.hecho && m.importe > 0).reduce((s, m) => s + m.importe, 0);
 
@@ -111,22 +113,10 @@ export default function HogarResumenClient({
         </>}
       />
 
-      <Summary
-        label={`Queda en cuenta en ${mesNombre.toLowerCase()}`}
-        value={mesActual ? formatEUR(balance, { signo: balance !== 0 }) : '—'}
-        tone={!mesActual || (ingresosMes === 0 && gastosMes === 0) ? 'neutral' : balance < 0 ? 'out' : 'in'}
-        note={mesActual ? <><IngresosGastos ingresos={ingresosMes} gastos={gastosMes} previo={previo} />{arrastre && <span className="block mt-1">{arrastre}</span>}</> : `${mesNombre} aún no está creado`}
-        href={`/hogar/mes/${elegido.anio}/${elegido.mes}`}
-        stats={[
-          { label: 'Previsto', value: formatEUR(presupuestoTotal), tone: 'out', sub: `${presupuestoConceptos} conceptos al mes`, href: '/hogar/previsto' },
-          { label: 'Recurrentes', value: formatEUR(totalMensualRecurrentes(recurrentes)), sub: `${vigentes(recurrentes).length} activos · al mes`, href: '/hogar/modulos/recurrentes' },
-          { label: `Ahorro de ${mesNombre.toLowerCase()}`, value: mesActual ? formatEUR(aportadoMes) : '—', tone: 'saving',
-            sub: !mesActual ? 'Mes sin crear' : [pendienteMes > 0 ? `${formatEUR(pendienteMes)} pendiente` : 'Aportado a huchas', retiradoMes > 0 ? `${formatEUR(retiradoMes)} retirado` : ''].filter(Boolean).join(' · '), href: `/hogar/mes/${elegido.anio}/${elegido.mes}` },
-          { label: 'Total ahorrado', value: formatEUR(totalHuchas), tone: 'saving',
-            sub: `${huchas.length ? `${huchas.length} hucha${huchas.length !== 1 ? 's' : ''}` : 'Sin huchas'} · ${ahorro.objetivo_anual > 0 ? `${Math.round((ahorroAnio / ahorro.objetivo_anual) * 100)} % de la meta ${anioActual}` : `${formatEUR(ahorroAnio)} en ${anioActual}`}`,
-            href: '/hogar/modulos/huchas' },
-        ]}
-      />
+      <TarjetasResumen scope="hogar" anio={elegido.anio} mes={elegido.mes} mesNombre={mesNombre.toLowerCase()} hayMes={!!mesActual}
+        datos={tarjetas} ingresos={ingresosMes} gastos={gastosMes} previo={previo} porVenir={porVenir} ingresosSub={ingresosSub}
+        ahorro={{ aportado: aportadoMes, pendiente: pendienteMes, retirado: retiradoMes }}
+        total={{ saldo: totalHuchas, huchas: huchas.length, anio: anioActual, enElAnio: ahorroAnio, meta: ahorro.objetivo_anual }} />
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 lg:[&>div>section]:h-full lg:[&>section]:h-full">
         <div className="lg:col-span-2 lg:order-last"><ProximosPagos pagos={pagos} scope="hogar" anio={elegido.anio} mes={elegido.mes} /></div>

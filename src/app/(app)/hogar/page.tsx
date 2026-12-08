@@ -2,8 +2,9 @@ import { seedDatabase } from '@/lib/seed';
 import {
   getMeses, getGastos, getFijos, getAhorro, getHuchas, getAhorroNetoAnio, getMovimientosMes,
   getEstadisticasGastos, getRegistroLuz, getRegistroAgua, getBalanceHistory, getMesActual, getHogarRecurrentes,
-  getPresupuestoAutoConfigsHogar, getCategorias,
+  getCategorias, getIngresos,
 } from '@/lib/db';
+import { getTarjetasResumen } from '@/lib/resumenTarjetas';
 import { mesAnterior, mesElegido, mismoMes, opcionesMes } from '@/lib/mesesResumen';
 import HogarResumenClient from './HogarResumenClient';
 
@@ -21,7 +22,6 @@ export default async function HogarPage({ searchParams }: { searchParams: Promis
   const mesPrevio = meses.find(m => mismoMes(m, mesAnterior(elegido))) ?? null;
   const mesGastos = mesActual ? getGastos(mesActual.id) : [];
 
-  const fijosGasto = getFijos('gasto');
   const huchas = getHuchas();
   const ahorro = getAhorro(anioNum);
   const estadisticas = getEstadisticasGastos(6);
@@ -44,7 +44,9 @@ export default async function HogarPage({ searchParams }: { searchParams: Promis
       anioActual={anioNum}
       mesActual={mesActual}
       mesGastos={mesGastos}
-      fijosGasto={fijosGasto}
+      fijosIngreso={getFijos('ingreso')}
+      mesIngresos={mesActual ? getIngresos(mesActual.id) : []}
+      tarjetas={getTarjetasResumen(null, elegido.anio, elegido.mes)}
       huchas={huchas}
       ahorro={ahorro}
       estadisticas={estadisticas}
@@ -54,7 +56,6 @@ export default async function HogarPage({ searchParams }: { searchParams: Promis
       ahorroAnio={getAhorroNetoAnio(anioNum)}
       movimientosMes={mesActual ? getMovimientosMes(mesActual.id) : []}
       recurrentes={recurrentes}
-      autoConfigs={getPresupuestoAutoConfigsHogar()}
       categorias={getCategorias('gasto')}
     />
   );
