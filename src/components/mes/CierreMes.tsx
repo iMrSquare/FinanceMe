@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import Button from '@/components/ui/Button';
+import Button, { IconButton } from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Segmented from '@/components/ui/Segmented';
+import { Plus } from 'lucide-react';
+import { TrashIcon } from '@/components/icons';
 import { formatEUR } from '@/lib/format';
 import type { HuchaOpcion } from './HuchasMes';
 
@@ -62,7 +64,7 @@ export function CierreAviso({ cierre, onDecidir }: { cierre: CierreInfo; onDecid
       <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
         <strong className="font-medium" style={{ color: 'var(--text-primary)' }}>{nombreMes(cierre.mes)} cerró con{' '}
           <span className={sobra ? 'text-money-in' : 'text-money-out'}>{formatEUR(cierre.queda, { signo: true })}</span> en cuenta.</strong>{' '}
-        {sobra ? '¿Lo mandas a una hucha o lo dejas en cuenta?' : '¿Lo cubres con una hucha o lo pasas a este mes?'}
+        {sobra ? '¿Lo dejas en cuenta o lo mandas a tus huchas?' : '¿Lo pasas a este mes o lo cubres con tus huchas?'}
       </p>
       <Button size="sm" variant="primary" onClick={onDecidir}>Decidir</Button>
     </div>
@@ -70,8 +72,9 @@ export function CierreAviso({ cierre, onDecidir }: { cierre: CierreInfo; onDecid
 }
 
 type Opcion = 'hucha' | 'cuenta';
+interface Fila { key: number; huchaId: string; importe: string }
 
-/** Cierre del mes: parte (o todo) a una hucha y el resto pasa al mes siguiente */
+/** Cierre del mes: lo que sobra se reparte entre una o varias huchas (o se cubre el déficit con ellas) y el resto pasa al mes siguiente */
 export function CierreModal({ cierre, huchas, onClose, onDone, url }: {
   cierre: CierreInfo; huchas: HuchaOpcion[]; onClose: () => void; onDone: (msg: string) => void;
   /** Ruta del cierre (por defecto, la del Mes de Hogar) */
@@ -81,31 +84,47 @@ export function CierreModal({ cierre, huchas, onClose, onDone, url }: {
   const total = Math.abs(cierre.queda);
   // Con déficit solo sirven las huchas con dinero
   const opciones = sobra ? huchas : huchas.filter(h => h.saldo > 0.005);
-  const inicial = opciones.length === 1 ? opciones[0] : null;
-  const [opcion, setOpcion] = useState<Opcion>(opciones.length ? 'hucha' : 'cuenta');
-  const [huchaId, setHuchaId] = useState(inicial ? String(inicial.id) : '');
-  const [importe, setImporte] = useState(inicial ? String(redondo(sobra ? total : Math.min(total, inicial.saldo))) : String(redondo(total)));
+  const [opcion, setOpcion] = useState<Opcion>('cuenta');
+  const sigKey = useRef(1);
+  const [filas, setFilas] = useState<Fila[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const hucha = opciones.find(h => String(h.id) === huchaId);
-  const n = parseFloat(importe);
-  const tope = sobra ? total : Math.min(total, hucha?.saldo ?? total);
-  const excede = opcion === 'hucha' && n > tope + 0.005;
-  const aHucha = opcion === 'hucha' && n > 0 && !excede ? n : 0;
-  const resto = redondo(total - aHucha);
-  const valido = opcion === 'cuenta' || (hucha != null && n > 0 && !excede);
+  const num = (f: Fila) => { const v = parseFloat(f.importe); return Number.isFinite(v) ? v : 0; };
+  const huchaDe = (f: Fila) => opciones.find(h => String(h.id) === f.huchaId);
+  const suma = redondo(filas.reduce((t, f) => t + num(f), 0));
+  const resto = opcion === 'hucha' ? redondo(total - suma) : total;
+  const pasaSaldo = (f: Fila) => !sobra && !!huchaDe(f) && num(f) > huchaDe(f)!.saldo + 0.005;
+  const excede = opcion === 'hucha' && (resto < -0.005 || filas.some(pasaSaldo));
+  const valido = opcion === 'cuenta' || (filas.length > 0 && filas.every(f => huchaDe(f) && num(f) > 0) && !excede);
 
-  function elegirHucha(id: string) {
-    setHuchaId(id);
-    const h = opciones.find(x => String(x.id) === id);
-    if (h && !sobra) setImporte(String(redondo(Math.min(total, h.saldo))));
+  /** Una fila nueva con lo que falta por repartir (y, sin más huchas libres que una, ya elegida) */
+  function filaNueva(actuales: Fila[]): Fila {
+    const usadas = new Set(actuales.map(f => f.huchaId));
+    const libres = opciones.filter(h => !usadas.has(String(h.id)));
+    const falta = Math.max(0, redondo(total - actuales.reduce((t, f) => t + num(f), 0)));
+    const h = libres.length === 1 ? libres[0] : null;
+    const importe = h && !sobra ? Math.min(falta, h.saldo) : falta;
+    return { key: sigKey.current++, huchaId: h ? String(h.id) : '', importe: importe > 0 ? String(redondo(importe)) : '' };
   }
+
+  function elegirOpcion(o: Opcion) {
+    setOpcion(o);
+    if (o === 'hucha' && filas.length === 0) setFilas([filaNueva([])]);
+  }
+  const cambiar = (key: number, cambio: Partial<Fila>) => setFilas(fs => fs.map(f => (f.key === key ? { ...f, ...cambio } : f)));
+  function elegirHucha(f: Fila, id: string) {
+    const h = opciones.find(x => String(x.id) === id);
+    // Al cubrir un déficit, no se puede sacar más de lo que tiene la hucha
+    cambiar(f.key, h && !sobra && num(f) > h.saldo ? { huchaId: id, importe: String(redondo(h.saldo)) } : { huchaId: id });
+  }
+  const quitar = (key: number) => setFilas(fs => (fs.length === 1 ? fs : fs.filter(f => f.key !== key)));
+  const puedeAnadir = filas.length < opciones.length;
 
   async function guardar() {
     setSaving(true);
     setError(null);
-    const body = opcion === 'hucha' ? { hucha_id: Number(huchaId), importe: n } : {};
+    const body = opcion === 'hucha' ? { huchas: filas.map(f => ({ hucha_id: Number(f.huchaId), importe: num(f) })) } : {};
     const res = await fetch(url ?? `/api/meses/${cierre.mes_id}/cierre`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     setSaving(false);
     if (!res?.ok) { setError((await res?.json().catch(() => ({})))?.error ?? 'No se pudo cerrar el mes'); return; }
@@ -113,9 +132,13 @@ export function CierreModal({ cierre, huchas, onClose, onDone, url }: {
     onDone(`${nombreMes(cierre.mes)} cerrado`);
   }
 
-  const restoTexto = resto < 0.005
-    ? (sobra ? 'No queda nada en cuenta.' : 'El déficit queda cubierto.')
-    : `Pasan ${formatEUR(sobra ? resto : -resto, { signo: !sobra })} a ${siguiente(cierre)} como «Saldo del mes anterior».`;
+  const malSaldo = filas.find(pasaSaldo);
+  const restoTexto = excede
+    ? (malSaldo ? `En ${huchaDe(malSaldo)!.nombre} solo hay ${formatEUR(huchaDe(malSaldo)!.saldo)}.`
+      : sobra ? `Te pasas en ${formatEUR(-resto)}: solo te sobran ${formatEUR(total)}.` : `Te pasas en ${formatEUR(-resto)}: el déficit es de ${formatEUR(total)}.`)
+    : resto < 0.005
+      ? (sobra ? 'No queda nada en cuenta.' : 'El déficit queda cubierto.')
+      : `Pasan ${formatEUR(sobra ? resto : -resto, { signo: !sobra })} a ${siguiente(cierre)} como «Saldo del mes anterior».`;
 
   return (
     <Modal title={`Cerrar ${nombreMes(cierre.mes)} ${cierre.anio}`} onClose={onClose}
@@ -131,33 +154,44 @@ export function CierreModal({ cierre, huchas, onClose, onDone, url }: {
         </p>
         {opciones.length > 0 && (
           <div className="mb-3.5">
-            <Segmented<Opcion> value={opcion} onChange={setOpcion}
+            <Segmented<Opcion> value={opcion} onChange={elegirOpcion}
               options={sobra
-                ? [{ id: 'hucha', label: 'A una hucha' }, { id: 'cuenta', label: 'Dejar en cuenta' }]
-                : [{ id: 'hucha', label: 'Con una hucha' }, { id: 'cuenta', label: `Pasarlo a ${siguiente(cierre)}` }]} />
+                ? [{ id: 'cuenta', label: 'Dejar en cuenta' }, { id: 'hucha', label: 'A huchas' }]
+                : [{ id: 'cuenta', label: `Pasarlo a ${siguiente(cierre)}` }, { id: 'hucha', label: 'Con huchas' }]} />
           </div>
         )}
         {opcion === 'hucha' && (
-          <div className="grid grid-cols-2 gap-3">
-            <div className="mb-3.5">
-              <label htmlFor="ci-hucha" className="fm-label">Hucha</label>
-              <select id="ci-hucha" className="fm-input" value={huchaId} onChange={e => elegirHucha(e.target.value)}>
-                <option value="" disabled>Elige una hucha</option>
-                {opciones.map(h => <option key={h.id} value={h.id}>{nombreHucha(h)} · {formatEUR(h.saldo)}</option>)}
-              </select>
+          <div className="mb-3.5">
+            <div className="grid grid-cols-[1fr_8rem_2.5rem] gap-2 mb-1.5" aria-hidden="true">
+              <span className="fm-label !mb-0">Hucha</span>
+              <span className="fm-label !mb-0">{sobra ? 'Importe (€)' : 'A retirar (€)'}</span>
             </div>
-            <div className="mb-3.5">
-              <label htmlFor="ci-importe" className="fm-label">{sobra ? 'Importe a la hucha (€)' : 'Importe a retirar (€)'}</label>
-              <input id="ci-importe" className="fm-input" type="number" step="0.01" min="0" inputMode="decimal" value={importe}
-                onChange={e => setImporte(e.target.value)} aria-invalid={excede} aria-describedby="ci-resto" />
-            </div>
+            <ul className="space-y-2">
+              {filas.map((f, n) => {
+                const usadas = new Set(filas.filter(o => o.key !== f.key).map(o => o.huchaId));
+                return (
+                  <li key={f.key} className="grid grid-cols-[1fr_8rem_2.5rem] gap-2 items-center">
+                    <select className="fm-input" value={f.huchaId} onChange={e => elegirHucha(f, e.target.value)} aria-label={`Hucha ${n + 1}`}>
+                      <option value="" disabled>Elige una hucha</option>
+                      {opciones.filter(h => !usadas.has(String(h.id))).map(h => <option key={h.id} value={h.id}>{nombreHucha(h)} · {formatEUR(h.saldo)}</option>)}
+                    </select>
+                    <input className="fm-input" type="number" step="0.01" min="0" inputMode="decimal" value={f.importe}
+                      onChange={e => cambiar(f.key, { importe: e.target.value })} aria-label={`Importe de la hucha ${n + 1}`}
+                      aria-invalid={pasaSaldo(f) || (excede && !malSaldo)} aria-describedby="ci-resto" />
+                    {filas.length > 1
+                      ? <IconButton label={`Quitar la hucha ${n + 1}`} onClick={() => quitar(f.key)} className="hover:!text-money-out"><TrashIcon /></IconButton>
+                      : <span />}
+                  </li>
+                );
+              })}
+            </ul>
+            {puedeAnadir && (
+              <Button size="sm" variant="ghost" icon={<Plus aria-hidden="true" />} className="mt-2" onClick={() => setFilas(fs => [...fs, filaNueva(fs)])}>Añadir otra hucha</Button>
+            )}
           </div>
         )}
-        <p id="ci-resto" className={`text-xs ${excede ? 'font-medium text-money-out' : ''}`} style={excede ? undefined : { color: 'var(--text-muted)' }}>
-          {excede
-            ? (sobra ? `Solo te sobran ${formatEUR(total)}.` : hucha && hucha.saldo < total ? `En ${hucha.nombre} solo hay ${formatEUR(hucha.saldo)}.` : `El déficit es de ${formatEUR(total)}.`)
-            : restoTexto}
-          {' '}El mes queda bloqueado.
+        <p id="ci-resto" className={`text-xs ${excede ? 'font-medium text-money-out' : ''}`} style={excede ? undefined : { color: 'var(--text-muted)' }} aria-live="polite">
+          {restoTexto} El mes queda bloqueado.
         </p>
         {!sobra && opciones.length === 0 && (
           <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>No tienes huchas con dinero para cubrirlo.</p>

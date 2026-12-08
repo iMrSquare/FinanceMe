@@ -244,8 +244,15 @@ export function rutaCierre(lugar: Lugar) {
       const mesId = Number((await params).id);
       if (!mesDelAmbito(mesId, a)) return error('Mes no encontrado', 404);
       const body = await req.json().catch(() => ({}));
-      const hucha = body?.hucha_id != null ? { hucha_id: Number(body.hucha_id), importe: Number(body.importe) } : null;
-      const r = cerrarMes(mesId, hucha, a);
+      // Varias huchas en «huchas»; «hucha_id» + «importe» se aceptan aún para una sola
+      const lista: unknown[] = Array.isArray(body?.huchas) ? body.huchas : body?.hucha_id != null ? [body] : [];
+      if (lista.length > 50) return error('Demasiadas huchas');
+      const repartos = lista.map(x => {
+        const o = (x ?? {}) as { hucha_id?: unknown; importe?: unknown };
+        return { hucha_id: Number(o.hucha_id), importe: Number(o.importe) };
+      });
+      if (repartos.some(r => !Number.isInteger(r.hucha_id) || !Number.isFinite(r.importe))) return error('Petición no válida');
+      const r = cerrarMes(mesId, repartos, a);
       if ('error' in r) return error(r.error);
       return NextResponse.json({ ok: true });
     },
