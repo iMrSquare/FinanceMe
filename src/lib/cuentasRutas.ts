@@ -4,7 +4,7 @@ import { createCuenta, deleteCuenta, getCuenta, getCuentas, getCategorias, getHu
 import { aplicarPorCuenta, proponerPorCuenta, type AccionImport, type LineaImport, type TipoExistente } from './importacion';
 import type { MovimientoExtracto } from './extractos';
 import { getCortes, getInicioMes, ingresosFijos, leerInicioMes, setInicioMes } from './inicioMes';
-import { desmarcarNomina, marcarNomina, planNomina } from './nomina';
+import { desmarcarInicioMes, marcarInicioMes, planInicioMes } from './nomina';
 import {
   asignarSinCuenta, createTransferencia, deleteTransferencia, getCuentaDetalle, getResumenCuentas, getSinCuenta, getTransferencia,
   updateTransferencia, validarTransferencia, type AmbitoCuentas,
@@ -172,14 +172,16 @@ export function rutasTransferencias(scope: Scope) {
  * /personal/nomina: { ingreso_id, paso: 'plan' | 'marcar' | 'quitar' }. Marcar un ingreso como la nómina hace
  * que desde ese día empiece el mes siguiente. Solo en Personal: en Hogar los ingresos no llevan fecha.
  */
-export async function rutaNomina(req: Request) {
-  const s = await sesion('personal', true); if (s instanceof NextResponse) return s;
-  const userId = s.a!.userId;
-  const b = await json(req);
-  const id = Number(b.ingreso_id);
-  if (!Number.isInteger(id)) return NextResponse.json({ error: 'Petición no válida' }, { status: 400 });
-  if (b.paso === 'quitar') return desmarcarNomina(userId, id) ? NextResponse.json({ ok: true }) : noEncontrada();
-  const r = b.paso === 'marcar' ? marcarNomina(userId, id) : planNomina(userId, id);
-  if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 });
-  return NextResponse.json(r);
+/** El ingreso de la cuenta principal que inicia el mes siguiente: { ingreso_id, paso: 'plan' | 'marcar' | 'quitar' } */
+export function rutaInicioMes(scope: Scope) {
+  return async (req: Request) => {
+    const s = await sesion(scope, true); if (s instanceof NextResponse) return s;
+    const b = await json(req);
+    const id = Number(b.ingreso_id);
+    if (!Number.isInteger(id)) return NextResponse.json({ error: 'Petición no válida' }, { status: 400 });
+    if (b.paso === 'quitar') return desmarcarInicioMes(s.a, id) ? NextResponse.json({ ok: true }) : noEncontrada();
+    const r = b.paso === 'marcar' ? marcarInicioMes(s.a, id) : planInicioMes(s.a, id);
+    if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 });
+    return NextResponse.json(r);
+  };
 }

@@ -1,3 +1,4 @@
-import { rutaNomina } from '@/lib/cuentasRutas';
+import { rutaInicioMes } from '@/lib/cuentasRutas';
 
-export const POST = rutaNomina;
+// El ingreso de la cuenta principal que inicia el mes (Personal)
+export const POST = rutaInicioMes('personal');
