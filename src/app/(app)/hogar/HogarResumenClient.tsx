@@ -1,4 +1,5 @@
 'use client';
+import { nombreMesAnterior, notaArrastre } from '@/lib/arrastre';
 import PageHeader from '@/components/ui/PageHeader';
 import Summary from '@/components/ui/Summary';
 import {
@@ -66,6 +67,9 @@ export default function HogarResumenClient({
   // Lo que queda en cuenta: el ahorro neto del mes sale de la cuenta, pero no es un gasto
   // (más lo que se dejó en cuenta al cerrar el mes anterior)
   const balance = (actual?.saldoAnterior ?? 0) + ingresosMes - gastosMes - (actual?.ahorroNeto ?? 0);
+  // Con saldo arrastrado del mes anterior, se explica por qué no coincide con ingresos − gastos
+  const saldoAnterior = actual?.saldoAnterior ?? 0;
+  const arrastre = Math.abs(saldoAnterior) >= 0.005 ? notaArrastre(balance - saldoAnterior, saldoAnterior, nombreMesAnterior(elegido.mes)) : null;
 
   // Previsto mensual: fijos + recurrentes (el ahorro no es un gasto)
   const recCfg = autoConfigs.find(c => c.tipo === 'recurrentes') ?? { banco: null, categoria: null, redondeo: 1, desglose: 0 };
@@ -111,7 +115,7 @@ export default function HogarResumenClient({
         label={`Queda en cuenta en ${mesNombre.toLowerCase()}`}
         value={mesActual ? formatEUR(balance, { signo: balance !== 0 }) : '—'}
         tone={!mesActual || (ingresosMes === 0 && gastosMes === 0) ? 'neutral' : balance < 0 ? 'out' : 'in'}
-        note={mesActual ? <IngresosGastos ingresos={ingresosMes} gastos={gastosMes} previo={previo} /> : `${mesNombre} aún no está creado`}
+        note={mesActual ? <><IngresosGastos ingresos={ingresosMes} gastos={gastosMes} previo={previo} />{arrastre && <span className="block mt-1">{arrastre}</span>}</> : `${mesNombre} aún no está creado`}
         href={`/hogar/mes/${elegido.anio}/${elegido.mes}`}
         stats={[
           { label: 'Previsto', value: formatEUR(presupuestoTotal), tone: 'out', sub: `${presupuestoConceptos} conceptos al mes`, href: '/hogar/previsto' },

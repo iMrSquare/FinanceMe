@@ -678,6 +678,13 @@ select.fm-input {
 @media (min-width: 1280px) { .fm-summary-stats { display: contents; } }
 .fm-stat { padding: 16px 12px; border-right: 1px solid var(--divider); min-width: 0; }
 .fm-stat:last-child { border-right: 0; }
+/* Cinco cifras (el Mes con saldo arrastrado): en pantallas estrechas, 3 arriba y 2 abajo */
+@media (max-width: 1279px) {
+  .fm-summary-stats[data-n="5"] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .fm-summary-stats[data-n="5"] > .fm-stat { grid-column: span 2; }
+  .fm-summary-stats[data-n="5"] > .fm-stat:nth-child(n+4) { grid-column: span 3; border-top: 1px solid var(--divider); }
+  .fm-summary-stats[data-n="5"] > .fm-stat:nth-child(3) { border-right: 0; }
+}
 @media (min-width: 768px) { .fm-stat { padding: 24px 20px; } }
 .fm-label-sm { font-size: 14px; color: var(--text-muted); margin: 0 0 4px; }
 .fm-big { font-size: 32px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; margin: 0; white-space: nowrap; }

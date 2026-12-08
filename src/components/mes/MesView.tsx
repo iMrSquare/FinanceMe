@@ -14,6 +14,7 @@ import Switch from '@/components/ui/Switch';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { BankChip, CategoryBadge } from '@/components/ui/Chips';
 import { EmptyState } from '@/components/ui/Feedback';
+import { notaArrastre } from '@/lib/arrastre';
 import { formatEUR, formatFechaCorta } from '@/lib/format';
 import Link from 'next/link';
 import RegistroBadge from '@/components/registros/RegistroBadge';
@@ -144,6 +145,13 @@ interface Props {
 }
 
 /** Frase bajo «Queda en cuenta»: qué ha pasado con el dinero del mes */
+const MESES_ARR = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+/** «noviembre» a partir del título del mes («Diciembre 2026») */
+function mesAnteriorDe(titulo: string): string {
+  const i = MESES_ARR.indexOf(titulo.split(' ')[0]?.toLowerCase() ?? '');
+  return i < 0 ? 'el mes anterior' : MESES_ARR[(i + 11) % 12];
+}
+
 function notaAhorro(balance: number, aportado: number, retirado: number, queda: number): string {
   const partes: string[] = [];
   if (balance < 0) {
@@ -194,6 +202,7 @@ export default function MesView(p: Props) {
   const quedaMes = balance - (ahorro?.neto ?? 0);
   const queda = saldoAnterior + quedaMes;
   const conAnterior = Math.abs(saldoAnterior) >= 0.005;
+  const mesAnt = mesAnteriorDe(p.titulo);
   const nota = ahorro ? notaAhorro(balance, ahorro.aportado, ahorro.retirado, quedaMes) : '';
 
   return (
@@ -232,15 +241,20 @@ export default function MesView(p: Props) {
           label="Queda en cuenta"
           value={formatEUR(queda, { signo: true })}
           tone={queda > 0.005 ? 'in' : queda < -0.005 ? 'out' : 'neutral'}
-          note={conAnterior ? `${nota}; ${saldoAnterior > 0 ? 'más' : 'menos'} ${formatEUR(Math.abs(saldoAnterior))} del mes anterior` : nota}
+          note={conAnterior ? notaArrastre(quedaMes, saldoAnterior, mesAnt) : nota}
           stats={[
-            ...(conAnterior ? [{ label: 'Saldo del mes anterior', value: formatEUR(saldoAnterior, { signo: true }), tone: (saldoAnterior < 0 ? 'out' : 'in') as 'out' | 'in',
-              sub: saldoAnterior > 0 ? 'Lo que se dejó en cuenta' : 'Déficit sin cubrir' }] : []),
             { label: 'Ingresos', value: formatEUR(totalIngresos), tone: 'in', sub: `${p.ingresos.length} entrada${p.ingresos.length !== 1 ? 's' : ''}` },
             { label: 'Gastos', value: formatEUR(totalGastos), tone: 'out', sub: `${p.gastos.length} concepto${p.gastos.length !== 1 ? 's' : ''}${p.gastos.length ? ` · ${cobrados} ya ${cobrados !== 1 ? 'han' : 'ha'} venido` : ''}` },
             { label: 'Ahorro neto', value: formatEUR(ahorro.neto, { signo: ahorro.neto !== 0 }), tone: ahorro.neto < 0 ? 'out' : 'saving',
               sub: !(ahorro.aportado || ahorro.retirado) ? 'Sin movimientos en huchas'
                 : `${formatEUR(ahorro.aportado)} aportado · ${formatEUR(ahorro.retirado)} retirado${ahorro.nPendientes ? ` · ${formatEUR(ahorro.pendiente)} pendiente` : ''}` },
+            // Con saldo arrastrado, el resultado de este mes y lo que viene del anterior van por separado
+            ...(conAnterior ? [
+              { label: 'Resultado del mes', value: formatEUR(quedaMes, { signo: true }), tone: (quedaMes < -0.005 ? 'out' : quedaMes > 0.005 ? 'in' : 'neutral') as 'out' | 'in' | 'neutral',
+                sub: 'Solo este mes: ingresos − gastos − ahorro' },
+              { label: `De ${mesAnt}`, value: formatEUR(saldoAnterior, { signo: true }), tone: (saldoAnterior < 0 ? 'out' : 'in') as 'out' | 'in',
+                sub: saldoAnterior > 0 ? 'Lo que dejaste en cuenta' : 'Déficit sin cubrir' },
+            ] : []),
           ]}
         />
       ) : (

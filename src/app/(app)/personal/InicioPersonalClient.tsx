@@ -1,4 +1,5 @@
 'use client';
+import { nombreMesAnterior, notaArrastre } from '@/lib/arrastre';
 import { useEffect, useState } from 'react';
 import { billingDayInMonth } from '@/lib/billing';
 import { importeVirtualRecurrentes, totalMensualRecurrentes, vigenteEn, vigentes, type RecurrentesConfig } from '@/lib/recurrentes';
@@ -69,6 +70,9 @@ export default function InicioPersonalClient({ elegido, actual: mesHoy, opciones
   // Lo que queda en cuenta: el ahorro neto del mes sale de la cuenta, pero no es un gasto
   // (más lo que se dejó en cuenta al cerrar el mes anterior)
   const balance = (actual?.saldoAnterior ?? 0) + ingresosMes - gastosMes - (actual?.ahorroNeto ?? 0);
+  // Con saldo arrastrado del mes anterior, se explica por qué no coincide con ingresos − gastos
+  const saldoAnterior = actual?.saldoAnterior ?? 0;
+  const arrastre = Math.abs(saldoAnterior) >= 0.005 ? notaArrastre(balance - saldoAnterior, saldoAnterior, nombreMesAnterior(elegido.mes)) : null;
   const hayMovimientos = ingresosMes > 0 || gastosMes > 0 || !!actual?.ahorroNeto;
 
   // Previsto mensual: fijos + recurrentes (el ahorro no es un gasto)
@@ -113,7 +117,7 @@ export default function InicioPersonalClient({ elegido, actual: mesHoy, opciones
         label={`Queda en cuenta en ${mesNombre.toLowerCase()}`}
         value={loading ? '—' : formatEUR(balance, { signo: balance !== 0 })}
         tone={!hayMovimientos || loading ? 'neutral' : balance < 0 ? 'out' : 'in'}
-        note={loading ? 'Cargando…' : hayMovimientos ? <IngresosGastos ingresos={ingresosMes} gastos={gastosMes} previo={previo} /> : enCurso ? 'Aún no hay movimientos este mes' : `Sin movimientos en ${mesNombre.toLowerCase()}`}
+        note={loading ? 'Cargando…' : hayMovimientos ? <><IngresosGastos ingresos={ingresosMes} gastos={gastosMes} previo={previo} />{arrastre && <span className="block mt-1">{arrastre}</span>}</> : enCurso ? 'Aún no hay movimientos este mes' : `Sin movimientos en ${mesNombre.toLowerCase()}`}
         href={`/personal/mes/${elegido.anio}/${elegido.mes}`}
         stats={[
           { label: 'Previsto', value: v(formatEUR(presupuestoTotal)), tone: 'out', sub: `${presupuestoConceptos} conceptos al mes`, href: '/personal/previsto' },

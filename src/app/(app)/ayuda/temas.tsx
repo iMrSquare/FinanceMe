@@ -201,7 +201,7 @@ export const GRUPOS: Grupo[] = [
             parrafos: [
               '**Queda en cuenta** = saldo del mes anterior + ingresos − gastos − ahorro neto. El ahorro no es un gasto: es dinero que pasa de tu cuenta a tus huchas.',
               'Cuando acaba un mes, la tarjeta **«Cierra…»** del menú lateral te recuerda cerrarlo. Al cerrarlo decides qué hacer con lo que sobró: **dejarlo en cuenta** (lo que sale elegido) o mandarlo **a huchas**, repartiéndolo entre varias si quieres con **Añadir otra hucha**.',
-              'Lo que se queda en cuenta aparece en el mes siguiente como **«Saldo del mes anterior»**. Si el mes acabó en negativo, puedes cubrirlo retirando de una o varias huchas.',
+              'Lo que se queda en cuenta pasa al mes siguiente. No es un ingreso ni cambia el saldo de tus cuentas (ese dinero ya estaba en ellas): solo se suma a lo que **queda en cuenta**. En el Mes lo ves aparte: **Resultado del mes** es solo ese mes (ingresos − gastos − ahorro) y la cifra **De noviembre** (o del mes que toque) es lo que arrastras; las dos juntas dan lo que queda en cuenta. Al cerrar, se decide sobre el total. Si el mes acabó en negativo, puedes cubrirlo retirando de una o varias huchas.',
             ],
           },
         ],
