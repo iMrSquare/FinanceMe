@@ -28,9 +28,41 @@ const TIPO_META: Record<Tipo, { color: string; Icon: LucideIcon }> = {
 
 const RELEASES: Release[] = [
   {
-    version: 'v0.2.0',
+    version: 'v0.2.1',
     fecha: '8 de diciembre de 2026',
     destacado: true,
+    intro: 'Un Resumen más útil, el cierre del mes repartido entre varias huchas y muchos retoques en Cuentas, Hogar y el Previsto.',
+    grupos: [
+      {
+        tipo: 'Novedades',
+        items: [
+          'Resumen con tarjetas nuevas: dinero en cuentas, ingresos y gastos frente al mes anterior, presupuesto, ahorro frente a lo previsto y, en Hogar, la aportación de cada persona.',
+          'Al cerrar el mes, lo que sobra se puede repartir entre varias huchas. Por defecto se deja en cuenta.',
+          '«Ingreso que inicia el mes»: desde la cuenta principal, también en Hogar.',
+          'Presupuesto creado con la media de los últimos 6 meses (o 3).',
+          'Fecha en los ingresos fijos del Previsto, y fecha y cuenta en las aportaciones del Mes de Hogar.',
+        ],
+      },
+      {
+        tipo: 'Mejoras',
+        items: [
+          'El Mes separa el resultado del mes de lo que viene del mes anterior.',
+          'Cuentas: filtro de periodo arriba y el concepto se abre al tocarlo.',
+          'Huchas con iconos de la misma biblioteca que las categorías.',
+          'Avisos explica en escritorio por qué sale el número del menú.',
+          'La IA puede cambiar la categoría de gastos de meses bloqueados.',
+          'Ayuda al día, «Por dónde empezar» en el orden recomendado y tutorial con colores neutros.',
+        ],
+      },
+      {
+        tipo: 'Correcciones',
+        items: ['Estadísticas ya no muestra dos barras de desplazamiento.'],
+      },
+    ],
+  },
+  {
+    version: 'v0.2.0',
+    fecha: '8 de diciembre de 2026',
     intro: 'Cuentas con su saldo, importación de extractos desde cada cuenta, Presupuesto por categoría y el Previsto. Todo en Personal y en Hogar.',
     grupos: [
       {
