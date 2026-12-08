@@ -2,9 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { requireSession, canEdit } from '@/lib/auth';
 import { getMesActual, getCierrePendiente, isHogarActivated, HOGAR } from '@/lib/db';
 import { getProximosPagos, toISODate } from '@/lib/avisos';
-
-/** Pagos que se cobran en esta ventana de días cuentan como aviso en el menú */
-const DIAS_AVISO = 7;
+import { DIAS_AVISO } from '@/lib/constants';
 
 /** Avisos y cierre pendiente para el menú lateral de escritorio */
 export async function GET(req: NextRequest) {
