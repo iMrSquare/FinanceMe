@@ -360,8 +360,8 @@ export default function MesView(p: Props) {
         )}
       </Section>
 
-      {/* En pantallas anchas, Ingresos y Huchas lado a lado, mitad y mitad (antes no cabe la tabla de Huchas) */}
-      <div className={p.huchas ? 'min-[1400px]:grid min-[1400px]:grid-cols-2 min-[1400px]:gap-6' : undefined}>
+      {/* Ingresos y Huchas lado a lado solo cuando cada mitad tiene sitio para su tabla (si no, uno debajo del otro) */}
+      <div className={p.huchas ? 'fm-par' : undefined}><div className="fm-par-in">
       <Section id="sec-ingresos" title="Ingresos" count={p.ingresos.length} total={formatEUR(totalIngresos)} tone="in" toneTotal className={p.huchas ? 'fm-cq' : ''}
         actions={puedeEditar ? <Button size="sm" variant="add" icon={<PlusIcon />} onClick={p.onAddIngreso} compactOnMobile>Añadir</Button> : undefined}>
         {p.ingresos.length === 0 ? (
@@ -429,7 +429,7 @@ export default function MesView(p: Props) {
         <HuchasMesSection movimientos={p.huchas.movimientos} hayHuchas={p.huchas.hayHuchas} puedeEditar={puedeEditar}
           onAportar={p.huchas.onAportar} onRetirar={p.huchas.onRetirar} onEdit={p.huchas.onEdit} onDelete={p.huchas.onDelete} onToggleHecho={p.huchas.onToggleHecho} huchasHref={p.huchas.huchasHref} />
       )}
-      </div>
+      </div></div>
 
       {eliminar === 'aviso' && (
         <ConfirmDialog message={`¿Eliminar ${p.titulo}?`} confirmLabel="Continuar"

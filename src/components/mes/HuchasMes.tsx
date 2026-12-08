@@ -244,7 +244,7 @@ export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAporta
                 <>
                   <span className="fm-list-body">
                     <span className="fm-list-title-row">
-                      <span className="fm-list-title inline-flex items-center gap-1.5"><HuchaIcono icono={m.hucha_icono} />{m.hucha_nombre}</span>
+                      <span className="fm-list-title fm-list-title-icono"><HuchaIcono icono={m.hucha_icono} /><span className="truncate">{m.hucha_nombre}</span></span>
                       <HechoCheck m={m} onToggle={toggle(m)} />
                     </span>
                     <span className="fm-list-meta">

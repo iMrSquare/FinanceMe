@@ -61,10 +61,10 @@ export default function TarjetasResumen(p: Props) {
           : `Hoy, en ${cuentas.n} cuenta${cuentas.n !== 1 ? 's' : ''}. No hay nada pendiente`}
       href={`${base}/cuentas`}
       stats={[
-        { label: `Ingresos de ${p.mesNombre}`, value: vm(formatEUR(p.ingresos)), tone: 'in', href: mesHref,
+        { label: 'Ingresos', value: vm(formatEUR(p.ingresos)), tone: 'in', href: mesHref,
           extra: hayFrente ? frente(p.previo?.ingresos, p.ingresos, true) : undefined,
           sub: !p.hayMes ? 'Mes sin crear' : p.ingresosSub ?? (p.ingresos > 0 ? 'Lo que ha entrado' : 'Sin ingresos') },
-        { label: `Gastos de ${p.mesNombre}`, value: vm(formatEUR(p.gastos)), tone: 'out', href: mesHref,
+        { label: 'Gastos', value: vm(formatEUR(p.gastos)), tone: 'out', href: mesHref,
           extra: hayFrente ? frente(p.previo?.gastos, p.gastos) : undefined,
           sub: !p.hayMes ? 'Mes sin crear' : p.porVenir >= 0.005 ? `${formatEUR(p.porVenir)} aún por venir` : p.gastos > 0 ? 'Todo ha venido' : 'Sin gastos' },
         pres
@@ -72,7 +72,7 @@ export default function TarjetasResumen(p: Props) {
               href: `${base}/presupuesto`,
               sub: `de ${formatEUR(pres.limite)} · ${pres.pasadas ? `${pres.pasadas} categoría${pres.pasadas !== 1 ? 's' : ''} pasada${pres.pasadas !== 1 ? 's' : ''}` : 'todo dentro del límite'}` }
           : { label: 'Presupuesto', value: '—', href: `${base}/presupuesto`, sub: p.cargando ? '' : `Sin presupuesto en ${p.mesNombre}: créalo` },
-        { label: `Ahorro de ${p.mesNombre}`, value: vm(formatEUR(ahorroHecho)), tone: 'saving', href: mesHref,
+        { label: 'Ahorro del mes', value: vm(formatEUR(ahorroHecho)), tone: 'saving', href: mesHref,
           barra: p.hayMes && p.ahorro.pendiente >= 0.005 ? ahorroHecho / ahorroPlan : undefined,
           sub: !p.hayMes ? 'Mes sin crear' : junta(
             p.ahorro.pendiente >= 0.005 ? `de ${formatEUR(ahorroPlan)} previsto` : ahorroHecho > 0 ? 'Aportado a huchas' : 'Sin aportaciones',
