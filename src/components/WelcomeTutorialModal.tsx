@@ -5,7 +5,7 @@ import type { SessionUser } from '@/lib/auth-edge';
 import Modal from './ui/Modal';
 import Button from './ui/Button';
 import Logo from './Logo';
-import { CalendarIcon, GridIcon, ReceiptIcon, ModulesIcon, BellIcon, HomeIcon, SettingsIcon } from './icons';
+import { CalendarIcon, GridIcon, ModulesIcon, BellIcon, BankIcon, SettingsIcon } from './icons';
 import { useAppearance, ThemePicker, ColorModePicker, ModoInicioPicker } from './AppearanceControls';
 
 interface Props {
@@ -21,11 +21,11 @@ function PasoBienvenida({ nombre }: { nombre: string }) {
     <div className="text-center py-2">
       <Logo className="w-16 h-16 mx-auto" />
       <p className="text-[15px] mt-4 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-        Hola, {nombre.split(' ')[0]}. FinanceMe te ayuda a llevar tus cuentas del mes: qué gastas, en qué y cuánto ahorras.
+        Hola, {nombre.split(' ')[0]}. FinanceMe te ayuda a ver en qué se va tu dinero cada mes y cuánto ahorras.
       </p>
       <p className="text-sm mt-4 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-        Primero dejaremos a tu gusto tu perfil y cómo se ve la aplicación. Después te enseñamos, una a una, las partes básicas.
-        Son un par de minutos y puedes saltarlo cuando quieras.
+        Tiene dos espacios: <strong className="font-semibold">Personal</strong>, solo tuyo, y <strong className="font-semibold">Hogar</strong>, compartido para los gastos de casa.
+        Cambias entre ellos en el menú. Son dos minutos y puedes saltarlo cuando quieras.
       </p>
     </div>
   );
@@ -71,7 +71,7 @@ function PasoAvatar({ session }: { session: SessionUser }) {
   return (
     <div className="flex flex-col items-center text-center py-2">
       <p className="text-sm mb-5" style={{ color: 'var(--text-secondary)' }}>
-        Aparece en el menú y ayuda a distinguir a cada persona si compartís el Hogar.
+        Aparece en el menú y distingue a cada persona en el Hogar.
       </p>
       {url ? (
         // eslint-disable-next-line @next/next/no-img-element
@@ -87,7 +87,7 @@ function PasoAvatar({ session }: { session: SessionUser }) {
       </div>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={subir} aria-label="Foto de perfil" />
       <p className="text-[13px] mt-3 min-h-5" role="status" style={{ color: error ? 'var(--money-out)' : 'var(--text-muted)' }}>
-        {error || (estado === 'ok' ? 'Foto guardada.' : 'Opcional: puedes hacerlo más tarde en Configuración › Perfil.')}
+        {error || (estado === 'ok' ? 'Foto guardada.' : 'Opcional: también en Configuración › Perfil.')}
       </p>
     </div>
   );
@@ -97,7 +97,7 @@ function PasoApariencia({ session, hogarDisponible }: { session: SessionUser; ho
   const a = useAppearance(session);
   return (
     <div className="space-y-5">
-      <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Los cambios se aplican al momento. Podrás ajustarlos cuando quieras en Configuración › Tema.</p>
+      <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Se aplica al momento. Puedes cambiarlo en Configuración › Tema.</p>
       <div>
         <p id="tut-tema" className="fm-label">Tema</p>
         <ThemePicker a={a} labelId="tut-tema" />
@@ -131,6 +131,22 @@ function PasoParte({ icon, donde, children }: { icon: ReactNode; donde: string; 
   );
 }
 
+/** Lista corta de secciones con su icono */
+function PasoLista({ items }: { items: { icon: ReactNode; nombre: string; texto: string }[] }) {
+  return (
+    <ul className="space-y-3 py-1">
+      {items.map(it => (
+        <li key={it.nombre} className="flex items-start gap-3">
+          <span className="fm-caticon shrink-0" style={{ ['--fm-c' as string]: 'var(--accent-mode)' }} aria-hidden="true">{it.icon}</span>
+          <p className="text-[15px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+            <strong className="font-semibold" style={{ color: 'var(--text-primary)' }}>{it.nombre}</strong>: {it.texto}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 interface Paso { titulo: string; contenido: ReactNode }
 
 export default function WelcomeTutorialModal({ session, hogarDisponible, onClose }: Props) {
@@ -144,70 +160,33 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
     { titulo: 'Tu foto de perfil', contenido: <PasoAvatar session={session} /> },
     { titulo: 'Elige cómo se ve', contenido: <PasoApariencia session={session} hogarDisponible={hogarDisponible} /> },
     {
-      titulo: 'Personal y Hogar',
+      titulo: 'Prepara la base',
       contenido: (
-        <PasoParte icon={<HomeIcon />} donde="Selector en el menú lateral · en el móvil, tocando tu avatar">
-          <p>La aplicación tiene dos espacios con las mismas secciones. <strong>Personal</strong> es solo tuyo: nadie más ve tus datos.</p>
-          <p><strong>Hogar</strong> es compartido por todos los usuarios para los gastos de la casa. Lo activa un administrador, y cada persona puede editar o solo consultar según su rol.</p>
-          <p>Cada espacio tiene su color, así siempre sabes en cuál estás.</p>
+        <PasoParte icon={<BankIcon />} donde="Ajustes › Cuentas y Categorías · Menú › Previsto">
+          <p><strong>Cuentas</strong>: tus bancos, con su saldo. Pasar dinero de una a otra es una transferencia, no un gasto.</p>
+          <p><strong>Categorías</strong>: en qué gastas (súper, coche, ocio…).</p>
+          <p><strong>Previsto</strong>: lo que entra y sale cada mes sin falta (nómina, alquiler, seguros) y lo que quieres ahorrar.</p>
         </PasoParte>
       ),
     },
     {
-      titulo: 'Previsto',
-      contenido: (
-        <PasoParte icon={<ReceiptIcon />} donde="Menú › Previsto">
-          <p>Es la base de todo: tus <strong>ingresos</strong> y <strong>gastos fijos</strong> de cada mes (alquiler, nómina, seguros…), con su día de cobro, y el <strong>ahorro previsto</strong> para cada hucha.</p>
-          <p>Antes de añadirlos, crea tus <strong>categorías</strong> en Ajustes › Categorías y tus <strong>cuentas</strong> en Ajustes › Cuentas. Cada categoría lleva un icono y un color que verás en toda la app.</p>
-        </PasoParte>
-      ),
-    },
-    {
-      titulo: 'Mes',
+      titulo: 'El Mes',
       contenido: (
         <PasoParte icon={<CalendarIcon />} donde="Menú › Mes">
-          <p>Al crear un mes puedes <strong>importar el Previsto</strong>: se rellena solo con tus fijos, tus recurrentes y el ahorro previsto.</p>
-          <p>Apuntas cada gasto con su fecha, categoría y banco, y marcas el <strong>check</strong> cuando ya ha venido. Desde cada <strong>cuenta</strong> puedes importar el extracto del banco y lo apunta por ti en el mes que toca.</p>
-          <p>En el bloque <strong>Huchas</strong> apuntas lo que apartas o retiras. Toca cualquier línea para cambiarla o borrarla.</p>
+          <p>Cada mes empieza con tu Previsto ya apuntado. Lo demás lo añades a mano o, más fácil, <strong>importando el extracto del banco</strong> desde cada cuenta: lo reparte en su mes y recuerda cómo clasificaste cada movimiento.</p>
+          <p>Lo que apartas va a tus <strong>huchas</strong>: el ahorro no cuenta como gasto.</p>
         </PasoParte>
       ),
     },
     {
-      titulo: 'Módulos',
+      titulo: 'Y además',
       contenido: (
-        <PasoParte icon={<ModulesIcon />} donde="Menú › Módulos">
-          <p><strong>Huchas</strong>: tu dinero apartado, con su saldo y un objetivo opcional. Con el botón de <strong>movimientos</strong> de cada hucha ves, añades, cambias o borras sus aportaciones y retiradas de cualquier mes, también de los ya cerrados (con aviso).</p>
-          <p><strong>Recurrentes</strong>: pagos de cada mes, cada 2 meses, trimestre o año, y los que terminan en una fecha, como un préstamo. Aparecen solos en el Previsto y en el Mes.</p>
-          <p>En Hogar hay además <strong>Suministros</strong>, con las facturas de luz y agua: crea un recurrente con la categoría Luz o Agua y la factura real completa ese gasto en el Mes.</p>
-        </PasoParte>
-      ),
-    },
-    {
-      titulo: 'Avisos',
-      contenido: (
-        <PasoParte icon={<BellIcon />} donde="Menú › Avisos">
-          <p>Los <strong>próximos pagos</strong> de este mes y del siguiente, sacados del Previsto y de Recurrentes.</p>
-          <p>Activa las <strong>notificaciones</strong> y te avisamos en este dispositivo la víspera y el mismo día de cada pago.</p>
-        </PasoParte>
-      ),
-    },
-    {
-      titulo: 'Conecta tu IA',
-      contenido: (
-        <PasoParte icon={<SettingsIcon />} donde="Configuración › Integraciones">
-          <p>Conecta <strong>Claude</strong>, ChatGPT u otra IA compatible para preguntarle por tus finanzas o pedirle que apunte cosas por ti.</p>
-          <p>En claude.ai, ve a <strong>Plugins › Añadir › Añadir conector personalizado</strong> y pega la dirección que verás en Integraciones.</p>
-          <p>Tú eliges qué puede hacer: <strong>solo consultar</strong>, <strong>consultar y añadir</strong>, o también <strong>editar y eliminar</strong>.</p>
-        </PasoParte>
-      ),
-    },
-    {
-      titulo: 'Resumen y Estadísticas',
-      contenido: (
-        <PasoParte icon={<GridIcon />} donde="Menú › Resumen · en el móvil, el botón central">
-          <p>El <strong>Resumen</strong> es tu portada: balance del mes, calendario de pagos, ahorro y las categorías en las que más gastas.</p>
-          <p>Desde ahí entras en <strong>Estadísticas</strong> para ver cómo evolucionan tus gastos, filtrando por periodo y categoría.</p>
-        </PasoParte>
+        <PasoLista items={[
+          { icon: <ModulesIcon />, nombre: 'Módulos', texto: 'Presupuesto por categoría, Huchas, Recurrentes y, en Hogar, Suministros.' },
+          { icon: <GridIcon />, nombre: 'Resumen y Estadísticas', texto: 'cómo va el mes y en qué gastas más.' },
+          { icon: <BellIcon />, nombre: 'Avisos', texto: 'los próximos pagos, con notificaciones si las activas.' },
+          { icon: <SettingsIcon />, nombre: 'Integraciones', texto: 'conecta Claude u otra IA para preguntarle o que apunte por ti.' },
+        ]} />
       ),
     },
     {
@@ -218,7 +197,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
           </span>
           <p className="text-[15px] mt-4 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            Te recomendamos empezar por el Previsto. Puedes volver a ver esta guía cuando quieras desde Ayuda.
+            Empieza por tus cuentas. Tienes esta guía y mucho más en Ayuda.
           </p>
         </div>
       ),
@@ -235,7 +214,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
 
   function empezar() {
     onClose();
-    router.push('/personal/previsto');
+    router.push('/personal/cuentas');
   }
 
   return (
@@ -244,7 +223,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
         <>
           {i > 0 && <Button onClick={() => setI(i - 1)}>Atrás</Button>}
           {ultimo
-            ? <Button variant="primary" onClick={empezar}>Ir al Previsto</Button>
+            ? <Button variant="primary" onClick={empezar}>Ir a Cuentas</Button>
             : <Button variant="primary" onClick={() => setI(i + 1)}>{i === 0 ? 'Empezar' : 'Siguiente'}</Button>}
         </>
       }>
