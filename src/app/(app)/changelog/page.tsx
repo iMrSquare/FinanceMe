@@ -28,9 +28,39 @@ const TIPO_META: Record<Tipo, { color: string; Icon: LucideIcon }> = {
 
 const RELEASES: Release[] = [
   {
-    version: 'v0.2.1',
+    version: 'v0.2.2',
     fecha: '8 de diciembre de 2026',
     destacado: true,
+    intro: 'La IA gestiona por completo los gastos, ingresos y huchas de cada mes, y el Mes y el Resumen se ven mejor en escritorio.',
+    grupos: [
+      {
+        tipo: 'Novedades',
+        items: [
+          'La IA ve, crea, cambia y borra gastos, ingresos y movimientos de huchas con todos sus campos: cuenta, fecha, mes, categoría, concepto y si ya se ha cobrado o hecho.',
+          'La IA puede dividir un ingreso entre varias cuentas y bloquear o desbloquear meses, siempre con tu permiso y sin deshacer lo decidido al cerrarlos.',
+          'Nuevas búsquedas para la IA: ingresos y movimientos de cada hucha.',
+        ],
+      },
+      {
+        tipo: 'Mejoras',
+        items: [
+          'Ingresos y Huchas del Mes solo van lado a lado cuando caben como tabla.',
+          'El Resumen pone seis cifras en dos filas en pantallas medianas y los porcentajes ya no se parten.',
+          'La lista de ingresos del Mes en el móvil enseña la cuenta.',
+        ],
+      },
+      {
+        tipo: 'Correcciones',
+        items: [
+          'El icono de la hucha sale junto a su nombre en la lista del Mes.',
+          'La IA comprueba que la cuenta de un gasto existe y no deja retirar de una hucha más de lo que tiene.',
+        ],
+      },
+    ],
+  },
+  {
+    version: 'v0.2.1',
+    fecha: '8 de diciembre de 2026',
     intro: 'Un Resumen más útil, el cierre del mes repartido entre varias huchas y muchos retoques en Cuentas, Hogar y el Previsto.',
     grupos: [
       {
