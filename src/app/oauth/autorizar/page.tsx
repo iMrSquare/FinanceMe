@@ -56,7 +56,7 @@ export default async function AutorizarPage({ searchParams }: { searchParams: Pr
                 </label>
                 <label className="fm-integ-opcion">
                   <input type="radio" name="permiso" value="editar" defaultChecked={v.peticion.pideEdicion} />
-                  <span><strong>Añadir, editar y eliminar</strong><br /><span style={{ color: 'var(--text-muted)' }}>Además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos, y las reglas de importación.</span></span>
+                  <span><strong>Añadir, editar y eliminar</strong><br /><span style={{ color: 'var(--text-muted)' }}>Además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos (concepto, cuenta, fecha o mes), y las reglas de importación.</span></span>
                 </label>
               </fieldset>
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>

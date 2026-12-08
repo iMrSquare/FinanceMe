@@ -374,8 +374,8 @@ export const GRUPOS: Grupo[] = [
             titulo: 'Permisos',
             lista: [
               '**Solo consultar**: lee meses, gastos, cuentas y sus saldos, huchas, recurrentes, el presupuesto, las estadísticas y las reglas de importación.',
-              '**Consultar y añadir**: además apunta gastos, ingresos, transferencias entre cuentas y movimientos de huchas, e **importa extractos**: pásale el fichero del banco, te enseña lo que propone para cada movimiento y lo importa con lo que le corrijas, como el asistente de la cuenta.',
-              '**Añadir, editar y eliminar**: además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos, cambia la **categoría** de gastos antiguos aunque su mes esté bloqueado, pone el presupuesto de cada categoría y crea, cambia u olvida las **reglas de importación** (lo que se recuerda de cada movimiento del banco).',
+              '**Consultar y añadir**: además apunta gastos, ingresos, transferencias entre cuentas y movimientos de huchas, en Personal y en Hogar, con su cuenta, su fecha y el mes que le digas, e **importa extractos**: pásale el fichero del banco, te enseña lo que propone para cada movimiento y lo importa con lo que le corrijas, como el asistente de la cuenta.',
+              '**Añadir, editar y eliminar**: además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos (el concepto, el importe, la **cuenta**, la **fecha** o el mes al que pertenecen, y si una aportación a una hucha ya está hecha), cambia la **categoría** de gastos antiguos aunque su mes esté bloqueado, pone el presupuesto de cada categoría y crea, cambia u olvida las **reglas de importación** (lo que se recuerda de cada movimiento del banco).',
               'En Hogar solo puede cambiar datos si tu usuario es editor o administrador. Revoca una clave o desconecta una aplicación cuando quieras.',
             ],
           },

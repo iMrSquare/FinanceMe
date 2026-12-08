@@ -2,7 +2,7 @@ import {
   getDb, getMes, getMeses, getGastos, getIngresos, getPrestamos, getMovimientosMes, getHuchas,
   getCategorias, getPersonalCategorias, getPersonalMes, getPersonalMeses,
   getPersonalGastosMes, getPersonalIngresosMes, getEstadisticasGastos, getPersonalEstadisticas,
-  createMovimiento, updateMovimiento, deleteMovimiento, getMovimiento, getHucha, isMesBloqueado, isPersonalMesBloqueado,
+  createMovimiento, updateMovimiento, deleteMovimiento, getMovimiento, setMovimientoHecho, getHucha, isMesBloqueado, isPersonalMesBloqueado,
   isHogarActivated, getNombreMes, getHogarRecurrentes, getPersonalSuscripciones, type Ambito, type DbUser,
 } from './db';
 import { getResumenCuentas, getCuentaDetalle, validarTransferencia, createTransferencia } from './cuentas';
@@ -52,6 +52,10 @@ interface Herramienta {
 interface Contexto { user: DbUser; permiso: Permiso }
 
 const ID = { type: 'integer', description: 'Id de la línea (lo devuelven resumen_mes y buscar_gastos)' };
+const MES_DESTINO = {
+  type: 'string', description: 'YYYY-MM: mes donde se apunta, si no es el de la fecha (p. ej. la nómina de finales de noviembre que empieza diciembre)',
+};
+const CUENTA = { type: ['integer', 'string'], description: 'Id o nombre de la cuenta (de listar_cuentas)' };
 
 /** El extracto: los movimientos ya leídos o el fichero tal cual (CSV, XLS o XLSX de Revolut, BBVA, Cajamar u otro banco) */
 const ENTRADA_EXTRACTO = {
@@ -174,13 +178,14 @@ const HERRAMIENTAS: Herramienta[] = [
   },
   {
     name: 'anadir_gasto', title: 'Apuntar un gasto', nivel: 1,
-    description: 'Apunta un gasto en el mes de su fecha. El mes tiene que existir y no estar bloqueado. Usa una categoría de listar_categorias.',
+    description: 'Apunta un gasto en el mes de su fecha (o en el que digas con mes). El mes tiene que existir y no estar bloqueado. Usa una categoría de listar_categorias.',
     inputSchema: {
       type: 'object', required: ['concepto', 'importe'], properties: {
         ambito: AMBITO,
         concepto: { type: 'string' },
         importe: { type: 'number', exclusiveMinimum: 0, description: 'Importe en euros, en positivo' },
         fecha: FECHA,
+        mes: MES_DESTINO,
         categoria: { type: 'string' },
         banco: { type: 'string' },
         comentario: { type: 'string' },
@@ -191,13 +196,15 @@ const HERRAMIENTAS: Herramienta[] = [
   },
   {
     name: 'anadir_ingreso', title: 'Apuntar un ingreso', nivel: 1,
-    description: 'Apunta un ingreso en el mes de su fecha. En Hogar, el concepto es quién aporta. El mes tiene que existir y no estar bloqueado.',
+    description: 'Apunta un ingreso en el mes de su fecha (o en el que digas con mes), en una cuenta. En Hogar, el concepto es quién aporta. El mes tiene que existir y no estar bloqueado.',
     inputSchema: {
       type: 'object', required: ['concepto', 'importe'], properties: {
         ambito: AMBITO,
         concepto: { type: 'string' },
         importe: { type: 'number', exclusiveMinimum: 0 },
         fecha: FECHA,
+        mes: MES_DESTINO,
+        cuenta: { ...CUENTA, description: 'Id o nombre de la cuenta donde entra (de listar_cuentas). Por defecto, la principal.' },
         comentario: { type: 'string' },
       },
     },
@@ -205,7 +212,8 @@ const HERRAMIENTAS: Herramienta[] = [
   },
   {
     name: 'mover_hucha', title: 'Aportar o retirar de una hucha', nivel: 1,
-    description: 'Apunta una aportación a una hucha o una retirada, en el mes de su fecha. La hucha se indica por id o por nombre (de listar_huchas).',
+    description: 'Apunta una aportación a una hucha o una retirada, en el mes de su fecha (o en el que digas con mes). La hucha se indica por id o por nombre (de listar_huchas). '
+      + 'El comentario es su concepto en el Mes.',
     inputSchema: {
       type: 'object', required: ['hucha', 'tipo', 'importe'], properties: {
         ambito: AMBITO,
@@ -213,7 +221,10 @@ const HERRAMIENTAS: Herramienta[] = [
         tipo: { type: 'string', enum: ['aportar', 'retirar'] },
         importe: { type: 'number', exclusiveMinimum: 0 },
         fecha: FECHA,
-        comentario: { type: 'string' },
+        mes: MES_DESTINO,
+        cuenta: { ...CUENTA, description: 'Id o nombre de la cuenta de la que sale (o a la que vuelve) el dinero, si la hucha está en otra cuenta. Por defecto, la principal.' },
+        hecho: { type: 'boolean', description: 'Si el dinero ya se ha movido. Si no, queda pendiente y no cuenta en el saldo. Por defecto, sí.' },
+        comentario: { type: 'string', description: 'Concepto del movimiento' },
       },
     },
     run: moverHucha,
@@ -274,13 +285,16 @@ const HERRAMIENTAS: Herramienta[] = [
   },
   {
     name: 'editar_ingreso', title: 'Cambiar un ingreso', nivel: 2,
-    description: 'Cambia un ingreso ya apuntado (solo los campos que pases). En Hogar no hay fecha. El mes no puede estar bloqueado.',
+    description: 'Cambia un ingreso ya apuntado, en Personal o en Hogar (solo los campos que pases): concepto, importe, fecha, cuenta o comentario. '
+      + 'Para pasarlo a otro mes, usa mes. Ni su mes ni el de destino pueden estar bloqueados.',
     inputSchema: {
       type: 'object', required: ['id'], properties: {
         ambito: AMBITO, id: ID,
-        concepto: { type: 'string' },
+        concepto: { type: 'string', description: 'En Hogar, quién aporta' },
         importe: { type: 'number', exclusiveMinimum: 0 },
-        fecha: { type: 'string', description: 'YYYY-MM-DD, del mismo mes (solo Personal)' },
+        fecha: { type: 'string', description: 'YYYY-MM-DD; vacía para quitarla. No cambia el mes' },
+        mes: { type: 'string', description: 'YYYY-MM: para pasarlo a otro mes' },
+        cuenta: { ...CUENTA, description: 'Id o nombre de la cuenta donde entra (de listar_cuentas)' },
         comentario: { type: 'string' },
       },
     },
@@ -294,15 +308,20 @@ const HERRAMIENTAS: Herramienta[] = [
   },
   {
     name: 'editar_movimiento_hucha', title: 'Cambiar un movimiento de hucha', nivel: 2,
-    description: 'Cambia una aportación o retirada de una hucha (solo los campos que pases). Ninguna hucha puede quedar en negativo y el mes no puede estar bloqueado.',
+    description: 'Cambia una aportación o retirada de una hucha, en Personal o en Hogar (solo los campos que pases): hucha, tipo, importe, fecha, cuenta, '
+      + 'si ya está hecho o el comentario (su concepto). Para pasarlo a otro mes, usa mes. '
+      + 'Ninguna hucha puede quedar en negativo y ni su mes ni el de destino pueden estar bloqueados.',
     inputSchema: {
       type: 'object', required: ['id'], properties: {
         ambito: AMBITO, id: { type: 'integer', description: 'Id del movimiento (lo devuelve resumen_mes en «huchas»)' },
         hucha: { type: ['integer', 'string'], description: 'Id o nombre de la hucha, para pasarlo a otra' },
         tipo: { type: 'string', enum: ['aportar', 'retirar'] },
         importe: { type: 'number', exclusiveMinimum: 0 },
-        fecha: { type: 'string', description: 'YYYY-MM-DD' },
-        comentario: { type: 'string' },
+        fecha: { type: 'string', description: 'YYYY-MM-DD; vacía para quitarla. No cambia el mes' },
+        mes: { type: 'string', description: 'YYYY-MM: para pasarlo a otro mes' },
+        cuenta: { type: ['integer', 'string', 'null'], description: 'Id o nombre de la cuenta de la que sale el dinero (de listar_cuentas); null o vacía para la principal' },
+        hecho: { type: 'boolean', description: 'Si el dinero ya se ha movido (si no, queda pendiente)' },
+        comentario: { type: 'string', description: 'Concepto del movimiento' },
       },
     },
     run: editarMovimiento,
@@ -442,6 +461,14 @@ function fechaDe(args: Args): { fecha: string; anio: number; mes: number } {
   return { fecha: f, anio: Number(f.slice(0, 4)), mes: Number(f.slice(5, 7)) };
 }
 
+/** Fecha de un alta y su mes: el de la fecha o el que se pida con mes («YYYY-MM») */
+function fechaYMes(args: Args): { fecha: string; anio: number; mes: number } {
+  const f = fechaDe(args);
+  if (args.mes == null || args.mes === '') return f;
+  const k = ym(args.mes) ?? fallo('mes no válido: usa YYYY-MM');
+  return { fecha: f.fecha, anio: Number(k!.slice(0, 4)), mes: Number(k!.slice(5, 7)) };
+}
+
 function importeDe(v: unknown): number {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) fallo('El importe debe ser un número mayor que 0');
@@ -522,13 +549,17 @@ function resumenMes(args: Args, ctx: Contexto) {
   const m = lugar === 'hogar' ? getMes(mes, anio) : getPersonalMes(ctx.user.id, mes, anio);
   if (!m) return { mes: nombre, existe: false, aviso: 'Este mes no está creado en la aplicación' };
 
+  const cuentas = getResumenCuentas(a);
+  const nombreCuenta = (id: number | null | undefined) => (id ? cuentas.find(c => c.id === id)?.nombre ?? null : null);
+  const principal = cuentas.find(c => c.principal)?.nombre ?? null;
   const huchas = getMovimientosMes(m.id, a).map(mv => ({
     id: mv.id, hucha: mv.hucha_nombre, fecha: mv.fecha, importe: redondea(mv.importe), comentario: mv.comentario, hecho: !!mv.hecho,
+    cuenta: nombreCuenta(mv.cuenta_id) ?? (mv.hucha_cuenta_id ? principal : null),
   }));
   const ahorro = huchas.reduce((s, h) => s + h.importe, 0);
 
   if (lugar === 'hogar') {
-    const ingresos = getIngresos(m.id).map(i => ({ id: i.id, concepto: i.inquilino, importe: i.aportacion, comentario: i.comentario }));
+    const ingresos = getIngresos(m.id).map(i => ({ id: i.id, concepto: i.inquilino, fecha: i.fecha, cuenta: i.banco ?? principal, importe: i.aportacion, comentario: i.comentario }));
     const gastos = getGastos(m.id).map(g => ({ id: g.id, concepto: g.gasto, fecha: g.fecha, categoria: g.categoria, banco: g.banco, importe: g.importe, comentario: g.comentario, cobrado: !!g.cobrado }));
     const prestamos = getPrestamos(m.id).map(p => ({ id: p.id, concepto: p.gasto, fecha: p.fecha, categoria: p.categoria, banco: p.banco, importe: p.importe, comentario: p.comentario }));
     const tIng = ingresos.reduce((s, x) => s + x.importe, 0);
@@ -540,7 +571,7 @@ function resumenMes(args: Args, ctx: Contexto) {
       ingresos, gastos, prestamos, huchas,
     };
   }
-  const ingresos = getPersonalIngresosMes(ctx.user.id, anio, mes).map(i => ({ id: i.id, concepto: i.concepto, fecha: i.fecha, importe: i.importe, comentario: i.comentario }));
+  const ingresos = getPersonalIngresosMes(ctx.user.id, anio, mes).map(i => ({ id: i.id, concepto: i.concepto, fecha: i.fecha, cuenta: i.banco ?? null, importe: i.importe, comentario: i.comentario }));
   const gastos = getPersonalGastosMes(ctx.user.id, anio, mes).map(g => ({ id: g.id, concepto: g.concepto, fecha: g.fecha, categoria: g.categoria, banco: g.banco, importe: g.importe, comentario: g.comentario, cobrado: !!g.cobrado }));
   const tIng = ingresos.reduce((s, x) => s + x.importe, 0);
   const tGas = gastos.reduce((s, x) => s + x.importe, 0);
@@ -585,7 +616,7 @@ function anadirGasto(args: Args, ctx: Contexto) {
   const { lugar } = ambitoDe(args, ctx, true);
   const concepto = texto(args.concepto) ?? fallo('Falta el concepto');
   const importe = importeDe(args.importe);
-  const { fecha, anio, mes } = fechaDe(args);
+  const { fecha, anio, mes } = fechaYMes(args);
   const mesId = mesAbierto(lugar, ctx.user.id, anio, mes);
   const categoria = categoriaValida(lugar, ctx.user.id, texto(args.categoria));
   const banco = texto(args.banco), comentario = texto(args.comentario);
@@ -599,19 +630,26 @@ function anadirGasto(args: Args, ctx: Contexto) {
   return { ok: true, id: Number(id), mensaje: `Gasto «${concepto}» de ${importe} € apuntado en ${getNombreMes(mes, anio)} (${lugar})` };
 }
 
+/** Cuenta de un ingreso (se guarda por nombre). Sin cuenta: la principal, si la hay */
+function cuentaIngreso(a: Ambito, v: unknown): string | null {
+  if (v == null || v === '') return getResumenCuentas(a).find(c => c.principal)?.nombre ?? null;
+  return cuentaDe(a, v).nombre;
+}
+
 function anadirIngreso(args: Args, ctx: Contexto) {
-  const { lugar } = ambitoDe(args, ctx, true);
+  const { lugar, a } = ambitoDe(args, ctx, true);
   const concepto = texto(args.concepto) ?? fallo('Falta el concepto');
   const importe = importeDe(args.importe);
-  const { fecha, anio, mes } = fechaDe(args);
+  const { fecha, anio, mes } = fechaYMes(args);
   const mesId = mesAbierto(lugar, ctx.user.id, anio, mes);
   const comentario = texto(args.comentario);
+  const banco = cuentaIngreso(a, args.cuenta);
   const db = getDb();
   const id = lugar === 'hogar'
-    ? db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario, fecha) VALUES (?, ?, ?, ?, ?)').run(mesId, concepto, importe, comentario, fecha).lastInsertRowid
-    : db.prepare('INSERT INTO personal_ingresos_mes (user_id, anio, mes, concepto, importe, fecha, comentario) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(ctx.user.id, anio, mes, concepto, importe, fecha, comentario).lastInsertRowid;
-  return { ok: true, id: Number(id), mensaje: `Ingreso «${concepto}» de ${importe} € apuntado en ${getNombreMes(mes, anio)} (${lugar})` };
+    ? db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario, fecha, banco) VALUES (?, ?, ?, ?, ?, ?)').run(mesId, concepto, importe, comentario, fecha, banco).lastInsertRowid
+    : db.prepare('INSERT INTO personal_ingresos_mes (user_id, anio, mes, concepto, importe, fecha, comentario, banco) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(ctx.user.id, anio, mes, concepto, importe, fecha, comentario, banco).lastInsertRowid;
+  return { ok: true, id: Number(id), mensaje: `Ingreso «${concepto}» de ${importe} € apuntado en ${getNombreMes(mes, anio)}${banco ? ` en ${banco}` : ''} (${lugar})` };
 }
 
 /** Hucha por id o nombre (sin distinguir mayúsculas ni tildes) */
@@ -627,9 +665,12 @@ function moverHucha(args: Args, ctx: Contexto) {
   const hucha = huchaDe(a, args.hucha);
   const tipo = args.tipo === 'retirar' ? 'retirar' : args.tipo === 'aportar' ? 'aportar' : fallo('tipo debe ser «aportar» o «retirar»');
   const importe = importeDe(args.importe);
-  const { fecha, anio, mes } = fechaDe(args);
+  const { fecha, anio, mes } = fechaYMes(args);
   const mesId = mesAbierto(lugar, ctx.user.id, anio, mes);
-  const id = createMovimiento(mesId, { hucha_id: hucha!.id, fecha, importe: tipo === 'retirar' ? -importe : importe, comentario: texto(args.comentario) }, a);
+  const hecho = args.hecho !== false;
+  if (hecho && tipo === 'retirar' && hucha!.saldo - importe < -0.005) fallo(`En «${hucha!.nombre}» solo hay ${redondea(hucha!.saldo)} €`);
+  const cuenta = args.cuenta == null || args.cuenta === '' ? null : cuentaDe(a, args.cuenta);
+  const id = createMovimiento(mesId, { hucha_id: hucha!.id, fecha, importe: tipo === 'retirar' ? -importe : importe, comentario: texto(args.comentario), hecho, cuenta_id: cuenta?.id ?? null }, a);
   const saldo = getHuchas(a).find(h => h.id === hucha!.id)!.saldo;
   return { ok: true, id, saldo: redondea(saldo), mensaje: `${tipo === 'aportar' ? 'Aportados' : 'Retirados'} ${importe} € ${tipo === 'aportar' ? 'a' : 'de'} «${hucha!.nombre}» en ${getNombreMes(mes, anio)}. Saldo: ${redondea(saldo)} €` };
 }
@@ -779,29 +820,54 @@ function eliminarGasto(args: Args, ctx: Contexto) {
   return { ok: true, mensaje: `Gasto «${g.concepto}» de ${g.importe} € borrado de ${getNombreMes(g.mes, g.anio)} (personal)` };
 }
 
+/** Fecha nueva de una línea: undefined si no se pasa (no cambia), null si se vacía */
+function fechaNueva(args: Args): string | null | undefined {
+  if (!('fecha' in args)) return undefined;
+  if (args.fecha == null || args.fecha === '') return null;
+  return fechaDe(args).fecha;
+}
+
+/** Mes al que pasar una línea (args.mes «YYYY-MM»): tiene que existir y estar abierto */
+function mesNuevo(args: Args, lugar: Lugar, userId: number): { anio: number; mes: number; mesId: number } | undefined {
+  if (args.mes == null || args.mes === '') return undefined;
+  const k = ym(args.mes) ?? fallo('mes no válido: usa YYYY-MM');
+  const anio = Number(k!.slice(0, 4)), mes = Number(k!.slice(5, 7));
+  return { anio, mes, mesId: mesAbierto(lugar, userId, anio, mes) };
+}
+
 function editarIngreso(args: Args, ctx: Contexto) {
-  const { lugar } = ambitoDe(args, ctx, true);
+  const { lugar, a } = ambitoDe(args, ctx, true);
   const id = entero(args.id) ?? fallo('Falta el id del ingreso');
   const importe = 'importe' in args ? importeDe(args.importe) : undefined;
+  const banco = 'cuenta' in args ? cuentaIngreso(a, args.cuenta) : undefined;
   const db = getDb();
   if (lugar === 'hogar') {
     const i = lineaHogar('ingresos', id!);
+    const f = mesNuevo(args, lugar, ctx.user.id);
+    const fecha = fechaNueva(args);
     const nuevo = {
       concepto: campo(args, 'concepto') ?? i.inquilino, importe: importe ?? i.aportacion,
+      fecha: fecha !== undefined ? fecha : i.fecha, cuenta: banco !== undefined ? banco : i.banco,
       comentario: campo(args, 'comentario') !== undefined ? campo(args, 'comentario') : i.comentario,
     };
-    db.prepare('UPDATE ingresos SET inquilino = ?, aportacion = ?, comentario = ? WHERE id = ?').run(nuevo.concepto, nuevo.importe, nuevo.comentario, id);
-    return { ok: true, ingreso: { id, ...nuevo }, mensaje: `Ingreso «${nuevo.concepto}» cambiado en ${getNombreMes(i.mes, i.anio)} (hogar)` };
+    const mesId = f?.mesId ?? i.mes_id;
+    db.prepare('UPDATE ingresos SET inquilino = ?, aportacion = ?, fecha = ?, banco = ?, comentario = ?, mes_id = ? WHERE id = ?')
+      .run(nuevo.concepto, nuevo.importe, nuevo.fecha, nuevo.cuenta, nuevo.comentario, mesId, id);
+    const donde = f ? getNombreMes(f.mes, f.anio) : getNombreMes(i.mes, i.anio);
+    return { ok: true, ingreso: { id, ...nuevo }, mensaje: `Ingreso «${nuevo.concepto}» cambiado en ${donde} (hogar)` };
   }
   const i = lineaPersonal('personal_ingresos_mes', id!, ctx.user.id);
+  const f = mesNuevo(args, lugar, ctx.user.id);
+  const fecha = fechaNueva(args);
   const nuevo = {
     concepto: campo(args, 'concepto') ?? i.concepto, importe: importe ?? i.importe,
-    fecha: fechaMismoMes(args, i.anio, i.mes) ?? (('fecha' in args) ? null : i.fecha),
+    fecha: fecha !== undefined ? fecha : i.fecha, cuenta: banco !== undefined ? banco : i.banco,
     comentario: campo(args, 'comentario') !== undefined ? campo(args, 'comentario') : i.comentario,
   };
-  db.prepare('UPDATE personal_ingresos_mes SET concepto = ?, importe = ?, fecha = ?, comentario = ? WHERE id = ? AND user_id = ?')
-    .run(nuevo.concepto, nuevo.importe, nuevo.fecha, nuevo.comentario, id, ctx.user.id);
-  return { ok: true, ingreso: { id, ...nuevo }, mensaje: `Ingreso «${nuevo.concepto}» cambiado en ${getNombreMes(i.mes, i.anio)} (personal)` };
+  const anio = f?.anio ?? i.anio, mes = f?.mes ?? i.mes;
+  db.prepare('UPDATE personal_ingresos_mes SET concepto = ?, importe = ?, fecha = ?, banco = ?, comentario = ?, anio = ?, mes = ? WHERE id = ? AND user_id = ?')
+    .run(nuevo.concepto, nuevo.importe, nuevo.fecha, nuevo.cuenta, nuevo.comentario, anio, mes, id, ctx.user.id);
+  return { ok: true, ingreso: { id, ...nuevo }, mensaje: `Ingreso «${nuevo.concepto}» cambiado en ${getNombreMes(mes, anio)} (personal)` };
 }
 
 function eliminarIngreso(args: Args, ctx: Contexto) {
@@ -826,36 +892,43 @@ function movimientoAbierto(id: number, a: Ambito) {
 }
 
 function editarMovimiento(args: Args, ctx: Contexto) {
-  const { a } = ambitoDe(args, ctx, true);
+  const { lugar, a } = ambitoDe(args, ctx, true);
   const mov = movimientoAbierto(entero(args.id) ?? fallo('Falta el id del movimiento'), a);
-  const huchas = getHuchas(a);
-  let huchaId = mov.hucha_id;
-  if (args.hucha != null) {
-    const ref = args.hucha;
-    const h = huchas.find(x => x.id === Number(ref)) ?? (typeof ref === 'string' ? huchas.find(x => norm(x.nombre) === norm(ref)) : undefined);
-    if (!h) fallo(`No encuentro la hucha «${String(ref)}». Huchas: ${huchas.map(x => x.nombre).join(', ') || 'ninguna'}`);
-    huchaId = h!.id;
-  }
+  const huchaId = args.hucha != null ? huchaDe(a, args.hucha).id : mov.hucha_id;
   const tipo = args.tipo === 'retirar' ? 'retirar' : args.tipo === 'aportar' ? 'aportar' : mov.importe < 0 ? 'retirar' : 'aportar';
   const abs = 'importe' in args ? importeDe(args.importe) : Math.abs(mov.importe);
   const importe = tipo === 'retirar' ? -abs : abs;
-  let fecha = mov.fecha;
-  if ('fecha' in args) fecha = args.fecha == null || args.fecha === '' ? null : fechaDe(args).fecha;
+  const f = mesNuevo(args, lugar, ctx.user.id);
+  const fn = fechaNueva(args);
+  const fecha = fn !== undefined ? fn : mov.fecha;
   const comentario = campo(args, 'comentario') !== undefined ? campo(args, 'comentario')! : mov.comentario;
+  const cuentaId = 'cuenta' in args ? (args.cuenta == null || args.cuenta === '' ? null : cuentaDe(a, args.cuenta).id) : undefined;
+  const hecho = typeof args.hecho === 'boolean' ? args.hecho : mov.hecho === 1;
 
-  // Mismas reglas que en la aplicación: una hecha cuenta en el saldo y no puede dejar huchas en negativo
-  if (mov.hecho === 1) {
+  // Mismas reglas que en la aplicación: lo hecho cuenta en el saldo y ninguna hucha puede quedar en negativo
+  const antes = mov.hecho === 1 ? mov.importe : 0;
+  if (hecho) {
     const destino = getHucha(huchaId, a)!;
-    const disponible = destino.saldo - (mov.hucha_id === huchaId ? mov.importe : 0);
+    const disponible = destino.saldo - (mov.hucha_id === huchaId ? antes : 0);
     if (disponible + importe < -0.005) fallo(`En «${destino.nombre}» solo hay ${redondea(disponible)} €`);
-    if (mov.hucha_id !== huchaId) {
-      const anterior = getHucha(mov.hucha_id, a);
-      if (anterior && anterior.saldo - mov.importe < -0.005) fallo(`«${anterior.nombre}» se quedaría en negativo`);
-    }
   }
-  updateMovimiento(mov.id, { hucha_id: huchaId, fecha, importe, comentario }, a);
+  if (antes && (mov.hucha_id !== huchaId || !hecho)) {
+    const anterior = getHucha(mov.hucha_id, a);
+    if (anterior && anterior.saldo - antes < -0.005) fallo(`«${anterior.nombre}» se quedaría en negativo`);
+  }
+  getDb().transaction(() => {
+    updateMovimiento(mov.id, { hucha_id: huchaId, fecha, importe, comentario, cuenta_id: cuentaId }, a, f?.mesId);
+    if (hecho !== (mov.hecho === 1)) setMovimientoHecho(mov.id, hecho, a);
+  })();
   const h = getHucha(huchaId, a)!;
-  return { ok: true, id: mov.id, saldo: redondea(h.saldo), mensaje: `Movimiento cambiado: ${tipo === 'aportar' ? 'aportación' : 'retirada'} de ${abs} € en «${h.nombre}». Saldo: ${redondea(h.saldo)} €` };
+  const actual = getMovimiento(mov.id, a)!;
+  const cuentas = getResumenCuentas(a);
+  const cuenta = cuentas.find(c => c.id === actual.cuenta_id)?.nombre ?? (actual.hucha_cuenta_id ? cuentas.find(c => c.principal)?.nombre ?? null : null);
+  return {
+    ok: true, id: mov.id, saldo: redondea(h.saldo),
+    movimiento: { hucha: h.nombre, tipo, importe: abs, fecha: actual.fecha, cuenta, hecho: !!actual.hecho, comentario: actual.comentario },
+    mensaje: `Movimiento cambiado: ${tipo === 'aportar' ? 'aportación' : 'retirada'} de ${abs} € en «${h.nombre}»${f ? ` (${getNombreMes(f.mes, f.anio)})` : ''}${hecho ? '' : ', pendiente'}. Saldo: ${redondea(h.saldo)} €`,
+  };
 }
 
 function eliminarMovimiento(args: Args, ctx: Contexto) {
