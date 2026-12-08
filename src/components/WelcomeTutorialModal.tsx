@@ -4,8 +4,7 @@ import { useRouter } from 'next/navigation';
 import type { SessionUser } from '@/lib/auth-edge';
 import Modal from './ui/Modal';
 import Button from './ui/Button';
-import Logo from './Logo';
-import { CalendarIcon, GridIcon, ModulesIcon, BellIcon, BankIcon, SettingsIcon } from './icons';
+import { CalendarIcon, GridIcon, ModulesIcon, BellIcon, BankIcon, SettingsIcon, RepeatIcon, PiggyIcon, ReceiptIcon } from './icons';
 import { useAppearance, ThemePicker, ColorModePicker, ModoInicioPicker } from './AppearanceControls';
 
 interface Props {
@@ -19,7 +18,9 @@ interface Props {
 function PasoBienvenida({ nombre }: { nombre: string }) {
   return (
     <div className="text-center py-2">
-      <Logo className="w-16 h-16 mx-auto" />
+      {/* El icono de la aplicación (el del favicon), igual en Personal y en Hogar */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/icon-192.png" alt="" width={72} height={72} className="w-[72px] h-[72px] mx-auto" />
       <p className="text-[15px] mt-4 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
         Hola, {nombre.split(' ')[0]}. FinanceMe te ayuda a ver en qué se va tu dinero cada mes y cuánto ahorras.
       </p>
@@ -162,10 +163,10 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
     {
       titulo: 'Prepara la base',
       contenido: (
-        <PasoParte icon={<BankIcon />} donde="Ajustes › Cuentas y Categorías · Menú › Previsto">
-          <p><strong>Cuentas</strong>: tus bancos, con su saldo. Pasar dinero de una a otra es una transferencia, no un gasto.</p>
-          <p><strong>Categorías</strong>: en qué gastas (súper, coche, ocio…).</p>
-          <p><strong>Previsto</strong>: lo que entra y sale cada mes sin falta (nómina, alquiler, seguros) y lo que quieres ahorrar.</p>
+        <PasoParte icon={<BankIcon />} donde="Ajustes › Cuentas y Categorías · Módulos · Menú › Previsto">
+          <p><strong>Cuentas</strong>: tus bancos, con su saldo; la principal es donde cobras. Pasar dinero de una a otra es una transferencia, no un gasto. <strong>Categorías</strong>: en qué gastas (súper, coche, ocio…).</p>
+          <p><strong>Recurrentes</strong> y <strong>Huchas</strong>: los pagos que se repiten y tu dinero apartado.</p>
+          <p><strong>Previsto</strong>: lo que entra y sale cada mes sin falta. Se rellena en buena parte con tus recurrentes y huchas.</p>
         </PasoParte>
       ),
     },
@@ -190,15 +191,29 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
       ),
     },
     {
-      titulo: 'Todo listo',
+      titulo: 'Por dónde empezar',
       contenido: (
-        <div className="text-center py-4">
-          <span className="fm-caticon !w-14 !h-14 mx-auto [&>svg]:!w-7 [&>svg]:!h-7" style={{ ['--fm-c' as string]: 'var(--money-in)' }} aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-          </span>
-          <p className="text-[15px] mt-4 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            Empieza por tus cuentas. Tienes esta guía y mucho más en Ayuda.
+        <div className="py-1">
+          <p className="text-[15px] leading-relaxed mb-4" style={{ color: 'var(--text-secondary)' }}>
+            Sigue este orden: cada paso aprovecha el anterior.
           </p>
+          <ol className="space-y-3">
+            {[
+              { icon: <BankIcon />, nombre: 'Cuentas y categorías', texto: 'tus bancos con su saldo de hoy y en qué gastas.' },
+              { icon: <RepeatIcon />, nombre: 'Recurrentes', texto: 'suscripciones, seguros, préstamos…' },
+              { icon: <PiggyIcon />, nombre: 'Huchas', texto: 'con lo que ya tienes ahorrado.' },
+              { icon: <ReceiptIcon />, nombre: 'Previsto', texto: 'ya casi hecho; añade tu nómina y tus gastos fijos.' },
+              { icon: <CalendarIcon />, nombre: 'Mes', texto: 'créalo con el Previsto e importa tus extractos.' },
+            ].map((it, n) => (
+              <li key={it.nombre} className="flex items-center gap-3">
+                <span className="fm-caticon shrink-0" style={{ ['--fm-c' as string]: 'var(--text-primary)' }} aria-hidden="true">{it.icon}</span>
+                <p className="text-[15px] leading-snug" style={{ color: 'var(--text-secondary)' }}>
+                  <strong className="font-semibold" style={{ color: 'var(--text-primary)' }}>{n + 1}. {it.nombre}</strong>: {it.texto}
+                </p>
+              </li>
+            ))}
+          </ol>
+          <p className="text-[13px] mt-4" style={{ color: 'var(--text-muted)' }}>Tienes esta guía y mucho más en Ayuda › Por dónde empezar.</p>
         </div>
       ),
     },
@@ -218,7 +233,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
   }
 
   return (
-    <Modal title={pasos[i].titulo} onClose={onClose} width="560px"
+    <Modal title={pasos[i].titulo} onClose={onClose} width="560px" className="fm-neutro"
       footer={
         <>
           {i > 0 && <Button onClick={() => setI(i - 1)}>Atrás</Button>}

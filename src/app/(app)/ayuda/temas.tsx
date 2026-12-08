@@ -67,16 +67,18 @@ export const GRUPOS: Grupo[] = [
       {
         id: 'empezar-pasos',
         titulo: 'Por dónde empezar',
-        resumen: 'Los pasos para dejar la aplicación lista en unos minutos.',
+        resumen: 'Los pasos, en orden, para dejar la aplicación lista en unos minutos.',
         icono: TargetIcon,
         bloques: [
           {
+            parrafos: ['Sigue este orden: cada paso usa lo que preparaste en el anterior, y así el Previsto y el Mes casi se rellenan solos.'],
             pasos: [
-              'Crea tus **categorías** (Ajustes › Categorías, o con el botón del Previsto) y tus **cuentas** con el saldo que tienen hoy (Ajustes › Cuentas). Los usarás al apuntar cualquier cosa.',
-              'Rellena el **Previsto** con tus ingresos y gastos fijos de cada mes, con su día de cobro.',
-              'Añade tus **Recurrentes** (suscripciones, seguros…) y crea tus **Huchas** con lo que ya tienes ahorrado.',
-              'Crea el **Mes** e importa el Previsto: se rellena solo.',
-              'Durante el mes, apunta lo que gastas o **importa el extracto** del banco desde su cuenta, y marca lo que ya ha venido.',
+              '**Cuentas y categorías.** En Ajustes › Cuentas crea tus cuentas con el saldo que tienen hoy y marca cuál es la **principal** (donde cobras). En Ajustes › Categorías crea en qué gastas (súper, coche, ocio…). Las usarás en todo lo demás.',
+              '**Recurrentes.** Añade los pagos que se repiten: suscripciones, seguros, cuotas, y los préstamos con su fecha de fin.',
+              '**Huchas.** Crea tus huchas con lo que ya tienes ahorrado y, si quieres, un objetivo.',
+              '**Previsto.** Ya tendrá buena parte hecha: tus recurrentes y lo que toca aportar a las huchas con objetivo aparecen solos. Añade tus ingresos y gastos fijos (nómina, alquiler…) con su cuenta y su fecha, y el ahorro previsto.',
+              '**Mes.** Crea el mes e importa el Previsto: se rellena con todo lo anterior.',
+              'Durante el mes, apunta lo que gastas o **importa el extracto** del banco desde su cuenta, y marca lo que ya ha venido. Si cobras a final de mes, marca tu nómina como **Ingreso que inicia el mes**.',
               'Al acabar el mes, **ciérralo** y decide qué hacer con lo que sobró.',
             ],
           },
@@ -110,7 +112,7 @@ export const GRUPOS: Grupo[] = [
         bloques: [
           {
             parrafos: [
-              'El **Previsto** (antes, Presupuesto) reúne lo que esperas cada mes: tus **ingresos fijos** (nómina…), tus **gastos fijos** (alquiler, seguros…) con su categoría, su cuenta y su día de cobro, y el **ahorro previsto**. Al crear un Mes, todo esto se copia en él.',
+              'El **Previsto** (antes, Presupuesto) reúne lo que esperas cada mes: tus **ingresos fijos** (nómina…), tus **gastos fijos** (alquiler, seguros…) con su categoría, y el **ahorro previsto**. Ingresos y gastos llevan su **cuenta** y su **fecha** (el día del mes en que se cobran), que pasan tal cual a cada Mes y a Avisos. Al crear un Mes, todo esto se copia en él.',
               'Las filas **Modulares** vienen de tus módulos: los Recurrentes y lo que toca aportar a las huchas con objetivo. No se editan aquí, sino en su módulo.',
               'Lo que termina en una fecha (un préstamo, la hipoteca…) se apunta en **Recurrentes** con su fecha de fin.',
             ],
@@ -135,6 +137,7 @@ export const GRUPOS: Grupo[] = [
               'Con **Crear presupuesto** eliges las categorías que quieres controlar ese mes (comida, ocio, ropa…) y escribes cuánto prevés gastar como máximo en cada una. Arriba ves el **total previsto del mes**.',
               'En cada categoría ves lo gastado en el Mes **de** lo previsto, una barra y lo que **queda** o cuánto **te pasas**. Lo que gastas en categorías que no están en el presupuesto sale aparte, en **Fuera del presupuesto**, con un botón para añadirlas.',
               'Para cambiar importes, añadir o quitar categorías, usa **Editar presupuesto** o el lápiz de cada fila. Las categorías tratadas como transferencia o ignoradas no entran.',
+              'Con **Con la media de 6 meses** el presupuesto se crea ya relleno con lo que gastaste de media en cada categoría los últimos 6 meses (o los 3 últimos, si aún no hay 6). Al crearlo o editarlo, **Rellenar con la media** hace lo mismo con las categorías elegidas.',
               'Con **Copiar mes anterior** traes las categorías e importes del último mes que tenga presupuesto. Si el mes ya tiene uno, te pregunta antes de sustituirlo.',
               'No confundirlo con el **Previsto**: el Previsto son tus ingresos y gastos fijos, que se copian en cada Mes; el Presupuesto es un límite para lo que gastas en cada categoría.',
             ],
@@ -150,7 +153,7 @@ export const GRUPOS: Grupo[] = [
           {
             parrafos: [
               'Al crear un mes puedes **importar el Previsto**: se rellena con tus fijos, tus recurrentes y el ahorro previsto.',
-              'Apunta cada gasto e ingreso con su fecha, categoría y banco. Marca el **check** de un gasto cuando el cargo ya haya venido; con **Solo pendientes** ves lo que falta por llegar.',
+              'Apunta cada gasto e ingreso con su fecha, categoría y cuenta. En Hogar, las aportaciones de cada persona también llevan su fecha y su cuenta. Marca el **check** de un gasto cuando el cargo ya haya venido; con **Solo pendientes** ves lo que falta por llegar.',
               'En el bloque **Huchas** apuntas lo que apartas o sacas de cada hucha. El ahorro no cuenta como gasto.',
               'Para cambiar o borrar una línea, tócala: se abre con los botones **Guardar** y **Eliminar**. En pantallas anchas también tienes el lápiz y la papelera al final de la fila.',
             ],
@@ -211,7 +214,7 @@ export const GRUPOS: Grupo[] = [
         bloques: [
           {
             parrafos: [
-              'Aquí están los pagos de este mes y del siguiente que tienen fecha, sacados del **Previsto** y de **Recurrentes**. El número naranja del menú cuenta los de los próximos 7 días.',
+              'Aquí están los pagos de este mes y del siguiente que tienen fecha, sacados del **Previsto** y de **Recurrentes**. El número naranja del menú cuenta los de los próximos 7 días; en el escritorio, Avisos te explica qué pagos lo forman.',
               'Activa las **notificaciones** en Avisos y te avisaremos en ese dispositivo la víspera y el mismo día de cada pago. Se activan en cada dispositivo por separado.',
             ],
           },
@@ -231,7 +234,7 @@ export const GRUPOS: Grupo[] = [
         bloques: [
           {
             parrafos: [
-              'Cada hucha guarda un dinero apartado con su **saldo**. Al crearla, indica cuánto hay hoy en ella.',
+              'Cada hucha guarda un dinero apartado con su **saldo**. Al crearla, indica cuánto hay hoy en ella y elige su **icono**, de la misma biblioteca que las categorías.',
               'Puede tener un **objetivo** con importe y, si quieres, fecha. Con fecha, lo que toca aportar al mes aparece como fila Modular en el Previsto.',
               'Las aportaciones y las retiradas se apuntan en el **Mes**, en el bloque Huchas, y actualizan el saldo al momento.',
               'Con el botón de **movimientos** de cada hucha ves todas sus aportaciones y retiradas mes a mes, y puedes **añadir**, **cambiar** o **eliminar** las de cualquier mes. Si el mes está **bloqueado**, te avisa antes de guardar: el cambio altera su balance y lo que queda en cuenta en los meses siguientes.',
@@ -301,11 +304,12 @@ export const GRUPOS: Grupo[] = [
           {
             parrafos: [
               'Cada cuenta (banco, tarjeta, efectivo…) tiene un **tipo** y un **saldo inicial** al empezar un día. Desde esa fecha, su saldo cambia con los gastos e ingresos del Mes que llevan esa cuenta, con las transferencias y con las huchas que están en otra cuenta.',
-              'En **Cuentas** ves el saldo de hoy de cada una y el **proyectado**, que suma lo que está pendiente de cobrar y pagar. Al abrir una cuenta ves la gráfica de su saldo y sus movimientos con el saldo tras cada uno.',
+              'En **Cuentas** ves el saldo de hoy de cada una y el **proyectado**, que suma lo que está pendiente de cobrar y pagar. Al abrir una cuenta ves la gráfica de su saldo y sus movimientos con el saldo tras cada uno. Arriba eliges el **periodo** (el mes, 3, 6 o 12 meses, el año, todo o unas fechas), como en Estadísticas.',
+              'Toca el **concepto** de un movimiento para abrirlo y cambiarlo.',
               'Una **transferencia** entre tus cuentas no es un gasto ni un ingreso: solo mueve el saldo de las dos. Si el dinero va a otra persona, apúntalo como gasto.',
               'La **cuenta principal** es la cuenta por defecto de los ingresos nuevos y de la que salen las aportaciones a huchas que están en otra cuenta.',
               'Lo que no tiene cuenta no cuenta en ningún saldo. Puedes elegir su cuenta en el Mes o pasarlo todo a la principal desde Cuentas.',
-              'Si cobras a final de mes, abre el ingreso (la nómina, por ejemplo) en los movimientos de tu **cuenta principal** y activa **Ingreso que inicia el mes de…**: desde ese día empieza el mes siguiente. Lo ya apuntado desde ese día (de todas las cuentas) pasa a ese mes, completando lo que esperaba el Previsto, y al importar extractos el mes también empezará ese día. Funciona igual en Personal y en Hogar. Los meses bloqueados no se tocan.',
+              'Si cobras a final de mes, abre el ingreso (la nómina, por ejemplo) en los movimientos de tu **cuenta principal** y activa **Ingreso que inicia el mes de…**. Solo los ingresos con fecha de la cuenta principal pueden iniciar el mes. Desde ese día empieza el mes siguiente. Lo ya apuntado desde ese día (de todas las cuentas) pasa a ese mes, completando lo que esperaba el Previsto, y al importar extractos el mes también empezará ese día. Funciona igual en Personal y en Hogar. Los meses bloqueados no se tocan.',
               'En **Hogar** funcionan igual: las cuentas son los bancos con los que paga la casa, y las **aportaciones** de cada persona entran en la cuenta principal. Los gastos y aportaciones se apuntan en el Mes; desde la cuenta puedes añadir transferencias. Solo los editores y administradores pueden cambiarlas.',
             ],
           },
@@ -371,7 +375,7 @@ export const GRUPOS: Grupo[] = [
             lista: [
               '**Solo consultar**: lee meses, gastos, cuentas y sus saldos, huchas, recurrentes, el presupuesto, las estadísticas y las reglas de importación.',
               '**Consultar y añadir**: además apunta gastos, ingresos, transferencias entre cuentas y movimientos de huchas, e **importa extractos**: pásale el fichero del banco, te enseña lo que propone para cada movimiento y lo importa con lo que le corrijas, como el asistente de la cuenta.',
-              '**Añadir, editar y eliminar**: además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos, pone el presupuesto de cada categoría y crea, cambia u olvida las **reglas de importación** (lo que se recuerda de cada movimiento del banco).',
+              '**Añadir, editar y eliminar**: además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos, cambia la **categoría** de gastos antiguos aunque su mes esté bloqueado, pone el presupuesto de cada categoría y crea, cambia u olvida las **reglas de importación** (lo que se recuerda de cada movimiento del banco).',
               'En Hogar solo puede cambiar datos si tu usuario es editor o administrador. Revoca una clave o desconecta una aplicación cuando quieras.',
             ],
           },
@@ -422,7 +426,7 @@ export const GRUPOS: Grupo[] = [
           { titulo: 'No puedo cambiar nada en un mes', parrafos: ['Está **bloqueado**. Los meses pasados se bloquean solos; ábrelo con el candado del Mes. En Hogar, además, necesitas ser editor o administrador.'] },
           { titulo: 'No veo Hogar', parrafos: ['Hogar lo activa un **administrador**. Hasta entonces solo lo ven los administradores.'] },
           { titulo: 'He olvidado mi contraseña', parrafos: ['Pide a un administrador que te la restablezca desde **Configuración › Usuarios**.'] },
-          { titulo: 'Un pago no sale en Avisos', parrafos: ['Solo salen los pagos con **día de cobro**. Añádeselo en el Previsto o en Recurrentes.'] },
+          { titulo: 'Un pago no sale en Avisos', parrafos: ['Solo salen los pagos con **fecha**. Añádeselo en el Previsto o en Recurrentes.'] },
         ],
       },
     ],

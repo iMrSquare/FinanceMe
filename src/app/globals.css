@@ -269,6 +269,13 @@
   --accent-mode: var(--accent-personal);
   --accent-mode-rgb: var(--accent-personal-rgb);
 }
+/* Sin el acento de Personal ni de Hogar (tutorial de bienvenida): tinta del texto */
+.fm-neutro {
+  --accent-mode: var(--text-primary);
+  --color-accent-mode: var(--text-primary);
+  --on-accent: var(--bg-card);
+  --color-on-accent: var(--bg-card);
+}
 
 /* Institucional — predeterminado: tinta azul marino, superficies neutras, sobrio */
 [data-theme="institucional"] {

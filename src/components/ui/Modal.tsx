@@ -12,12 +12,14 @@ interface Props {
   footer?: ReactNode;
   /** Ancho máximo en escritorio, p. ej. '560px' */
   width?: string;
+  /** Clase extra del diálogo (p. ej. «fm-neutro» para quitarle el acento del espacio) */
+  className?: string;
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Diálogo centrado en escritorio y hoja inferior en móvil */
-export default function Modal({ title, ocultarTitulo, onClose, children, footer, width }: Props) {
+export default function Modal({ title, ocultarTitulo, onClose, children, footer, width, className }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const onCloseRef = useRef(onClose);
@@ -47,7 +49,7 @@ export default function Modal({ title, ocultarTitulo, onClose, children, footer,
 
   return (
     <div className="fm-overlay" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={ref} className="fm-dialog outline-none" tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} style={width ? { ['--fm-dialog-w' as string]: width } : undefined}>
+      <div ref={ref} className={`fm-dialog outline-none ${className ?? ''}`} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} style={width ? { ['--fm-dialog-w' as string]: width } : undefined}>
         <div className="fm-grabber" aria-hidden="true" />
         {ocultarTitulo ? <h2 id={titleId} className="sr-only">{title}</h2> : (
         <div className="flex items-start justify-between gap-3 mb-4">
