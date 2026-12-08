@@ -29,10 +29,10 @@ export async function POST(req: NextRequest) {
   }
 
   if (Array.isArray(cuerpo)) {
-    const respuestas = cuerpo.map(m => atenderMcp(m, acceso)).filter(r => r !== null);
+    const respuestas = (await Promise.all(cuerpo.map(m => atenderMcp(m, acceso)))).filter(r => r !== null);
     return respuestas.length ? NextResponse.json(respuestas, { headers: CORS }) : new NextResponse(null, { status: 202, headers: CORS });
   }
-  const r = atenderMcp(cuerpo as Parameters<typeof atenderMcp>[0], acceso);
+  const r = await atenderMcp(cuerpo as Parameters<typeof atenderMcp>[0], acceso);
   return r ? NextResponse.json(r, { headers: CORS }) : new NextResponse(null, { status: 202, headers: CORS });
 }
 

@@ -52,11 +52,11 @@ export default async function AutorizarPage({ searchParams }: { searchParams: Pr
                 </label>
                 <label className="fm-integ-opcion">
                   <input type="radio" name="permiso" value="anadir" defaultChecked={v.peticion.pideEscritura && !v.peticion.pideEdicion} />
-                  <span><strong>Consultar y añadir</strong><br /><span style={{ color: 'var(--text-muted)' }}>Además apunta gastos, ingresos y movimientos de huchas.</span></span>
+                  <span><strong>Consultar y añadir</strong><br /><span style={{ color: 'var(--text-muted)' }}>Además apunta gastos, ingresos, transferencias y movimientos de huchas, e importa extractos.</span></span>
                 </label>
                 <label className="fm-integ-opcion">
                   <input type="radio" name="permiso" value="editar" defaultChecked={v.peticion.pideEdicion} />
-                  <span><strong>Añadir, editar y eliminar</strong><br /><span style={{ color: 'var(--text-muted)' }}>Además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos.</span></span>
+                  <span><strong>Añadir, editar y eliminar</strong><br /><span style={{ color: 'var(--text-muted)' }}>Además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos, y las reglas de importación.</span></span>
                 </label>
               </fieldset>
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>

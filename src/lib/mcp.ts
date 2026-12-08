@@ -10,6 +10,9 @@ import { getPresupuestoMes, setPresupuestoCategoria } from './presupuestoCategor
 import { terminado } from './recurrentes';
 import { monthlyEquivalent } from './billing';
 import { mensualHucha } from './huchas';
+import { leerExtracto, claveMovimiento, type MovimientoExtracto } from './extractos';
+import { proponerPorCuenta, aplicarPorCuenta, listarReglas, guardarRegla, borrarRegla, type AccionImport, type LineaImport, type Regla } from './importacion';
+import { getInicioMes } from './inicioMes';
 import { canEdit } from './auth';
 import type { AccesoIntegracion } from './integraciones';
 import type { Permiso } from './permisos';
@@ -49,6 +52,23 @@ interface Herramienta {
 interface Contexto { user: DbUser; permiso: Permiso }
 
 const ID = { type: 'integer', description: 'Id de la línea (lo devuelven resumen_mes y buscar_gastos)' };
+
+/** El extracto: los movimientos ya leídos o el fichero tal cual (CSV, XLS o XLSX de Revolut, BBVA, Cajamar u otro banco) */
+const ENTRADA_EXTRACTO = {
+  movimientos: {
+    type: 'array', description: 'Movimientos del extracto (si no se pasa el fichero)',
+    items: {
+      type: 'object', required: ['fecha', 'concepto', 'importe'], properties: {
+        fecha: { type: 'string', description: 'YYYY-MM-DD' },
+        concepto: { type: 'string', description: 'Texto del banco' },
+        detalle: { type: 'string', description: 'Texto secundario del banco (tipo de operación, referencia…)' },
+        importe: { type: 'number', description: 'Con signo: negativo si sale de la cuenta' },
+      },
+    },
+  },
+  contenido: { type: 'string', description: 'Texto del fichero CSV del banco, tal cual' },
+  contenido_base64: { type: 'string', description: 'Fichero del banco (XLS, XLSX o CSV) en base64' },
+};
 
 const HERRAMIENTAS: Herramienta[] = [
   {
@@ -287,6 +307,83 @@ const HERRAMIENTAS: Herramienta[] = [
     },
     run: fijarPresupuesto,
   },
+  // ── Importar extractos y reglas ─────────────────────────────────────────
+  {
+    name: 'revisar_extracto', title: 'Revisar un extracto antes de importarlo', nivel: 1,
+    description: 'Lee el extracto de una cuenta y propone qué hacer con cada movimiento, como el asistente «Importar extracto» de la app: '
+      + '«existente» completa una línea que ya está en el Mes (p. ej. del Previsto), «gasto» o «ingreso» la apunta, «hucha» es una aportación (salida) o retirada (entrada), '
+      + '«transferencia» es un traspaso a otra cuenta propia (no cuenta como gasto) e «ignorar» no la apunta. «recordado» indica que viene de una regla aprendida. '
+      + 'Cada movimiento va al Mes de su fecha (o al siguiente si el mes empieza al cobrar la nómina); los de meses bloqueados no se importan. No guarda nada: para guardar, usa importar_extracto con los mismos movimientos.',
+    inputSchema: {
+      type: 'object', required: ['cuenta'], properties: {
+        ambito: AMBITO,
+        cuenta: { type: ['integer', 'string'], description: 'Id o nombre de la cuenta del extracto (de listar_cuentas)' },
+        ...ENTRADA_EXTRACTO,
+      },
+    },
+    run: revisarExtracto,
+  },
+  {
+    name: 'importar_extracto', title: 'Importar un extracto', nivel: 1,
+    description: 'Guarda en los Meses los movimientos de un extracto, con lo que propone revisar_extracto y los cambios que indiques por número de movimiento («n»). '
+      + 'Crea los meses que falten con su Previsto y salta los bloqueados. Pasa exactamente los mismos movimientos que a revisar_extracto, '
+      + 'y enseña antes al usuario lo que se va a apuntar. Lo que ya está apuntado (coincide_con con el mismo importe y día) no se puede cambiar de acción aquí: '
+      + 'corrígelo con editar_/eliminar_ y deja aquí la acción propuesta.',
+    inputSchema: {
+      type: 'object', required: ['cuenta'], properties: {
+        ambito: AMBITO,
+        cuenta: { type: ['integer', 'string'], description: 'Id o nombre de la cuenta del extracto' },
+        ...ENTRADA_EXTRACTO,
+        cambios: {
+          type: 'array', description: 'Cambios sobre la propuesta, por número de movimiento',
+          items: {
+            type: 'object', required: ['n'], properties: {
+              n: { type: 'integer', description: 'Número del movimiento (de revisar_extracto)' },
+              accion: { type: 'string', enum: ['gasto', 'ingreso', 'hucha', 'transferencia', 'ignorar', 'existente'] },
+              concepto: { type: 'string' },
+              categoria: { type: 'string', description: 'Categoría del gasto (de listar_categorias)' },
+              hucha: { type: ['integer', 'string'], description: 'Id o nombre de la hucha (acción «hucha»)' },
+              cuenta: { type: ['integer', 'string'], description: 'La otra cuenta (acción «transferencia»)' },
+              recordar: { type: 'boolean', description: 'Recordar esta decisión para los próximos extractos (crea o cambia la regla)' },
+            },
+          },
+        },
+        omitir_meses: { type: 'array', items: { type: 'string' }, description: 'Meses (YYYY-MM) que no se importan' },
+      },
+    },
+    run: importarExtracto,
+  },
+  {
+    name: 'listar_reglas', title: 'Reglas de importación', nivel: 0,
+    description: 'Lo que se recuerda al importar extractos: para cada texto del banco («clave», sin números ni tildes), qué hacer, con qué concepto, categoría, hucha o cuenta.',
+    inputSchema: { type: 'object', properties: { ambito: AMBITO, texto: { type: 'string', description: 'Solo las reglas cuya clave contenga este texto' } } },
+    run: listarReglasMcp,
+  },
+  {
+    name: 'guardar_regla', title: 'Crear o cambiar una regla de importación', nivel: 2,
+    description: 'Crea o cambia lo que se hará con un movimiento del banco en los próximos extractos. Indica la «clave» (de revisar_extracto o listar_reglas) '
+      + 'o el texto del banco con su detalle tal como salen en revisar_extracto. No cambia lo ya importado.',
+    inputSchema: {
+      type: 'object', required: ['accion'], properties: {
+        ambito: AMBITO,
+        clave: { type: 'string', description: 'Clave de la regla' },
+        texto_banco: { type: 'string', description: 'Texto del banco (si no se da la clave)' },
+        detalle: { type: 'string', description: 'Detalle del banco que acompaña al texto (p. ej. el tipo de operación)' },
+        accion: { type: 'string', enum: ['gasto', 'ingreso', 'hucha', 'transferencia', 'ignorar'] },
+        concepto: { type: 'string', description: 'Concepto con el que se apunta en el Mes' },
+        categoria: { type: 'string' },
+        hucha: { type: ['integer', 'string'], description: 'Id o nombre de la hucha (acción «hucha»)' },
+        cuenta: { type: ['integer', 'string'], description: 'La otra cuenta (acción «transferencia»)' },
+      },
+    },
+    run: guardarReglaMcp,
+  },
+  {
+    name: 'borrar_regla', title: 'Olvidar una regla de importación', nivel: 2,
+    description: 'Olvida una regla: el movimiento volverá a proponerse sin ella. No cambia lo ya importado.',
+    inputSchema: { type: 'object', required: ['clave'], properties: { ambito: AMBITO, clave: { type: 'string' } } },
+    run: borrarReglaMcp,
+  },
 ];
 
 // ── Ayudantes ─────────────────────────────────────────────────────────────
@@ -499,12 +596,17 @@ function anadirIngreso(args: Args, ctx: Contexto) {
   return { ok: true, id: Number(id), mensaje: `Ingreso «${concepto}» de ${importe} € apuntado en ${getNombreMes(mes, anio)} (${lugar})` };
 }
 
+/** Hucha por id o nombre (sin distinguir mayúsculas ni tildes) */
+function huchaDe(a: Ambito, ref: unknown) {
+  const huchas = getHuchas(a);
+  const hucha = huchas.find(h => h.id === entero(ref)) ?? (typeof ref === 'string' ? huchas.find(h => norm(h.nombre) === norm(ref)) : undefined);
+  if (!hucha) fallo(`No encuentro la hucha «${String(ref)}». Huchas: ${huchas.map(h => h.nombre).join(', ') || 'ninguna'}`);
+  return hucha!;
+}
+
 function moverHucha(args: Args, ctx: Contexto) {
   const { lugar, a } = ambitoDe(args, ctx, true);
-  const huchas = getHuchas(a);
-  const ref = args.hucha;
-  const hucha = huchas.find(h => h.id === Number(ref)) ?? (typeof ref === 'string' ? huchas.find(h => norm(h.nombre) === norm(ref)) : undefined);
-  if (!hucha) fallo(`No encuentro la hucha «${String(ref)}». Huchas: ${huchas.map(h => h.nombre).join(', ') || 'ninguna'}`);
+  const hucha = huchaDe(a, args.hucha);
   const tipo = args.tipo === 'retirar' ? 'retirar' : args.tipo === 'aportar' ? 'aportar' : fallo('tipo debe ser «aportar» o «retirar»');
   const importe = importeDe(args.importe);
   const { fecha, anio, mes } = fechaDe(args);
@@ -702,6 +804,164 @@ function eliminarMovimiento(args: Args, ctx: Contexto) {
   return { ok: true, mensaje: `${mov.importe < 0 ? 'Retirada' : 'Aportación'} de ${Math.abs(mov.importe)} € de «${mov.hucha_nombre}» borrada` };
 }
 
+// ── Importar extractos y reglas ───────────────────────────────────────────
+
+const ACCIONES_REGLA = ['gasto', 'ingreso', 'hucha', 'transferencia', 'ignorar'] as const;
+
+/** Los movimientos del extracto: del fichero (CSV o base64) o de la lista ya leída */
+async function movimientosDe(args: Args): Promise<{ formato: string; movs: MovimientoExtracto[] }> {
+  let datos: ArrayBuffer | null = null;
+  if (typeof args.contenido_base64 === 'string' && args.contenido_base64.trim()) {
+    const b = Buffer.from(args.contenido_base64.trim(), 'base64');
+    datos = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+  } else if (typeof args.contenido === 'string' && args.contenido.trim()) {
+    datos = new TextEncoder().encode(args.contenido).buffer as ArrayBuffer;
+  }
+  if (datos) {
+    const ext = await leerExtracto(datos).catch(() => fallo('No he podido leer el fichero del extracto'));
+    if (!ext.movimientos.length) fallo('El fichero no tiene movimientos que reconozca (fecha, concepto e importe)');
+    return { formato: ext.formato, movs: ext.movimientos.slice(0, 3000) };
+  }
+  if (!Array.isArray(args.movimientos) || !args.movimientos.length) fallo('Pasa el extracto: «movimientos», «contenido» (CSV) o «contenido_base64»');
+  const movs = (args.movimientos as Record<string, unknown>[]).slice(0, 3000).map((m, i) => {
+    const f = String(m?.fecha ?? '');
+    const imp = Number(m?.importe);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || Number.isNaN(Date.parse(f))) fallo(`Movimiento ${i + 1}: fecha no válida (YYYY-MM-DD)`);
+    if (!Number.isFinite(imp) || imp === 0) fallo(`Movimiento ${i + 1}: importe no válido`);
+    return { fecha: f, concepto: String(m.concepto ?? '').trim().slice(0, 300), detalle: String(m.detalle ?? '').trim().slice(0, 300), importe: redondea(imp) };
+  });
+  return { formato: 'lista', movs };
+}
+
+/** La cuenta del extracto y lo que propone el asistente para cada movimiento */
+async function propuestaExtracto(args: Args, ctx: Contexto) {
+  const { lugar, a } = ambitoDe(args, ctx, true);
+  const cuenta = cuentaDe(a, args.cuenta);
+  const { formato, movs } = await movimientosDe(args);
+  return { lugar, a, cuenta, formato, movs, ...proponerPorCuenta(a, cuenta.nombre, movs) };
+}
+
+async function revisarExtracto(args: Args, ctx: Contexto) {
+  const { a, cuenta, formato, movs, propuestas, meses, claves } = await propuestaExtracto(args, ctx);
+  const huchas = new Map(getHuchas(a).map(h => [h.id, h.nombre]));
+  const cuentas = new Map(getResumenCuentas(a).map(c => [c.id, c.nombre]));
+  const resumen: Record<string, number> = {};
+  const movimientos = movs.map((m, i) => {
+    const p = propuestas[i];
+    const accion = p ? p.accion : 'bloqueado';
+    resumen[accion] = (resumen[accion] ?? 0) + 1;
+    return {
+      n: i + 1, fecha: m.fecha, mes: claves[i], importe: m.importe, texto_banco: m.concepto, detalle: m.detalle,
+      accion, concepto: p?.concepto ?? null, categoria: p?.categoria ?? null,
+      hucha: p?.hucha_id != null ? huchas.get(p.hucha_id) ?? null : null,
+      cuenta_destino: p?.cuenta_id != null ? cuentas.get(p.cuenta_id) ?? null : null,
+      coincide_con: p?.existente ? { tipo: p.existente.tipo, id: p.existente.id, concepto: p.existente.concepto, importe: redondea(p.existente.importe), fecha: p.existente.fecha } : null,
+      recordado: !!p?.recordado, clave: claveMovimiento(m),
+    };
+  });
+  return {
+    cuenta: cuenta.nombre, formato, inicio_mes: getInicioMes(a),
+    meses: meses.map(mi => ({ mes: mi.clave, nombre: getNombreMes(mi.mes, mi.anio), estado: mi.estado, movimientos: mi.movimientos, empieza: mi.desde })),
+    resumen, movimientos,
+  };
+}
+
+async function importarExtracto(args: Args, ctx: Contexto) {
+  const { lugar, a, cuenta, movs, propuestas, claves } = await propuestaExtracto(args, ctx);
+  const omitir = new Set(Array.isArray(args.omitir_meses) ? args.omitir_meses.map(String) : []);
+  const cambios = new Map<number, Args>();
+  for (const c of Array.isArray(args.cambios) ? (args.cambios as Args[]) : []) {
+    const n = entero(c?.n);
+    if (n == null || n < 1 || n > movs.length) fallo(`Cambio con un número de movimiento no válido: ${String(c?.n)}`);
+    cambios.set(n!, c);
+  }
+
+  const lineas: LineaImport[] = [];
+  let bloqueados = 0;
+  movs.forEach((m, i) => {
+    const p = propuestas[i];
+    if (!p) { bloqueados++; return; }
+    if (omitir.has(claves[i])) return;
+    const c = cambios.get(i + 1) ?? {};
+    const accion = (c.accion ?? p.accion) as AccionImport;
+    if (accion === 'existente' && !p.existente) fallo(`Movimiento ${i + 1}: no hay ninguna línea del Mes con la que completarlo`);
+    // Ya importado (mismo importe y día): cambiar la acción lo duplicaría; se corrige la línea que ya hay
+    const ex = p.existente;
+    if (ex && accion !== 'existente' && ex.fecha?.slice(0, 10) === m.fecha && Math.round(ex.importe * 100) === Math.round(m.importe * 100)) {
+      const como = { gasto: 'editar_gasto o eliminar_gasto', prestamo: 'la aplicación', ingreso: 'editar_ingreso o eliminar_ingreso', movimiento: 'editar_movimiento_hucha o eliminar_movimiento_hucha', transferencia: 'la aplicación' }[ex.tipo];
+      fallo(`Movimiento ${i + 1}: ya está apuntado como «${ex.concepto}» (${ex.tipo} ${ex.id}). Cambiar su acción lo duplicaría: corrígelo con ${como}, o deja la acción y usa «recordar» o guardar_regla para los próximos extractos.`);
+    }
+    const concepto = (texto(c.concepto) ?? p.concepto ?? m.concepto).slice(0, 120);
+    const categoria = 'categoria' in c ? categoriaValida(lugar, ctx.user.id, texto(c.categoria)) : p.categoria;
+    const hucha_id = c.hucha != null ? huchaDe(a, c.hucha).id : p.hucha_id;
+    if (accion === 'hucha' && hucha_id == null) fallo(`Movimiento ${i + 1}: indica la hucha`);
+    const cuenta_id = c.cuenta != null ? cuentaDe(a, c.cuenta).id : p.cuenta_id;
+    if (accion === 'transferencia' && (cuenta_id == null || cuenta_id === cuenta.id)) fallo(`Movimiento ${i + 1}: indica la otra cuenta de la transferencia`);
+    lineas.push({
+      fecha: m.fecha, importe: m.importe, concepto, concepto_banco: m.concepto, detalle: m.detalle,
+      accion, categoria, hucha_id: accion === 'hucha' ? hucha_id : null, cuenta_id: accion === 'transferencia' ? cuenta_id : null,
+      existente: accion === 'existente' && p.existente ? { tipo: p.existente.tipo, id: p.existente.id } : null,
+      recordar: c.recordar === true, mes: claves[i],
+    });
+  });
+  if (!lineas.length) fallo('No queda ningún movimiento que importar');
+  const r = aplicarPorCuenta(a, cuenta.nombre, lineas);
+  if ('error' in r) fallo(r.error);
+  const ok = r as Exclude<typeof r, { error: string }>;
+  const partes = [`${ok.creados} apuntados`, `${ok.actualizados} completados`, `${ok.ignorados} ignorados`];
+  if (ok.mesesCreados.length) partes.push(`meses creados: ${ok.mesesCreados.join(', ')}`);
+  if (bloqueados + ok.omitidosBloqueados) partes.push(`${bloqueados + ok.omitidosBloqueados} en meses bloqueados, sin importar`);
+  return { ok: true, ...ok, mensaje: `Extracto de ${cuenta.nombre} importado: ${partes.join(', ')}.` };
+}
+
+function listarReglasMcp(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, false);
+  const filtro = texto(args.texto);
+  const huchas = new Map(getHuchas(a).map(h => [h.id, h.nombre]));
+  const cuentas = new Map(getResumenCuentas(a).map(c => [c.id, c.nombre]));
+  const reglas = listarReglas(a).filter(r => !filtro || r.clave.includes(norm(filtro)));
+  return {
+    reglas: reglas.map(r => ({
+      clave: r.clave, accion: r.accion, concepto: r.concepto, categoria: r.categoria,
+      hucha: r.hucha_id != null ? huchas.get(r.hucha_id) ?? null : null,
+      cuenta: r.cuenta_id != null ? cuentas.get(r.cuenta_id) ?? null : null,
+      actualizada: r.updated_at,
+    })),
+  };
+}
+
+/** La clave de la regla: la que se pase o la del texto del banco */
+function claveDe(args: Args): string {
+  const dada = texto(args.clave);
+  if (dada) return dada;
+  const t = texto(args.texto_banco) ?? fallo('Indica la «clave» o el «texto_banco» del movimiento');
+  const clave = claveMovimiento({ concepto: t!, detalle: texto(args.detalle) ?? '' });
+  if (!clave) fallo('Ese texto no sirve para reconocer el movimiento');
+  return clave;
+}
+
+function guardarReglaMcp(args: Args, ctx: Contexto) {
+  const { lugar, a } = ambitoDe(args, ctx, true);
+  const clave = claveDe(args);
+  const accion = ACCIONES_REGLA.find(x => x === args.accion) ?? fallo(`accion debe ser una de: ${ACCIONES_REGLA.join(', ')}`);
+  const regla: Regla = {
+    accion: accion!, concepto: accion === 'ignorar' ? null : texto(args.concepto)?.slice(0, 120) ?? null,
+    categoria: accion === 'gasto' ? categoriaValida(lugar, ctx.user.id, texto(args.categoria)) : null,
+    hucha_id: accion === 'hucha' ? huchaDe(a, args.hucha ?? fallo('Indica la hucha')).id : null,
+    cuenta_id: accion === 'transferencia' ? cuentaDe(a, args.cuenta ?? fallo('Indica la otra cuenta')).id : null,
+  };
+  const habia = listarReglas(a).some(r => r.clave === clave);
+  guardarRegla(a, clave, regla);
+  return { ok: true, clave, mensaje: `Regla ${habia ? 'cambiada' : 'creada'}: «${clave}» → ${accion}${regla.concepto ? ` «${regla.concepto}»` : ''}${regla.categoria ? ` (${regla.categoria})` : ''}` };
+}
+
+function borrarReglaMcp(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, true);
+  const clave = texto(args.clave) ?? fallo('Falta la clave');
+  if (!borrarRegla(a, clave!)) fallo(`No hay ninguna regla con la clave «${clave}». Búscala con listar_reglas.`);
+  return { ok: true, mensaje: `Regla «${clave}» olvidada` };
+}
+
 // ── JSON-RPC ──────────────────────────────────────────────────────────────
 
 interface Peticion { jsonrpc?: string; id?: string | number | null; method?: string; params?: Args }
@@ -712,7 +972,8 @@ const INSTRUCCIONES = `FinanceMe es una aplicación de finanzas personales y del
 - Solo se pueden apuntar movimientos en meses que ya existan y no estén bloqueados (listar_meses).
 - El ahorro no es un gasto: se aparta en huchas con mover_hucha.
 - Importes en euros. Antes de apuntar un gasto, consulta las categorías con listar_categorias.
-- Para cambiar o borrar una línea, busca antes su id con resumen_mes o buscar_gastos, y confirma con el usuario antes de borrar.`;
+- Para cambiar o borrar una línea, busca antes su id con resumen_mes o buscar_gastos, y confirma con el usuario antes de borrar.
+- Para importar el extracto de un banco: revisar_extracto, enseña al usuario la propuesta y corrige lo que diga, e importar_extracto con los mismos movimientos. Las transferencias entre cuentas propias y los pasos a huchas no son gasto. Lo que el usuario quiera que se haga siempre igual se guarda con «recordar» o guardar_regla.`;
 
 const AVISO_PERMISO: Record<Permiso, string> = {
   0: '\n- Esta conexión es de solo consulta: no puede añadir, cambiar ni borrar datos.',
@@ -721,7 +982,7 @@ const AVISO_PERMISO: Record<Permiso, string> = {
 };
 
 /** Atiende un mensaje JSON-RPC; null si era una notificación (sin respuesta) */
-export function atenderMcp(msg: Peticion, acceso: AccesoIntegracion): Respuesta | null {
+export async function atenderMcp(msg: Peticion, acceso: AccesoIntegracion): Promise<Respuesta | null> {
   const id = msg.id ?? null;
   const ok = (result: unknown): Respuesta => ({ jsonrpc: '2.0', id, result });
   const err = (code: number, message: string): Respuesta => ({ jsonrpc: '2.0', id, error: { code, message } });
@@ -762,7 +1023,7 @@ export function atenderMcp(msg: Peticion, acceso: AccesoIntegracion): Respuesta 
       }
       const args = (msg.params?.arguments && typeof msg.params.arguments === 'object' ? msg.params.arguments : {}) as Args;
       try {
-        const datos = h.run(args, ctx);
+        const datos = await h.run(args, ctx);
         return ok({ content: [{ type: 'text', text: JSON.stringify(datos, null, 2) }] });
       } catch (e) {
         if (e instanceof ErrorHerramienta) return ok({ isError: true, content: [{ type: 'text', text: e.message }] });

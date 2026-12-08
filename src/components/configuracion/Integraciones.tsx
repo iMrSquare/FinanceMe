@@ -11,8 +11,8 @@ import { PERMISO_LABEL, type Permiso } from '@/lib/permisos';
 
 const OPCIONES_PERMISO: { valor: Permiso; texto: string }[] = [
   { valor: 0, texto: 'Lee meses, gastos, huchas y estadísticas. No puede cambiar nada.' },
-  { valor: 1, texto: 'Además apunta gastos, ingresos y movimientos de huchas. No cambia ni borra lo que ya hay.' },
-  { valor: 2, texto: 'Además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos.' },
+  { valor: 1, texto: 'Además apunta gastos, ingresos, transferencias y movimientos de huchas, e importa extractos. No cambia ni borra lo que ya hay.' },
+  { valor: 2, texto: 'Además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos, y las reglas de importación.' },
 ];
 
 function PermisoBadge({ permiso }: { permiso: Permiso }) {

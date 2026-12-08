@@ -46,6 +46,7 @@ const RELEASES: Release[] = [
           'Presupuesto por categoría y mes: eliges las categorías y su importe, ves lo gastado y lo que queda, y puedes copiar el del mes anterior.',
           'Estadísticas por grupo de categorías, además de por categoría.',
           'La IA conectada puede consultar cuentas, presupuesto y recurrentes, apuntar transferencias y poner el presupuesto de una categoría.',
+          'La IA conectada también importa extractos: revisa el fichero del banco, te propone qué hacer con cada movimiento e importa lo que le confirmes. Además consulta y cambia las reglas que se recuerdan al importar.',
         ],
       },
       {

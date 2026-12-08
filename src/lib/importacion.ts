@@ -49,7 +49,7 @@ export interface LineaImport {
   mes?: string;
 }
 
-interface Regla { accion: Exclude<AccionImport, 'existente'>; concepto: string | null; categoria: string | null; hucha_id: number | null; cuenta_id: number | null }
+export interface Regla { accion: Exclude<AccionImport, 'existente'>; concepto: string | null; categoria: string | null; hucha_id: number | null; cuenta_id: number | null }
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const palabras = (s: string) => new Set(norm(s).replace(/[^a-z]+/g, ' ').split(' ').filter(w => w.length >= 4));
@@ -62,7 +62,18 @@ function getReglas(a: Ambito): Map<string, Regla> {
   return new Map(filas.map(f => [f.clave, f]));
 }
 
-function guardarRegla(a: Ambito, clave: string, r: Regla): void {
+/** Las reglas aprendidas al importar, con su clave (el texto del banco normalizado) */
+export function listarReglas(a: Ambito): (Regla & { clave: string; updated_at: string | null })[] {
+  return getDb().prepare('SELECT clave, accion, concepto, categoria, hucha_id, cuenta_id, updated_at FROM import_reglas WHERE COALESCE(user_id, 0) = ? ORDER BY clave')
+    .all(a ? a.userId : 0) as (Regla & { clave: string; updated_at: string | null })[];
+}
+
+/** Olvida una regla; false si no existía */
+export function borrarRegla(a: Ambito, clave: string): boolean {
+  return getDb().prepare('DELETE FROM import_reglas WHERE COALESCE(user_id, 0) = ? AND clave = ?').run(a ? a.userId : 0, clave).changes > 0;
+}
+
+export function guardarRegla(a: Ambito, clave: string, r: Regla): void {
   const db = getDb();
   db.prepare('DELETE FROM import_reglas WHERE COALESCE(user_id, 0) = ? AND clave = ?').run(a ? a.userId : 0, clave);
   db.prepare('INSERT INTO import_reglas (user_id, clave, accion, concepto, categoria, hucha_id, cuenta_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
