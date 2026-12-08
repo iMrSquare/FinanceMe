@@ -407,7 +407,13 @@ export default function MesView(p: Props) {
                   <>
                     <span className="fm-list-body">
                       <span className="fm-list-title">{i.concepto}</span>
-                      {(conFecha || i.comentario) && <span className="fm-list-meta">{conFecha ? formatFechaCorta(i.fecha) : i.comentario}</span>}
+                      {(conFecha || conCuenta || i.comentario) && (
+                        <span className="fm-list-meta">
+                          {conFecha && <span>{formatFechaCorta(i.fecha)}</span>}
+                          {i.banco && <BankChip nombre={i.banco} color={p.bancos.find(b => b.nombre === i.banco)?.color} />}
+                          {i.comentario && <span className="truncate">{i.comentario}</span>}
+                        </span>
+                      )}
                     </span>
                     <span className="fm-list-amount text-money-in">{formatEUR(i.importe)}</span>
                   </>
