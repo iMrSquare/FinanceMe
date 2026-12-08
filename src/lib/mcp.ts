@@ -365,6 +365,56 @@ const HERRAMIENTAS: Herramienta[] = [
     run: eliminarMovimiento,
   },
   {
+    name: 'dividir_ingreso', title: 'Dividir un ingreso entre cuentas', nivel: 2,
+    description: 'Parte un ingreso ya apuntado en varios, cada uno en su cuenta, dentro del mismo mes. Las partes tienen que sumar exactamente lo mismo que el ingreso. '
+      + 'La primera parte se queda con el id original; el resto son ingresos nuevos. El mes no puede estar bloqueado.',
+    inputSchema: {
+      type: 'object', required: ['id', 'partes'], properties: {
+        ambito: AMBITO, id: ID,
+        partes: {
+          type: 'array', minItems: 2, maxItems: 20, items: {
+            type: 'object', required: ['importe', 'cuenta'], properties: {
+              importe: { type: 'number', exclusiveMinimum: 0 },
+              cuenta: CUENTA,
+              concepto: { type: 'string', description: 'Por defecto, el del ingreso original' },
+              fecha: { type: 'string', description: 'YYYY-MM-DD. Por defecto, la del original' },
+              comentario: { type: 'string' },
+            },
+          },
+        },
+      },
+    },
+    run: dividirIngreso,
+  },
+  {
+    name: 'desbloquear_meses', title: 'Desbloquear meses', nivel: 2,
+    description: 'Desbloquea uno o varios meses para poder cambiarlos. ANTES de llamarla, pide permiso al usuario diciéndole qué meses y para qué, '
+      + 'y pasa confirmado=true solo si te lo ha aprobado expresamente en esta conversación. No deshace el cierre del mes: lo que se dejó en cuenta '
+      + 'o se mandó a huchas se mantiene, y lo que pasa al mes siguiente se recalcula con los cambios. Al terminar, vuelve a bloquearlos con bloquear_meses.',
+    inputSchema: {
+      type: 'object', required: ['meses', 'confirmado'], properties: {
+        ambito: AMBITO,
+        meses: { type: 'array', minItems: 1, maxItems: 120, items: { type: 'string' }, description: 'Meses YYYY-MM' },
+        confirmado: { type: 'boolean', description: 'true solo si el usuario ha aprobado desbloquear estos meses' },
+      },
+    },
+    run: (args, ctx) => bloquearMeses(args, ctx, false),
+  },
+  {
+    name: 'bloquear_meses', title: 'Bloquear meses', nivel: 2,
+    description: 'Bloquea uno o varios meses para que no se cambien. ANTES de llamarla, pide permiso al usuario diciéndole qué meses, '
+      + 'y pasa confirmado=true solo si te lo ha aprobado expresamente en esta conversación. '
+      + 'Si el mes no se había cerrado, no hace el cierre: lo que sobre o falte lo decide el usuario en la aplicación.',
+    inputSchema: {
+      type: 'object', required: ['meses', 'confirmado'], properties: {
+        ambito: AMBITO,
+        meses: { type: 'array', minItems: 1, maxItems: 120, items: { type: 'string' }, description: 'Meses YYYY-MM' },
+        confirmado: { type: 'boolean', description: 'true solo si el usuario ha aprobado bloquear estos meses' },
+      },
+    },
+    run: (args, ctx) => bloquearMeses(args, ctx, true),
+  },
+  {
     name: 'fijar_presupuesto', title: 'Poner el presupuesto de una categoría', nivel: 2,
     description: 'Pone, cambia o quita (importe null) el presupuesto de una categoría en un mes.',
     inputSchema: {
@@ -512,7 +562,7 @@ function mesAbierto(lugar: Lugar, userId: number, anio: number, mes: number): nu
   const m = lugar === 'hogar' ? getMes(mes, anio) : getPersonalMes(userId, mes, anio);
   const nombre = getNombreMes(mes, anio);
   if (!m) fallo(`${nombre} no existe todavía en ${lugar === 'hogar' ? 'el Hogar' : 'Personal'}. Créalo primero en la aplicación.`);
-  if (m!.bloqueado) fallo(`${nombre} está bloqueado. Desbloquéalo en la aplicación para apuntar o pasar líneas a ese mes.`);
+  if (m!.bloqueado) fallo(`${nombre} está bloqueado. Pide permiso al usuario para desbloquearlo con desbloquear_meses.`);
   return m!.id;
 }
 
@@ -773,14 +823,14 @@ interface LineaHogar { id: number; mes_id: number; anio: number; mes: number; bl
 function lineaHogar(tabla: 'gastos' | 'ingresos', id: number, aunqueBloqueado = false): LineaHogar & Record<string, unknown> {
   const fila = getDb().prepare(`SELECT t.*, m.anio, m.mes FROM ${tabla} t JOIN meses m ON m.id = t.mes_id WHERE t.id = ?`).get(id) as (LineaHogar & Record<string, unknown>) | undefined;
   if (!fila) fallo(`No existe ningún ${tabla === 'gastos' ? 'gasto' : 'ingreso'} con id ${id} en el Hogar`);
-  if (!aunqueBloqueado && isMesBloqueado(fila!.mes_id)) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Desbloquéalo en la aplicación para cambiarlo.`);
+  if (!aunqueBloqueado && isMesBloqueado(fila!.mes_id)) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Pide permiso al usuario para desbloquearlo con desbloquear_meses.`);
   return fila!;
 }
 interface LineaPersonal { id: number; anio: number; mes: number }
 function lineaPersonal(tabla: 'personal_gastos_mes' | 'personal_ingresos_mes', id: number, userId: number, aunqueBloqueado = false): LineaPersonal & Record<string, unknown> {
   const fila = getDb().prepare(`SELECT * FROM ${tabla} WHERE id = ? AND user_id = ?`).get(id, userId) as (LineaPersonal & Record<string, unknown>) | undefined;
   if (!fila) fallo(`No existe ningún ${tabla === 'personal_gastos_mes' ? 'gasto' : 'ingreso'} con id ${id} en Personal`);
-  if (!aunqueBloqueado && isPersonalMesBloqueado(userId, fila!.anio, fila!.mes)) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Desbloquéalo en la aplicación para cambiarlo.`);
+  if (!aunqueBloqueado && isPersonalMesBloqueado(userId, fila!.anio, fila!.mes)) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Pide permiso al usuario para desbloquearlo con desbloquear_meses.`);
   return fila!;
 }
 
@@ -967,11 +1017,85 @@ function eliminarIngreso(args: Args, ctx: Contexto) {
   return { ok: true, mensaje: `Ingreso «${i.concepto}» de ${i.importe} € borrado de ${getNombreMes(i.mes, i.anio)} (personal)` };
 }
 
+function dividirIngreso(args: Args, ctx: Contexto) {
+  const { lugar, a } = ambitoDe(args, ctx, true);
+  const id = entero(args.id) ?? fallo('Falta el id del ingreso');
+  const lista = Array.isArray(args.partes) ? args.partes as Args[] : [];
+  if (lista.length < 2 || lista.length > 20) fallo('Pasa entre 2 y 20 partes');
+  const hogar = lugar === 'hogar';
+  const orig = hogar ? lineaHogar('ingresos', id!) : lineaPersonal('personal_ingresos_mes', id!, ctx.user.id);
+  const total = Number(hogar ? orig.aportacion : orig.importe);
+  const concepto0 = String(hogar ? orig.inquilino : orig.concepto);
+  const partes = lista.map((x, n) => {
+    if (!x || typeof x !== 'object') fallo(`Parte ${n + 1}: no válida`);
+    const fecha = x.fecha == null || x.fecha === '' ? (orig.fecha as string | null) : fechaDe({ fecha: x.fecha }).fecha;
+    return {
+      importe: importeDe(x.importe), banco: cuentaDe(a, x.cuenta ?? fallo(`Parte ${n + 1}: falta la cuenta`)).nombre,
+      concepto: texto(x.concepto) ?? concepto0, fecha, comentario: x.comentario === undefined ? (orig.comentario as string | null) : texto(x.comentario),
+    };
+  });
+  const suma = redondea(partes.reduce((t, x) => t + x.importe, 0));
+  if (Math.abs(suma - total) > 0.005) fallo(`Las partes suman ${suma} € y el ingreso es de ${redondea(total)} €: tienen que sumar lo mismo`);
+  const db = getDb();
+  const ids: number[] = [id!];
+  db.transaction(() => {
+    const [p0, ...resto] = partes;
+    if (hogar) {
+      db.prepare('UPDATE ingresos SET inquilino = ?, aportacion = ?, banco = ?, fecha = ?, comentario = ? WHERE id = ?').run(p0.concepto, p0.importe, p0.banco, p0.fecha, p0.comentario, id);
+      const ins = db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario, fecha, banco) VALUES (?, ?, ?, ?, ?, ?)');
+      for (const x of resto) ids.push(Number(ins.run(orig.mes_id, x.concepto, x.importe, x.comentario, x.fecha, x.banco).lastInsertRowid));
+    } else {
+      db.prepare('UPDATE personal_ingresos_mes SET concepto = ?, importe = ?, banco = ?, fecha = ?, comentario = ? WHERE id = ? AND user_id = ?').run(p0.concepto, p0.importe, p0.banco, p0.fecha, p0.comentario, id, ctx.user.id);
+      const ins = db.prepare('INSERT INTO personal_ingresos_mes (user_id, anio, mes, concepto, importe, fecha, comentario, banco) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+      for (const x of resto) ids.push(Number(ins.run(ctx.user.id, orig.anio, orig.mes, x.concepto, x.importe, x.fecha, x.comentario, x.banco).lastInsertRowid));
+    }
+  })();
+  return {
+    ok: true, mes: getNombreMes(orig.mes, orig.anio),
+    ingresos: partes.map((x, n) => ({ id: ids[n], concepto: x.concepto, importe: x.importe, cuenta: x.banco, fecha: x.fecha })),
+    mensaje: `«${concepto0}» (${redondea(total)} €) dividido en ${partes.length}: ${partes.map(x => `${x.importe} € en ${x.banco}`).join(', ')}`,
+  };
+}
+
+/** Bloquea o desbloquea meses; solo con la aprobación del usuario (confirmado) */
+function bloquearMeses(args: Args, ctx: Contexto, bloquear: boolean) {
+  const { lugar } = ambitoDe(args, ctx, true);
+  if (args.confirmado !== true) {
+    fallo(`Pide antes permiso al usuario para ${bloquear ? 'bloquear' : 'desbloquear'} estos meses y vuelve a llamar con confirmado=true cuando lo apruebe.`);
+  }
+  const lista = Array.isArray(args.meses) ? [...new Set(args.meses.map(String))] : [];
+  if (!lista.length || lista.length > 120) fallo('Pasa entre 1 y 120 meses YYYY-MM');
+  const meses = lista.map(k => {
+    const v = ym(k) ?? fallo(`Mes no válido: «${k}» (usa YYYY-MM)`);
+    const anio = Number(v!.slice(0, 4)), mes = Number(v!.slice(5, 7));
+    const m = lugar === 'hogar' ? getMes(mes, anio) : getPersonalMes(ctx.user.id, mes, anio);
+    if (!m) fallo(`${getNombreMes(mes, anio)} no existe en ${lugar === 'hogar' ? 'el Hogar' : 'Personal'}`);
+    return { anio, mes, id: m!.id, bloqueado: !!m!.bloqueado };
+  });
+  const cambian = meses.filter(m => m.bloqueado !== bloquear);
+  // A diferencia del botón de la aplicación, no reabre el cierre: lo decidido al cerrar se mantiene
+  // y lo que se arrastra al mes siguiente se recalcula con los cambios
+  const upd = getDb().prepare(lugar === 'hogar'
+    ? 'UPDATE meses SET bloqueado = ?, autobloqueado = 1 WHERE id = ?'
+    : 'UPDATE personal_meses SET bloqueado = ?, autobloqueado = 1 WHERE id = ? AND user_id = ?');
+  getDb().transaction(() => {
+    for (const m of cambian) (lugar === 'hogar' ? upd.run(bloquear ? 1 : 0, m.id) : upd.run(bloquear ? 1 : 0, m.id, ctx.user.id));
+  })();
+  const nombres = (l: typeof meses) => l.map(m => getNombreMes(m.mes, m.anio)).join(', ');
+  const iguales = meses.filter(m => m.bloqueado === bloquear);
+  return {
+    ok: true, cambiados: cambian.length,
+    mensaje: (cambian.length ? `${bloquear ? 'Bloqueados' : 'Desbloqueados'} (${lugar}): ${nombres(cambian)}.` : 'Ningún mes ha cambiado.')
+      + (iguales.length ? ` Ya estaban ${bloquear ? 'bloqueados' : 'desbloqueados'}: ${nombres(iguales)}.` : '')
+      + (!bloquear && cambian.length ? ' Al terminar, vuelve a bloquearlos con bloquear_meses (pidiendo permiso).' : ''),
+  };
+}
+
 /** Movimiento de hucha del ámbito, en un mes abierto */
 function movimientoAbierto(id: number, a: Ambito) {
   const mov = getMovimiento(id, a);
   if (!mov) fallo(`No existe ningún movimiento de hucha con id ${id}`);
-  if (isMesBloqueado(mov!.mes_id, a)) fallo('El mes de ese movimiento está bloqueado. Desbloquéalo en la aplicación para cambiarlo.');
+  if (isMesBloqueado(mov!.mes_id, a)) fallo('El mes de ese movimiento está bloqueado. Pide permiso al usuario para desbloquearlo con desbloquear_meses.');
   return mov!;
 }
 
@@ -1189,7 +1313,7 @@ type Respuesta = { jsonrpc: '2.0'; id: string | number | null; result?: unknown;
 
 const INSTRUCCIONES = `FinanceMe es una aplicación de finanzas personales y del hogar organizada por meses.
 - ambito «personal» son las finanzas del usuario; «hogar», las compartidas de la casa.
-- Solo se pueden apuntar movimientos en meses que ya existan y no estén bloqueados (listar_meses).
+- Solo se pueden apuntar movimientos en meses que ya existan y no estén bloqueados (listar_meses). Para cambiar meses bloqueados, pide permiso al usuario y usa desbloquear_meses; al acabar, vuelve a bloquearlos con bloquear_meses (también con su permiso).
 - El ahorro no es un gasto: se aparta en huchas con mover_hucha.
 - Importes en euros. Antes de apuntar un gasto, consulta las categorías con listar_categorias.
 - Para cambiar o borrar una línea, busca antes su id con resumen_mes, buscar_gastos, buscar_ingresos o movimientos_hucha, y confirma con el usuario antes de borrar.
