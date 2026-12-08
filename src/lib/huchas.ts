@@ -34,7 +34,7 @@ export function mensualHuchas(huchas: HuchaLike[]): number {
 
 /** Valida el cuerpo de una petición de alta/edición de hucha. */
 export function parseHuchaBody(b: Record<string, unknown>):
-  { ok: true; data: { nombre: string; emoji: string | null; saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null; cuenta_id?: number | null } }
+  { ok: true; data: { nombre: string; icono: string | null; saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null; cuenta_id?: number | null } }
   | { ok: false; error: string } {
   const nombre = typeof b.nombre === 'string' ? b.nombre.trim() : '';
   if (!nombre) return { ok: false, error: 'El nombre es obligatorio' };
@@ -43,11 +43,11 @@ export function parseHuchaBody(b: Record<string, unknown>):
   const objetivo = b.objetivo == null || b.objetivo === '' ? null : Number(b.objetivo);
   if (objetivo != null && (!Number.isFinite(objetivo) || objetivo < 0)) return { ok: false, error: 'Objetivo no válido' };
   const fecha = typeof b.fecha_objetivo === 'string' && /^\d{4}-\d{2}/.test(b.fecha_objetivo) ? b.fecha_objetivo.slice(0, 7) : null;
-  const emoji = typeof b.emoji === 'string' && b.emoji.trim() ? b.emoji.trim() : null;
+  const icono = typeof b.icono === 'string' && /^[A-Za-z0-9]{1,40}$/.test(b.icono) ? b.icono : null;
   return {
     ok: true,
     data: {
-      nombre, emoji, saldo_inicial: saldo, objetivo: objetivo && objetivo > 0 ? objetivo : null, fecha_objetivo: objetivo && objetivo > 0 ? fecha : null,
+      nombre, icono, saldo_inicial: saldo, objetivo: objetivo && objetivo > 0 ? objetivo : null, fecha_objetivo: objetivo && objetivo > 0 ? fecha : null,
       // Personal: la cuenta donde está el dinero de la hucha (sin el campo, no se cambia)
       ...('cuenta_id' in b ? { cuenta_id: Number(b.cuenta_id) > 0 ? Number(b.cuenta_id) : null } : {}),
     },

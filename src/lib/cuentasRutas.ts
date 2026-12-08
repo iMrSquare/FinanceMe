@@ -98,7 +98,7 @@ export function rutasCuentas(scope: Scope) {
       return NextResponse.json({
         movimientos: movs, propuestas, meses, claves,
         inicio: getInicioMes(s.a), ingresosFijos: ingresosFijos(s.a),
-        huchas: getHuchas(s.a).map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji })),
+        huchas: getHuchas(s.a).map(h => ({ id: h.id, nombre: h.nombre, icono: h.icono })),
         categorias: (s.a ? getPersonalCategorias(s.a.userId) : getCategorias('gasto')).filter(c => !c.oculta).map(c => c.nombre),
         cuentas: getCuentas(s.a).map(c => ({ id: c.id, nombre: c.nombre })),
       });

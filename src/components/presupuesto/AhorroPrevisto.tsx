@@ -1,5 +1,6 @@
 'use client';
 
+import HuchaIcono from '@/components/ahorro/HuchaIcono';
 import { useState } from 'react';
 import Link from 'next/link';
 import { PencilIcon, PiggyIcon, TrashIcon } from '@/components/icons';
@@ -15,7 +16,7 @@ import type { AhorroPrevisto, Hucha } from '@/lib/db';
 
 interface Form { id?: number; hucha_id: string; concepto: string; importe: string }
 
-const nombreHucha = (h: { emoji: string | null; nombre: string }) => `${h.emoji ? `${h.emoji} ` : ''}${h.nombre}`;
+const nombreHucha = (h: { nombre: string }) => h.nombre;
 const redondo = (n: number) => Math.round(n * 100) / 100;
 
 function PlusIcon() {
@@ -144,7 +145,7 @@ export default function AhorroPrevistoSection({ lineas, huchas, canEdit, onChang
                   <tbody>
                     {lineas.map(l => (
                       <tr key={l.id}>
-                        <td className="font-medium">{nombreHucha({ emoji: l.hucha_emoji, nombre: l.hucha_nombre })}</td>
+                        <td className="font-medium"><span className="inline-flex items-center gap-1.5"><HuchaIcono icono={l.hucha_icono} />{l.hucha_nombre}</span></td>
                         <td style={{ color: l.concepto ? 'var(--text-secondary)' : 'var(--text-muted)' }}>{l.concepto ?? '—'}</td>
                         <td className="fm-num text-saving">{formatEUR(l.importe)}</td>
                         {canEdit && (
@@ -164,7 +165,7 @@ export default function AhorroPrevistoSection({ lineas, huchas, canEdit, onChang
                     const contenido = (
                       <>
                         <span className="fm-list-body">
-                          <span className="fm-list-title">{nombreHucha({ emoji: l.hucha_emoji, nombre: l.hucha_nombre })}</span>
+                          <span className="fm-list-title inline-flex items-center gap-1.5"><HuchaIcono icono={l.hucha_icono} />{l.hucha_nombre}</span>
                           {l.concepto && <span className="fm-list-meta">{l.concepto}</span>}
                         </span>
                         <span className="fm-list-amount text-saving">{formatEUR(l.importe)}</span>

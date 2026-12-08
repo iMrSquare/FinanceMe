@@ -1,5 +1,6 @@
 'use client';
 
+import HuchaIcono from '@/components/ahorro/HuchaIcono';
 import Link from 'next/link';
 import { PencilIcon, PiggyIcon, TrashIcon } from '@/components/icons';
 import Button, { IconButton } from '@/components/ui/Button';
@@ -11,7 +12,7 @@ import { formatEUR, formatFechaCorta } from '@/lib/format';
 import type { TipoMovimiento } from '@/lib/huchas';
 
 export interface MesMovimientoRow {
-  id: number; hucha_id: number; hucha_nombre: string; hucha_emoji: string | null;
+  id: number; hucha_id: number; hucha_nombre: string; hucha_icono: string | null;
   fecha: string | null; importe: number; comentario: string | null;
   /** 0: prevista desde el Previsto y aún sin hacer */
   hecho: number;
@@ -19,7 +20,7 @@ export interface MesMovimientoRow {
   cuenta_id?: number | null;
 }
 /** cuenta_id (Personal): cuenta donde está el dinero de la hucha */
-export interface HuchaOpcion { id: number; nombre: string; emoji: string | null; saldo: number; cuenta_id?: number | null }
+export interface HuchaOpcion { id: number; nombre: string; icono?: string | null; saldo: number; cuenta_id?: number | null }
 /** Cuenta de Personal para elegir de dónde sale una aportación */
 export interface CuentaOpcion { id: number; nombre: string; principal: number }
 
@@ -80,7 +81,7 @@ function HechoCheck({ m, onToggle }: { m: MesMovimientoRow; onToggle?: () => voi
   );
 }
 
-const nombreHucha = (h: { emoji: string | null; nombre: string }) => `${h.emoji ? `${h.emoji} ` : ''}${h.nombre}`;
+const nombreHucha = (h: { nombre: string }) => h.nombre;
 
 export function MovimientoFormModal({ form, setForm, huchas, cuentas, onClose, onSave, onDelete, saving, conMes }: {
   form: MovimientoForm; setForm: (f: MovimientoForm) => void; huchas: HuchaOpcion[];
@@ -219,7 +220,7 @@ export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAporta
               {movimientos.map(m => (
                 <tr key={m.id}>
                   <td>
-                    <span className="flex items-center gap-1.5 font-medium">{nombreHucha({ emoji: m.hucha_emoji, nombre: m.hucha_nombre })}<HechoCheck m={m} onToggle={toggle(m)} /></span>
+                    <span className="flex items-center gap-1.5 font-medium"><HuchaIcono icono={m.hucha_icono} />{m.hucha_nombre}<HechoCheck m={m} onToggle={toggle(m)} /></span>
                     {m.comentario && <span className="block text-[13px] truncate max-w-xs" style={{ color: 'var(--text-muted)' }}>{m.comentario}</span>}
                   </td>
                   <td className="whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{formatFechaCorta(m.fecha)}</td>
@@ -243,7 +244,7 @@ export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAporta
                 <>
                   <span className="fm-list-body">
                     <span className="fm-list-title-row">
-                      <span className="fm-list-title">{nombreHucha({ emoji: m.hucha_emoji, nombre: m.hucha_nombre })}</span>
+                      <span className="fm-list-title inline-flex items-center gap-1.5"><HuchaIcono icono={m.hucha_icono} />{m.hucha_nombre}</span>
                       <HechoCheck m={m} onToggle={toggle(m)} />
                     </span>
                     <span className="fm-list-meta">

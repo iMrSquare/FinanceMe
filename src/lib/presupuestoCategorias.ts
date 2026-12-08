@@ -22,6 +22,16 @@ export interface PresupuestoMes {
   sinCategoria: number;
   /** El último mes anterior con presupuesto, para «Copiar mes anterior» */
   anterior: { anio: number; mes: number } | null;
+  /** Gasto medio por categoría en los meses anteriores, para crear el presupuesto con esos valores */
+  medias: MediasPresupuesto;
+}
+export interface MediasPresupuesto {
+  /** Cuántos meses se han usado: 6, o 3 si no hay 6 (o los que haya si son menos); 0 si no hay ninguno */
+  meses: number;
+  desde: { anio: number; mes: number } | null;
+  hasta: { anio: number; mes: number } | null;
+  /** id de categoría → gasto medio al mes (solo las que tienen gasto) */
+  porCategoria: Record<number, number>;
 }
 
 const tablas = (a: Ambito) => a
@@ -39,6 +49,29 @@ function gastadoPorCategoria(a: Ambito, anio: number, mes: number): Map<string, 
     : db.prepare('SELECT lower(g.categoria) AS cat, SUM(g.importe) AS total FROM gastos g JOIN meses m ON m.id = g.mes_id WHERE m.anio = ? AND m.mes = ? GROUP BY lower(g.categoria)').all(anio, mes)
   ) as { cat: string | null; total: number }[];
   return new Map(filas.map(f => [f.cat ?? '', f.total ?? 0]));
+}
+
+/**
+ * Gasto medio por categoría de los últimos 6 meses creados antes del mes; si no hay 6, de los últimos 3
+ * (o de los que haya). Los meses sin gasto en una categoría cuentan como 0.
+ */
+function mediasAnteriores(a: Ambito, anio: number, mes: number, cats: { id: number; nombre: string }[]): MediasPresupuesto {
+  const db = getDb();
+  const previos = (a
+    ? db.prepare('SELECT anio, mes FROM personal_meses WHERE user_id = ? AND (anio * 12 + mes) < ? ORDER BY anio DESC, mes DESC LIMIT 6').all(a.userId, anio * 12 + mes)
+    : db.prepare('SELECT anio, mes FROM meses WHERE (anio * 12 + mes) < ? ORDER BY anio DESC, mes DESC LIMIT 6').all(anio * 12 + mes)
+  ) as { anio: number; mes: number }[];
+  const usados = previos.slice(0, previos.length >= 6 ? 6 : Math.min(3, previos.length));
+  const n = usados.length;
+  if (!n) return { meses: 0, desde: null, hasta: null, porCategoria: {} };
+  const totales = new Map<string, number>();
+  for (const m of usados) for (const [k, v] of gastadoPorCategoria(a, m.anio, m.mes)) totales.set(k, (totales.get(k) ?? 0) + v);
+  const porCategoria: Record<number, number> = {};
+  for (const c of cats) {
+    const media = (totales.get(c.nombre.toLowerCase()) ?? 0) / n;
+    if (media >= 0.005) porCategoria[c.id] = Math.round(media * 100) / 100;
+  }
+  return { meses: n, desde: usados[n - 1], hasta: usados[0], porCategoria };
 }
 
 function mesAnteriorConPresupuesto(a: Ambito, anio: number, mes: number) {
@@ -71,7 +104,7 @@ export function getPresupuestoMes(a: Ambito, anio: number, mes: number): Presupu
   let sinCategoria = 0;
   for (const [k, v] of gastado) if (!fuera.has(k)) sinCategoria += v;
 
-  return { anio, mes, grupos, categorias, sinCategoria, anterior: mesAnteriorConPresupuesto(a, anio, mes) };
+  return { anio, mes, grupos, categorias, sinCategoria, anterior: mesAnteriorConPresupuesto(a, anio, mes), medias: mediasAnteriores(a, anio, mes, cats) };
 }
 
 /** Pone (o quita, con null) el presupuesto de una categoría en un mes. Devuelve false si la categoría no es del ámbito. */

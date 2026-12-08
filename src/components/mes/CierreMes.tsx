@@ -8,7 +8,7 @@ import { formatEUR } from '@/lib/format';
 import type { HuchaOpcion } from './HuchasMes';
 
 const NOMBRES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-const nombreHucha = (h: { emoji: string | null; nombre: string }) => `${h.emoji ? `${h.emoji} ` : ''}${h.nombre}`;
+const nombreHucha = (h: { nombre: string }) => h.nombre;
 const redondo = (n: number) => Math.round(n * 100) / 100;
 
 /** Mes que se cierra y lo que queda en su cuenta (positivo: sobrante; negativo: déficit) */

@@ -92,7 +92,7 @@ const HERRAMIENTAS: Herramienta[] = [
     description: 'Huchas con su saldo actual, el objetivo (si tienen) y lo que habría que aportar al mes para llegar a tiempo.',
     inputSchema: { type: 'object', properties: { ambito: AMBITO } },
     run: (args, ctx) => getHuchas(ambitoDe(args, ctx, false).a).map(h => ({
-      id: h.id, nombre: h.nombre, emoji: h.emoji, saldo: redondea(h.saldo),
+      id: h.id, nombre: h.nombre, icono: h.icono, saldo: redondea(h.saldo),
       objetivo: h.objetivo, fecha_objetivo: h.fecha_objetivo, aportacion_mensual_necesaria: redondeaONull(mensualHucha(h)),
     })),
   },
@@ -235,7 +235,8 @@ const HERRAMIENTAS: Herramienta[] = [
   },
   {
     name: 'editar_gasto', title: 'Cambiar un gasto', nivel: 2,
-    description: 'Cambia un gasto ya apuntado. Solo se modifican los campos que pases. La fecha tiene que seguir dentro del mismo mes y el mes no puede estar bloqueado.',
+    description: 'Cambia un gasto ya apuntado. Solo se modifican los campos que pases. La fecha tiene que seguir dentro del mismo mes y el mes no puede estar bloqueado, '
+      + 'salvo si solo cambias la categoría: eso se puede en cualquier mes, también en los bloqueados (no cambia ningún importe).',
     inputSchema: {
       type: 'object', required: ['id'], properties: {
         ambito: AMBITO, id: ID,
@@ -247,6 +248,23 @@ const HERRAMIENTAS: Herramienta[] = [
       },
     },
     run: editarGasto,
+  },
+  {
+    name: 'cambiar_categoria', title: 'Cambiar la categoría de gastos', nivel: 2,
+    description: 'Pone otra categoría a gastos ya apuntados, de cualquier mes, también de los bloqueados (no cambia ningún importe). '
+      + 'Pasa los ids (de buscar_gastos o resumen_mes) o un concepto: entonces cambia todos los gastos con ese concepto exacto (sin distinguir mayúsculas ni tildes), '
+      + 'opcionalmente solo entre desde y hasta. Antes de cambiar muchos, enseña al usuario cuáles son con buscar_gastos.',
+    inputSchema: {
+      type: 'object', required: ['categoria'], properties: {
+        ambito: AMBITO,
+        categoria: { type: 'string', description: 'Categoría nueva (de listar_categorias); vacía para dejarlos sin categoría' },
+        ids: { type: 'array', items: { type: 'integer' }, description: 'Ids de los gastos' },
+        concepto: { type: 'string', description: 'Concepto exacto de los gastos, si no pasas ids' },
+        desde: { type: 'string', description: 'YYYY-MM, primer mes (con concepto)' },
+        hasta: { type: 'string', description: 'YYYY-MM, último mes (con concepto)' },
+      },
+    },
+    run: cambiarCategoria,
   },
   {
     name: 'eliminar_gasto', title: 'Borrar un gasto', nivel: 2,
@@ -590,7 +608,7 @@ function anadirIngreso(args: Args, ctx: Contexto) {
   const comentario = texto(args.comentario);
   const db = getDb();
   const id = lugar === 'hogar'
-    ? db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario) VALUES (?, ?, ?, ?)').run(mesId, concepto, importe, comentario).lastInsertRowid
+    ? db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario, fecha) VALUES (?, ?, ?, ?, ?)').run(mesId, concepto, importe, comentario, fecha).lastInsertRowid
     : db.prepare('INSERT INTO personal_ingresos_mes (user_id, anio, mes, concepto, importe, fecha, comentario) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(ctx.user.id, anio, mes, concepto, importe, fecha, comentario).lastInsertRowid;
   return { ok: true, id: Number(id), mensaje: `Ingreso «${concepto}» de ${importe} € apuntado en ${getNombreMes(mes, anio)} (${lugar})` };
@@ -631,17 +649,18 @@ function fechaMismoMes(args: Args, anio: number, mes: number): string | null | u
 }
 
 interface LineaHogar { id: number; mes_id: number; anio: number; mes: number; bloqueado: number }
-function lineaHogar(tabla: 'gastos' | 'ingresos', id: number): LineaHogar & Record<string, unknown> {
+/** La línea a cambiar; con aunqueBloqueado, también de un mes bloqueado (solo para cambios que no tocan importes) */
+function lineaHogar(tabla: 'gastos' | 'ingresos', id: number, aunqueBloqueado = false): LineaHogar & Record<string, unknown> {
   const fila = getDb().prepare(`SELECT t.*, m.anio, m.mes FROM ${tabla} t JOIN meses m ON m.id = t.mes_id WHERE t.id = ?`).get(id) as (LineaHogar & Record<string, unknown>) | undefined;
   if (!fila) fallo(`No existe ningún ${tabla === 'gastos' ? 'gasto' : 'ingreso'} con id ${id} en el Hogar`);
-  if (isMesBloqueado(fila!.mes_id)) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Desbloquéalo en la aplicación para cambiarlo.`);
+  if (!aunqueBloqueado && isMesBloqueado(fila!.mes_id)) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Desbloquéalo en la aplicación para cambiarlo.`);
   return fila!;
 }
 interface LineaPersonal { id: number; anio: number; mes: number }
-function lineaPersonal(tabla: 'personal_gastos_mes' | 'personal_ingresos_mes', id: number, userId: number): LineaPersonal & Record<string, unknown> {
+function lineaPersonal(tabla: 'personal_gastos_mes' | 'personal_ingresos_mes', id: number, userId: number, aunqueBloqueado = false): LineaPersonal & Record<string, unknown> {
   const fila = getDb().prepare(`SELECT * FROM ${tabla} WHERE id = ? AND user_id = ?`).get(id, userId) as (LineaPersonal & Record<string, unknown>) | undefined;
   if (!fila) fallo(`No existe ningún ${tabla === 'personal_gastos_mes' ? 'gasto' : 'ingreso'} con id ${id} en Personal`);
-  if (isPersonalMesBloqueado(userId, fila!.anio, fila!.mes)) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Desbloquéalo en la aplicación para cambiarlo.`);
+  if (!aunqueBloqueado && isPersonalMesBloqueado(userId, fila!.anio, fila!.mes)) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Desbloquéalo en la aplicación para cambiarlo.`);
   return fila!;
 }
 
@@ -676,8 +695,10 @@ function editarGasto(args: Args, ctx: Contexto) {
   const db = getDb();
   const importe = 'importe' in args ? importeDe(args.importe) : undefined;
   const cobrado = typeof args.cobrado === 'boolean' ? (args.cobrado ? 1 : 0) : undefined;
+  // Cambiar solo la categoría no toca importes ni saldos: se puede también en un mes bloqueado
+  const soloCategoria = 'categoria' in args && Object.keys(args).every(k => k === 'categoria' || k === 'id' || k === 'ambito');
   if (lugar === 'hogar') {
-    const g = lineaHogar('gastos', id!);
+    const g = lineaHogar('gastos', id!, soloCategoria);
     if (importe !== undefined && g.registro_id != null) fallo('Este gasto toma el importe de su Registro de luz o agua: cámbialo en el Registro.');
     const nuevo = {
       gasto: campo(args, 'concepto') ?? g.gasto, fecha: fechaMismoMes(args, g.anio, g.mes) ?? (('fecha' in args) ? null : g.fecha),
@@ -690,7 +711,7 @@ function editarGasto(args: Args, ctx: Contexto) {
       .run(nuevo.gasto, nuevo.fecha, nuevo.categoria, nuevo.banco, nuevo.importe, nuevo.comentario, nuevo.cobrado, id);
     return { ok: true, gasto: { id, ...nuevo, cobrado: !!nuevo.cobrado }, mensaje: `Gasto «${nuevo.gasto}» cambiado en ${getNombreMes(g.mes, g.anio)} (hogar)` };
   }
-  const g = lineaPersonal('personal_gastos_mes', id!, ctx.user.id);
+  const g = lineaPersonal('personal_gastos_mes', id!, ctx.user.id, soloCategoria);
   const nuevo = {
     concepto: campo(args, 'concepto') ?? g.concepto, fecha: fechaMismoMes(args, g.anio, g.mes) ?? (('fecha' in args) ? null : g.fecha),
     categoria: 'categoria' in args ? categoriaValida(lugar, ctx.user.id, texto(args.categoria)) : g.categoria,
@@ -701,6 +722,48 @@ function editarGasto(args: Args, ctx: Contexto) {
   db.prepare('UPDATE personal_gastos_mes SET concepto = ?, fecha = ?, categoria = ?, banco = ?, importe = ?, comentario = ?, cobrado = ? WHERE id = ? AND user_id = ?')
     .run(nuevo.concepto, nuevo.fecha, nuevo.categoria, nuevo.banco, nuevo.importe, nuevo.comentario, nuevo.cobrado, id, ctx.user.id);
   return { ok: true, gasto: { id, ...nuevo, cobrado: !!nuevo.cobrado }, mensaje: `Gasto «${nuevo.concepto}» cambiado en ${getNombreMes(g.mes, g.anio)} (personal)` };
+}
+
+/** Otra categoría para gastos ya apuntados (por ids o por concepto), en cualquier mes, bloqueado o no */
+function cambiarCategoria(args: Args, ctx: Contexto) {
+  const { lugar } = ambitoDe(args, ctx, true);
+  const categoria = categoriaValida(lugar, ctx.user.id, texto(args.categoria));
+  const ids = Array.isArray(args.ids) ? [...new Set(args.ids.map(entero).filter((x): x is number => x != null))].slice(0, 2000) : [];
+  const concepto = texto(args.concepto);
+  if (!ids.length && !concepto) fallo('Pasa los ids de los gastos o su concepto');
+  const desde = ym(args.desde), hasta = ym(args.hasta);
+  const db = getDb();
+  const hogar = lugar === 'hogar';
+  type Fila = { id: number; concepto: string; anio: number; mes: number };
+  const base = hogar
+    ? 'SELECT g.id, g.gasto AS concepto, m.anio, m.mes FROM gastos g JOIN meses m ON m.id = g.mes_id WHERE 1 = 1'
+    : 'SELECT g.id, g.concepto, g.anio, g.mes FROM personal_gastos_mes g WHERE g.user_id = ?';
+  const pre = hogar ? [] : [ctx.user.id];
+  let filas: Fila[];
+  if (ids.length) {
+    filas = db.prepare(`${base} AND g.id IN (${ids.map(() => '?').join(',')})`).all(...pre, ...ids) as Fila[];
+    const faltan = ids.filter(i => !filas.some(f => f.id === i));
+    if (faltan.length) fallo(`No existen estos gastos en ${hogar ? 'el Hogar' : 'Personal'}: ${faltan.join(', ')}`);
+  } else {
+    const clave = hogar ? 'm.anio * 100 + m.mes' : 'g.anio * 100 + g.mes';
+    const conds: string[] = [];
+    const params: unknown[] = [];
+    if (desde) { conds.push(`${clave} >= ?`); params.push(Number(desde.replace('-', ''))); }
+    if (hasta) { conds.push(`${clave} <= ?`); params.push(Number(hasta.replace('-', ''))); }
+    // El concepto, sin distinguir mayúsculas ni tildes
+    filas = (db.prepare(`${base} ${conds.map(c => 'AND ' + c).join(' ')}`).all(...pre, ...params) as Fila[])
+      .filter(f => norm(f.concepto) === norm(concepto!));
+    if (!filas.length) fallo(`No hay gastos con el concepto «${concepto}»${desde || hasta ? ' en esas fechas' : ''}. Búscalos con buscar_gastos.`);
+  }
+  const upd = hogar
+    ? db.prepare('UPDATE gastos SET categoria = ? WHERE id = ?')
+    : db.prepare('UPDATE personal_gastos_mes SET categoria = ? WHERE id = ? AND user_id = ?');
+  db.transaction(() => { for (const f of filas) (hogar ? upd.run(categoria, f.id) : upd.run(categoria, f.id, ctx.user.id)); })();
+  const meses = [...new Set(filas.sort((a, b) => a.anio * 100 + a.mes - (b.anio * 100 + b.mes)).map(f => getNombreMes(f.mes, f.anio)))];
+  return {
+    ok: true, cambiados: filas.length, categoria, meses,
+    mensaje: `${filas.length} gasto${filas.length !== 1 ? 's' : ''} ${categoria ? `pasan a «${categoria}»` : 'quedan sin categoría'} (${lugar}): ${meses.join(', ')}`,
+  };
 }
 
 function eliminarGasto(args: Args, ctx: Contexto) {

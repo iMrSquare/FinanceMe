@@ -40,7 +40,7 @@ const plural = (n: number, s: string) => `${n} ${s}${n !== 1 ? 's' : ''}`;
 
 const aGastoRow = (g: Gasto): MesGastoRow => ({ id: g.id, concepto: g.gasto, comentario: g.comentario, fecha: g.fecha, importe: g.importe, categoria: g.categoria, banco: g.banco, cobrado: g.cobrado,
   registro_tipo: g.registro_tipo, registro_vinculado: g.registro_id != null, importe_previsto: g.importe_previsto });
-const aIngresoRow = (i: Ingreso): MesIngresoRow => ({ id: i.id, concepto: i.inquilino, comentario: i.comentario, importe: i.aportacion });
+const aIngresoRow = (i: Ingreso): MesIngresoRow => ({ id: i.id, concepto: i.inquilino, comentario: i.comentario, fecha: i.fecha, importe: i.aportacion, banco: i.banco ?? null });
 
 export default function HogarMesPageClient({
   mesObj, mesExists, gastos: initGastos, ingresos: initIngresos, movimientos: initMovs, huchas: initHuchas, categoriasGasto, categoriasBanco, meses, nombre, canEdit = true,
@@ -150,7 +150,7 @@ export default function HogarMesPageClient({
   async function guardarIngreso() {
     if (!ingresoForm) return;
     setSaving(true);
-    const body = { mes_id: mesId, inquilino: ingresoForm.concepto.trim(), aportacion: Number(ingresoForm.importe) || 0, comentario: ingresoForm.comentario || null };
+    const body = { mes_id: mesId, inquilino: ingresoForm.concepto.trim(), aportacion: Number(ingresoForm.importe) || 0, comentario: ingresoForm.comentario || null, fecha: ingresoForm.fecha || null, banco: ingresoForm.banco || null };
     const res = await fetch(ingresoForm.id ? `/api/ingresos/${ingresoForm.id}` : '/api/ingresos', {
       method: ingresoForm.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
@@ -186,7 +186,7 @@ export default function HogarMesPageClient({
 
   // ── Huchas: aportaciones y retiradas ─────────────────────────────────────
   const recargarHuchas = () => fetch('/api/huchas').then(r => r.json())
-    .then((d: HuchaOpcion[]) => Array.isArray(d) && setHuchas(d.map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji, saldo: h.saldo })))).catch(() => {});
+    .then((d: HuchaOpcion[]) => Array.isArray(d) && setHuchas(d.map(h => ({ id: h.id, nombre: h.nombre, icono: h.icono, saldo: h.saldo })))).catch(() => {});
 
   function abrirMovimiento(tipo: 'aportar' | 'retirar') {
     // Retirar con déficit: propone justo lo que falta para cubrirlo
@@ -271,7 +271,7 @@ export default function HogarMesPageClient({
         onToggleCobrado={toggleCobrado}
         onEliminarMes={eliminarMes}
         onDeleteGasto={borrarGasto}
-        onAddIngreso={() => setIngresoForm(ingresoVacio())}
+        onAddIngreso={() => setIngresoForm(ingresoVacio(categoriasBanco.find(b => b.principal)?.nombre ?? ''))}
         onEditIngreso={i => setIngresoForm(ingresoAForm(i))}
         onDeleteIngreso={borrarIngreso}
         huchas={{
@@ -290,7 +290,7 @@ export default function HogarMesPageClient({
       {movForm && <MovimientoFormModal form={movForm} setForm={setMovForm} huchas={huchas} onClose={() => setMovForm(null)} onSave={guardarMovimiento} saving={saving}
         onDelete={movForm.id ? () => { const m = movimientos.find(x => x.id === movForm.id); if (m) { setMovForm(null); borrarMovimiento(m); } } : undefined} />}
       {gastoForm && <GastoFormModal form={gastoForm} setForm={setGastoForm} categorias={categoriasGasto} bancos={categoriasBanco} onClose={() => setGastoForm(null)} onSave={guardarGasto} saving={saving} />}
-      {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha={false} onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
+      {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha cuentas={categoriasBanco} onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
       {modalNuevoMes}
       {confirm && <ConfirmDialog message={confirm.msg} onConfirm={async () => { await confirm.fn(); setConfirm(null); }} onCancel={() => setConfirm(null)} />}
     </>

@@ -536,11 +536,13 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
   );
 }
 
-export function IngresoFormModal({ form, setForm, conFecha, cuentas, onClose, onSave, saving }: {
+export function IngresoFormModal({ form, setForm, conFecha, cuentas, onClose, onSave, saving, children }: {
   form: IngresoForm; setForm: (f: IngresoForm) => void; conFecha: boolean;
-  /** Personal: la cuenta donde se cobra */
+  /** La cuenta donde se cobra */
   cuentas?: Opcion[];
   onClose: () => void; onSave: () => void; saving: boolean;
+  /** Campos extra al final (p. ej. marcar la nómina desde la cuenta) */
+  children?: ReactNode;
 }) {
   const set = (k: keyof IngresoForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
   const valido = form.concepto.trim() && form.importe !== '';
@@ -565,6 +567,7 @@ export function IngresoFormModal({ form, setForm, conFecha, cuentas, onClose, on
           </Campo>
         )}
         <Campo id="i-coment" label="Comentario"><input id="i-coment" className="fm-input" value={form.comentario} onChange={set('comentario')} placeholder="Opcional" /></Campo>
+        {children}
         <button type="submit" hidden />
       </form>
     </Modal>

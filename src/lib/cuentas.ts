@@ -7,7 +7,7 @@ export type AmbitoCuentas = { userId: number } | null;
  * Cuentas de Personal y de Hogar: el saldo sale del saldo inicial y de todo lo que pasa por la cuenta desde
  * esa fecha: los gastos e ingresos del Mes con su nombre, las transferencias entre cuentas propias
  * y las aportaciones o retiradas de huchas que están en otra cuenta.
- * En Hogar, las aportaciones de cada persona (ingresos del Mes) entran en la cuenta principal.
+ * En Hogar, las aportaciones de cada persona (ingresos del Mes) entran en su cuenta o, sin ella, en la principal.
  */
 
 export type TipoMovCuenta = 'gasto' | 'ingreso' | 'transferencia' | 'hucha';
@@ -34,6 +34,8 @@ export interface MovimientoCuenta {
   /** Saldo tras este movimiento (contando también los pendientes anteriores) */
   saldo: number;
   comentario: string | null;
+  /** Concepto de la línea en el Mes, si se muestra con otro (las aportaciones de Hogar) */
+  original?: string;
 }
 
 export interface ResumenCuenta extends PersonalBanco {
@@ -50,7 +52,7 @@ function hoy(): string {
 const claveMes = (anio: number, mes: number) => anio * 100 + mes;
 
 type FilaGasto = { id: number; anio: number; mes: number; concepto: string; importe: number; categoria: string | null; banco: string; fecha: string | null; comentario: string | null; cobrado: number };
-type FilaIngreso = { id: number; anio: number; mes: number; concepto: string; importe: number; banco: string | null; fecha: string | null; comentario: string | null };
+type FilaIngreso = { id: number; anio: number; mes: number; concepto: string; importe: number; banco: string | null; fecha: string | null; comentario: string | null; original?: string };
 
 /** Todos los movimientos de las cuentas del ámbito, sin saldo (por cuenta) */
 function movimientosPorCuenta(a: AmbitoCuentas, cuentas: PersonalBanco[]): Map<number, Omit<MovimientoCuenta, 'saldo'>[]> {
@@ -90,10 +92,11 @@ function movimientosPorCuenta(a: AmbitoCuentas, cuentas: PersonalBanco[]): Map<n
 
   const ingresos = (a
     ? db.prepare('SELECT id, anio, mes, concepto, importe, banco, fecha, comentario FROM personal_ingresos_mes WHERE user_id = ? AND banco IS NOT NULL').all(a.userId)
-    : db.prepare("SELECT i.id, m.anio, m.mes, 'Aportación de ' || i.inquilino AS concepto, i.aportacion AS importe, NULL AS banco, NULL AS fecha, i.comentario FROM ingresos i JOIN meses m ON m.id = i.mes_id").all()
+    : db.prepare("SELECT i.id, m.anio, m.mes, 'Aportación de ' || i.inquilino AS concepto, i.inquilino AS original, i.aportacion AS importe, i.banco, i.fecha, i.comentario FROM ingresos i JOIN meses m ON m.id = i.mes_id").all()
   ) as FilaIngreso[];
   for (const i of ingresos) {
-    const cuentaId = i.banco ? porNombre.get(i.banco)?.id : a ? undefined : principal;
+    // En Hogar, un ingreso sin cuenta (o con una que ya no existe) entra en la principal
+    const cuentaId = (i.banco ? porNombre.get(i.banco)?.id : undefined) ?? (a ? undefined : principal);
     if (cuentaId == null) continue;
     const k = claveMes(i.anio, i.mes);
     add(cuentaId, {
@@ -101,6 +104,7 @@ function movimientosPorCuenta(a: AmbitoCuentas, cuentas: PersonalBanco[]): Map<n
       concepto: i.concepto, categoria: null, contraparte: null, importe: i.importe,
       // Sin fecha, un ingreso del mes en curso se da por cobrado
       realizado: k < mesActual || (k === mesActual && (!i.fecha || i.fecha.slice(0, 10) <= hoyIso)), comentario: i.comentario,
+      ...(i.original != null ? { original: i.original } : {}),
     });
   }
 

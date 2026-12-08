@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Copy, Pencil, Plus } from 'lucide-react';
+import { Copy, Pencil, Plus, Sigma } from 'lucide-react';
 import Button, { IconButton } from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import PageHeader from '@/components/ui/PageHeader';
@@ -25,7 +25,14 @@ interface Grupo { id: number; nombre: string; color: string; icono: string | nul
 interface Datos {
   anio: number; mes: number; grupos: Grupo[]; categorias: Cat[]; sinCategoria: number;
   anterior: { anio: number; mes: number } | null;
+  medias: Medias;
 }
+interface Medias { meses: number; desde: { anio: number; mes: number } | null; hasta: { anio: number; mes: number } | null; porCategoria: Record<number, number> }
+const SIN_MEDIAS: Medias = { meses: 0, desde: null, hasta: null, porCategoria: {} };
+/** «la media de los últimos 6 meses» */
+const textoMedias = (m: Medias) => m.meses === 1 ? 'el gasto del mes anterior' : `la media de los últimos ${m.meses} meses`;
+/** Lo que se propone a partir de la media: redondeado hacia arriba al euro */
+const deMedia = (v: number) => String(Math.ceil(v - 0.005));
 
 const clave = (anio: number, mes: number) => anio * 12 + (mes - 1);
 const deClave = (k: number) => ({ anio: Math.floor(k / 12), mes: (k % 12) + 1 });
@@ -69,15 +76,20 @@ function Queda({ gastado, importe }: { gastado: number; importe: number }) {
 
 // ── Crear o editar el presupuesto del mes: qué categorías entran y con qué importe ──
 
-function ModalPresupuesto({ titulo, grupos, categorias, enfoque, onClose, onGuardar }: {
+function ModalPresupuesto({ titulo, grupos, categorias, enfoque, medias, conMedias, onClose, onGuardar }: {
   titulo: string; grupos: Grupo[]; categorias: Cat[];
+  /** Gasto medio de los meses anteriores por categoría */
+  medias: Medias;
+  /** Abrir ya relleno con las medias (crear el presupuesto con los valores medios) */
+  conMedias?: boolean;
   /** Categoría a la que se lleva el foco al abrir (al editar una fila o añadir una de «Fuera del presupuesto») */
   enfoque?: number;
   onClose: () => void; onGuardar: (items: { categoria_id: number; importe: number }[]) => Promise<void>;
 }) {
   // Las ocultas solo se ofrecen si ya estaban en el presupuesto
   const elegibles = useMemo(() => categorias.filter(c => !c.oculta || c.importe != null), [categorias]);
-  const [valores, setValores] = useState<Record<number, string | undefined>>(() =>
+  const conMediaDe = (lista: Cat[]) => Object.fromEntries(lista.filter(c => medias.porCategoria[c.id] != null).map(c => [c.id, deMedia(medias.porCategoria[c.id])]));
+  const [valores, setValores] = useState<Record<number, string | undefined>>(() => conMedias ? conMediaDe(elegibles) :
     Object.fromEntries(elegibles
       .filter(c => c.importe != null || c.id === enfoque)
       // La que se añade desde «Fuera del presupuesto» viene marcada con lo gastado (redondeado)
@@ -129,6 +141,14 @@ function ModalPresupuesto({ titulo, grupos, categorias, enfoque, onClose, onGuar
         <p className="mb-4 text-[13px]" style={{ color: 'var(--text-muted)' }}>
           Marca las categorías que quieres controlar este mes y escribe cuánto prevés gastar como máximo en cada una.
         </p>
+        {medias.meses > 0 && Object.keys(medias.porCategoria).length > 0 && (
+          <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius-control)] border px-3 py-2.5" style={{ borderColor: 'var(--divider)' }}>
+            <span className="flex-1 min-w-48 text-[13px]" style={{ color: 'var(--text-secondary)' }}>
+              Usa {textoMedias(medias)} ({rangoMedias(medias)}) en todas las categorías con gasto.
+            </span>
+            <Button size="sm" icon={<Sigma aria-hidden="true" />} onClick={() => setValores(conMediaDe(elegibles))}>Rellenar con la media</Button>
+          </div>
+        )}
         <div className="flex flex-col gap-4">
           {agrupar(grupos, elegibles).map(({ key, grupo, items }) => (
             <fieldset key={key}>
@@ -147,7 +167,14 @@ function ModalPresupuesto({ titulo, grupos, categorias, enfoque, onClose, onGuar
                         <CategoryBadge color={c.color} icono={c.icono} />
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-medium">{c.nombre}</span>
-                          {c.gastado > 0.005 && <span className="block text-[12px]" style={{ color: 'var(--text-muted)' }}>Gastado este mes: {formatEUR(c.gastado)}</span>}
+                          {(c.gastado > 0.005 || medias.porCategoria[c.id] != null) && (
+                            <span className="block text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                              {[
+                                c.gastado > 0.005 ? `Gastado este mes: ${formatEUR(c.gastado)}` : '',
+                                medias.porCategoria[c.id] != null ? `Media ${medias.meses === 1 ? 'del mes anterior' : `${medias.meses} meses`}: ${formatEUR(medias.porCategoria[c.id])}` : '',
+                              ].filter(Boolean).join(' · ')}
+                            </span>
+                          )}
                         </span>
                       </label>
                       {dentro && (
@@ -173,6 +200,14 @@ function ModalPresupuesto({ titulo, grupos, categorias, enfoque, onClose, onGuar
   );
 }
 
+/** «jun – nov 2026» */
+function rangoMedias(m: Medias) {
+  if (!m.desde || !m.hasta) return '';
+  const corto = (x: { anio: number; mes: number }, conAnio: boolean) => `${MESES[x.mes - 1].slice(0, 3).toLowerCase()}${conAnio ? ` ${x.anio}` : ''}`;
+  if (m.meses === 1) return corto(m.hasta, true);
+  return `${corto(m.desde, m.desde.anio !== m.hasta.anio)} – ${corto(m.hasta, true)}`;
+}
+
 // ── Página ────────────────────────────────────────────────────────────────
 
 export default function PresupuestoMesView({ scope, canEdit = true }: { scope: Scope; canEdit?: boolean }) {
@@ -183,13 +218,13 @@ export default function PresupuestoMesView({ scope, canEdit = true }: { scope: S
   const [k, setK] = useState(kHoy);
   const { anio, mes } = deClave(k);
   const [datos, setDatos] = useState<Datos | null>(null);
-  const [editar, setEditar] = useState<{ enfoque?: number } | null>(null);
+  const [editar, setEditar] = useState<{ enfoque?: number; conMedias?: boolean } | null>(null);
   const [confirmarCopia, setConfirmarCopia] = useState(false);
   const [copiando, setCopiando] = useState(false);
 
   const cargar = useCallback(() => fetch(`${api}?anio=${anio}&mes=${mes}`)
     .then(res => res.json().then(d => (res.ok && d?.categorias ? d : null)).catch(() => null))
-    .then((d: Datos | null) => setDatos(d ?? { anio, mes, grupos: [], categorias: [], sinCategoria: 0, anterior: null })), [api, anio, mes]);
+    .then((d: Datos | null) => setDatos(d ? { ...d, medias: d.medias ?? SIN_MEDIAS } : { anio, mes, grupos: [], categorias: [], sinCategoria: 0, anterior: null, medias: SIN_MEDIAS })), [api, anio, mes]);
   useEffect(() => { cargar(); }, [cargar]);
   // Mientras llegan los datos del mes elegido se muestra el esqueleto
   const cargando = !datos || datos.anio !== anio || datos.mes !== mes;
@@ -232,6 +267,8 @@ export default function PresupuestoMesView({ scope, canEdit = true }: { scope: S
   const hayPresupuesto = enPresupuesto.length > 0;
   const nombreMesMin = MESES[mes - 1].toLowerCase();
   const anterior = datos?.anterior;
+  const medias = datos?.medias ?? SIN_MEDIAS;
+  const hayMedias = medias.meses > 0 && Object.keys(medias.porCategoria).length > 0;
 
   const pildora = <PildoraMes id="presupuesto-mes" opciones={opciones} valor={String(k)} onCambiar={v => setK(Number(v))} />;
   const editable = canEdit && !cargando && cats.length > 0;
@@ -266,13 +303,19 @@ export default function PresupuestoMesView({ scope, canEdit = true }: { scope: S
       ) : !hayPresupuesto ? (
         <section className="fm-card">
           <EmptyState title={`Sin presupuesto para ${nombreMesMin}`}
-            text={`Elige las categorías que quieres controlar en ${nombreMesMin} y cuánto prevés gastar en cada una${anterior ? `, o copia el de ${nombreMes(anterior.anio, anterior.mes).toLowerCase()}` : ''}.`}
+            text={`Elige las categorías que quieres controlar en ${nombreMesMin} y cuánto prevés gastar en cada una${anterior ? `, copia el de ${nombreMes(anterior.anio, anterior.mes).toLowerCase()}` : ''}${hayMedias ? `${anterior ? ',' : ''} o empieza con ${textoMedias(medias)}` : ''}.`}
             action={canEdit ? (
               <span className="flex flex-wrap justify-center gap-2">
                 {/* Los mismos botones que la cabecera */}
                 {anterior && (
                   <button type="button" className="fm-res-btn fm-res-btn-texto" onClick={copiar} disabled={copiando}>
                     <Copy aria-hidden="true" /><span>Copiar {nombreMes(anterior.anio, anterior.mes).toLowerCase()}</span>
+                  </button>
+                )}
+                {hayMedias && (
+                  <button type="button" className="fm-res-btn fm-res-btn-texto" onClick={() => setEditar({ conMedias: true })}
+                    title={`Con ${textoMedias(medias)} (${rangoMedias(medias)})`}>
+                    <Sigma aria-hidden="true" /><span>{medias.meses === 1 ? 'Con el mes anterior' : `Con la media de ${medias.meses} meses`}</span>
                   </button>
                 )}
                 <Button variant="add" icon={<Plus aria-hidden="true" />} onClick={() => setEditar({})}>Crear presupuesto</Button>
@@ -350,7 +393,7 @@ export default function PresupuestoMesView({ scope, canEdit = true }: { scope: S
 
       {editar && datos && (
         <ModalPresupuesto titulo={`Presupuesto de ${nombreMes(anio, mes).toLowerCase()}`} grupos={datos.grupos} categorias={datos.categorias}
-          enfoque={editar.enfoque} onClose={() => setEditar(null)} onGuardar={guardar} />
+          enfoque={editar.enfoque} medias={medias} conMedias={editar.conMedias} onClose={() => setEditar(null)} onGuardar={guardar} />
       )}
       {confirmarCopia && anterior && (
         <ConfirmDialog

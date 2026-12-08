@@ -42,7 +42,7 @@ export default async function MesPersonalPage({ params }: Props) {
   const bloqueado = !!mesObj?.bloqueado;
   const ambito = { userId: session.id };
   const movimientos = mesObj ? getMovimientosMes(mesObj.id, ambito) : [];
-  const huchas = getHuchas(ambito).map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji, saldo: h.saldo, cuenta_id: h.cuenta_id ?? null }));
+  const huchas = getHuchas(ambito).map(h => ({ id: h.id, nombre: h.nombre, icono: h.icono, saldo: h.saldo, cuenta_id: h.cuenta_id ?? null }));
   const cuenta = mesObj ? getCuentaMeses(ambito).get(mesObj.id) : undefined;
   const pendiente = mesObj ? getCierrePendiente(mes, anio, ambito) : null;
 

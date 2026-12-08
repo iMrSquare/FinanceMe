@@ -33,7 +33,7 @@ export default async function HogarMesDetallePage({ params }: Props) {
   const gastos = mesObj ? getGastos(mesObj.id) : [];
   const ingresos = mesObj ? getIngresos(mesObj.id) : [];
   const movimientos = mesObj ? getMovimientosMes(mesObj.id) : [];
-  const huchas = getHuchas().map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji, saldo: h.saldo }));
+  const huchas = getHuchas().map(h => ({ id: h.id, nombre: h.nombre, icono: h.icono, saldo: h.saldo }));
   const categoriasGasto = getCategorias('gasto');
   const categoriasBanco = getCategorias('prestamo');
   const nombre = getNombreMes(mes, anio);

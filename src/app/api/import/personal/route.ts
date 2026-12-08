@@ -274,6 +274,9 @@ function runImport(
         if (h.id != null) huchaIdMap[Number(h.id)] = Number(res.lastInsertRowid);
         importado++;
       }
+      // El icono de la hucha (las copias antiguas no lo traen)
+      const idHucha = h.id != null ? huchaIdMap[Number(h.id)] : undefined;
+      if (idHucha != null && (!existing || opts.overwrite) && typeof h.icono === 'string' && h.icono) db.prepare('UPDATE personal_huchas SET icono = ? WHERE id = ?').run(h.icono, idHucha);
     }
 
     // ── Aportaciones y retiradas: se omiten si su mes ya existía y no se sobrescribe ──

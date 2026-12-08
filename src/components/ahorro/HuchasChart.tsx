@@ -13,7 +13,7 @@ Chart.register(BarController, BarElement, LineController, LineElement, PointElem
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const MAX_MESES = 12;
 
-export interface HuchaChartData { id: number; nombre: string; emoji: string | null; saldo_inicial: number }
+export interface HuchaChartData { id: number; nombre: string; saldo_inicial: number }
 export interface HuchaMesTotal { hucha_id: number; anio: number; mes: number; aportado: number; retirado: number }
 
 const clave = (anio: number, mes: number) => anio * 12 + (mes - 1);
@@ -121,7 +121,7 @@ export default function HuchasChart({ huchas, movimientos, meses }: { huchas: Hu
           <label htmlFor="huchas-sel" className="sr-only">Hucha de la gráfica</label>
           <select id="huchas-sel" className="fm-input !w-auto !min-h-9 !py-1.5 text-sm" value={seleccion ?? ''} onChange={e => setHuchaId(e.target.value ? Number(e.target.value) : null)}>
             <option value="">Todas las huchas</option>
-            {huchas.map(h => <option key={h.id} value={h.id}>{h.emoji ? `${h.emoji} ` : ''}{h.nombre}</option>)}
+            {huchas.map(h => <option key={h.id} value={h.id}>{h.nombre}</option>)}
           </select>
         </>
       ) : undefined}>

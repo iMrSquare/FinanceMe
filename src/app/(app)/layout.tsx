@@ -30,7 +30,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <ToastProvider>
         <div className="flex h-screen overflow-hidden" style={{ background: 'var(--bg-page)' }}>
           <Sidebar session={session} hogarActivated={hogarActivated} updateDisponible={update?.available ? update.latest : null} />
-          <main className="flex-1 min-w-0 overflow-y-auto px-4 pt-[72px] pb-safe-nav lg:p-10">
+          <main className="relative flex-1 min-w-0 overflow-y-auto px-4 pt-[72px] pb-safe-nav lg:p-10">
             {children}
           </main>
         </div>

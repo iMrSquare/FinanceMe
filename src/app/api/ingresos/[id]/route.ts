@@ -10,9 +10,10 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   if (mesId != null && isMesBloqueado(mesId)) {
     return NextResponse.json({ error: 'Este mes está bloqueado' }, { status: 403 });
   }
-  const { inquilino, aportacion, comentario } = await req.json();
+  const { inquilino, aportacion, comentario, fecha, banco } = await req.json();
   const db = getDb();
-  db.prepare('UPDATE ingresos SET inquilino=?, aportacion=?, comentario=? WHERE id=?').run(inquilino, aportacion ?? 0, comentario ?? null, id);
+  db.prepare('UPDATE ingresos SET inquilino=?, aportacion=?, comentario=?, fecha=?, banco=? WHERE id=?')
+    .run(inquilino, aportacion ?? 0, comentario ?? null, fecha || null, typeof banco === 'string' && banco ? banco : null, id);
   return NextResponse.json({ ok: true });
 }
 

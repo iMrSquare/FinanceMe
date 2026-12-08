@@ -26,7 +26,7 @@ export interface AutoRow {
   cobroTexto?: string;
   registro_tipo?: RegistroTipo | null;
 }
-export interface IngresoFijoRow { id: number; concepto: string; comentario: string | null; importe: number; /** Cuenta donde se cobra (Personal) */ banco?: string | null }
+export interface IngresoFijoRow { id: number; concepto: string; comentario: string | null; importe: number; /** Cuenta donde se cobra */ banco?: string | null }
 
 type Key = 'concepto' | 'importe' | 'categoria' | 'banco' | 'cobro';
 export const diaCobro = (c: string | null): number | null => {
@@ -304,7 +304,7 @@ export default function PresupuestoView(p: Props) {
               <thead>
                 <tr>
                   <th>Concepto</th>
-                  {p.scope === 'personal' && <th>Cuenta</th>}
+                  <th>Cuenta</th>
                   <th className="fm-num">Importe</th>
                   {p.canEdit && <th style={{ width: 96 }} aria-label="Acciones" />}
                 </tr>
@@ -316,7 +316,7 @@ export default function PresupuestoView(p: Props) {
                       <span className="font-medium">{i.concepto}</span>
                       {i.comentario && <span className="block text-[13px] truncate max-w-xs" style={{ color: 'var(--text-muted)' }}>{i.comentario}</span>}
                     </td>
-                    {p.scope === 'personal' && <td>{i.banco ? <BankChip nombre={i.banco} color={banco(i.banco)?.color} /> : <span style={{ color: 'var(--text-muted)' }}>—</span>}</td>}
+                    <td>{i.banco ? <BankChip nombre={i.banco} color={banco(i.banco)?.color} /> : <span style={{ color: 'var(--text-muted)' }}>—</span>}</td>
                     <td className="fm-num text-money-in">{formatEUR(i.importe)}</td>
                     {p.canEdit && (
                       <td>

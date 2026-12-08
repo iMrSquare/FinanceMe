@@ -138,7 +138,7 @@ function runImport(
       if (duplicateMonthIds.has(i.mes_id as number)) continue;
       const newMesId = mesIdMap[i.mes_id as number];
       if (!newMesId) continue;
-      db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario) VALUES (?, ?, ?, ?)').run(newMesId, i.inquilino, i.aportacion, i.comentario ?? null);
+      db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario, fecha, banco) VALUES (?, ?, ?, ?, ?, ?)').run(newMesId, i.inquilino, i.aportacion, i.comentario ?? null, i.fecha ?? null, i.banco ?? null);
       importado++;
     }
     for (const g of gastos as Array<Record<string, unknown>>) {
@@ -254,6 +254,9 @@ function runImport(
         if (h.id != null) huchaIdMap[Number(h.id)] = Number(res.lastInsertRowid);
         importado++;
       }
+      // El icono de la hucha (las copias antiguas no lo traen)
+      const idHucha = h.id != null ? huchaIdMap[Number(h.id)] : undefined;
+      if (idHucha != null && (!existing || opts.overwrite) && typeof h.icono === 'string' && h.icono) db.prepare('UPDATE huchas SET icono = ? WHERE id = ?').run(h.icono, idHucha);
     }
 
     // ── Aportaciones y retiradas: se omiten si su mes es un duplicado sin sobrescribir ──

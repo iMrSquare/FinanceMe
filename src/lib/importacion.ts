@@ -325,7 +325,7 @@ export function aplicarImportacion(mesId: number, a: Ambito, banco: string | nul
           case 'ingreso':
             if (a) db.prepare('INSERT INTO personal_ingresos_mes (user_id, anio, mes, concepto, importe, fecha, comentario, banco) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)')
               .run(a.userId, m.anio, m.mes, concepto, imp, l.fecha, banco);
-            else db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario) VALUES (?, ?, ?, NULL)').run(mesId, concepto, imp);
+            else db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario, fecha, banco) VALUES (?, ?, ?, NULL, ?, ?)').run(mesId, concepto, imp, l.fecha, banco);
             r.creados++; break;
           case 'hucha':
             // El dinero sale de (o vuelve a) la cuenta del extracto
@@ -355,7 +355,7 @@ export function aplicarImportacion(mesId: number, a: Ambito, banco: string | nul
             } else if (e.tipo === 'ingreso') {
               base = 'ingreso';
               if (a) db.prepare('UPDATE personal_ingresos_mes SET importe = ?, fecha = ?, banco = COALESCE(banco, ?) WHERE id = ? AND user_id = ?').run(imp, l.fecha, banco, e.id, a.userId);
-              else db.prepare('UPDATE ingresos SET aportacion = ? WHERE id = ?').run(imp, e.id);
+              else db.prepare('UPDATE ingresos SET aportacion = ?, fecha = ?, banco = COALESCE(banco, ?) WHERE id = ?').run(imp, l.fecha, banco, e.id);
             } else {
               base = 'hucha';
               db.prepare(`UPDATE ${a ? 'personal_hucha_movimientos' : 'hucha_movimientos'} SET importe = ?, fecha = ?, hecho = 1 WHERE id = ?`).run(-imp, l.fecha, e.id);

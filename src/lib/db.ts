@@ -458,6 +458,9 @@ function runMigrations(db: Database.Database) {
     'ALTER TABLE gastos ADD COLUMN banco TEXT',
     'ALTER TABLE prestamos ADD COLUMN banco TEXT',
     'ALTER TABLE ingresos ADD COLUMN comentario TEXT',
+    // Fecha y cuenta de cobro de los ingresos de Hogar (como en Personal)
+    'ALTER TABLE ingresos ADD COLUMN fecha TEXT',
+    'ALTER TABLE ingresos ADD COLUMN banco TEXT',
   ]) { try { db.exec(sql); } catch { /* already exists */ } }
 
   // Migration: add cobro, vencimiento and banco to fijos
@@ -499,6 +502,7 @@ function runMigrations(db: Database.Database) {
   }
 
   // Migration: add emoji a los objetivos de ahorro (Hogar y Personal)
+  // (las huchas llevan un icono de la biblioteca de categorías: ver más abajo)
   for (const sql of [
     'ALTER TABLE personal_ahorro_objetivos ADD COLUMN emoji TEXT',
     'ALTER TABLE ahorro_objetivos ADD COLUMN emoji TEXT',
@@ -713,6 +717,10 @@ function runMigrations(db: Database.Database) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  // Las huchas llevan un icono de la misma biblioteca que las categorías (sustituye al emoji, que ya no se muestra)
+  for (const sql of ['ALTER TABLE huchas ADD COLUMN icono TEXT', 'ALTER TABLE personal_huchas ADD COLUMN icono TEXT']) {
+    try { db.exec(sql); } catch { /* ya existe */ }
+  }
   try { db.exec('ALTER TABLE personal_meses ADD COLUMN cierre INTEGER NOT NULL DEFAULT 0'); } catch { /* already exists */ }
   // Una sola vez: objetivos personales → huchas, y los gastos de ahorro → aportaciones a huchas
   if (!db.prepare("SELECT value FROM app_settings WHERE key = 'personal_huchas_v1'").get()) {
@@ -961,6 +969,9 @@ export interface Ingreso {
   inquilino: string;
   aportacion: number;
   comentario: string | null;
+  fecha: string | null;
+  /** Cuenta donde entra; sin cuenta, va a la principal */
+  banco: string | null;
 }
 
 export interface Gasto {
@@ -999,6 +1010,8 @@ export interface Categoria extends OpcionesCategoria {
   nombre: string;
   color: string;
   icono?: string | null;
+  /** Cuentas de Hogar (tipo 'prestamo'): 1 si es la principal */
+  principal?: number;
 }
 
 /** Grupo, opciones y nombre del grupo de una categoría de gasto (Hogar o Personal) */
@@ -1324,7 +1337,7 @@ export function applyFijosToMes(mesId: number, mes: number, anio: number) {
   const insertGasto = db.prepare('INSERT INTO gastos (mes_id, gasto, fecha, categoria, banco, importe, comentario) VALUES (?,?,?,?,?,?,?)');
   // Línea prevista que completará un Registro: guarda la estimación en importe_previsto
   const insertPrevista = db.prepare('INSERT INTO gastos (mes_id, gasto, fecha, categoria, banco, importe, comentario, registro_tipo, importe_previsto) VALUES (?,?,?,?,?,?,?,?,?)');
-  const insertIngreso = db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario) VALUES (?,?,?,?)');
+  const insertIngreso = db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario, banco) VALUES (?,?,?,?,?)');
 
   for (const f of gastosFijos) {
     if (isVencido(f)) continue;
@@ -1334,7 +1347,7 @@ export function applyFijosToMes(mesId: number, mes: number, anio: number) {
   }
   for (const f of ingresosFijos) {
     if (isVencido(f)) continue;
-    insertIngreso.run(mesId, f.gasto, f.importe, f.comentario);
+    insertIngreso.run(mesId, f.gasto, f.importe, f.comentario, f.banco);
   }
 
   const autoConfigs = getPresupuestoAutoConfigsHogar();
@@ -2438,6 +2451,8 @@ const deUsuario = (a: Ambito, alias = 'h') => (a ? ` AND ${alias}.user_id = ${Nu
 
 export interface Hucha {
   id: number; nombre: string; emoji: string | null;
+  /** Icono de la biblioteca de categorías (id de categoryIcons); null = el de hucha */
+  icono: string | null;
   saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null;
   orden: number; created_at: string;
   /** Personal: cuenta donde está el dinero de la hucha */
@@ -2447,7 +2462,7 @@ export interface Hucha {
   /** Número de aportaciones y retiradas apuntadas */
   movimientos: number;
 }
-interface HuchaDatos { nombre: string; emoji: string | null; saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null; cuenta_id?: number | null }
+interface HuchaDatos { nombre: string; icono: string | null; saldo_inicial: number; objetivo: number | null; fecha_objetivo: string | null; cuenta_id?: number | null }
 /** La cuenta es del ámbito; si no, null */
 const cuentaDe = (a: Ambito, id: number | null | undefined) => (id ? getCuenta(id, a)?.id ?? null : null);
 
@@ -2468,12 +2483,12 @@ export function createHucha(d: HuchaDatos, a: Ambito = HOGAR): number {
   const { m } = db.prepare(`SELECT COALESCE(MAX(orden), 0) AS m FROM ${T(a).h} h WHERE 1 = 1${deUsuario(a)}`).get() as { m: number };
   if (a) {
     return Number(db.prepare(
-      'INSERT INTO personal_huchas (user_id, nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden, cuenta_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-    ).run(a.userId, d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, m + 1, cuentaDe(a, d.cuenta_id)).lastInsertRowid);
+      'INSERT INTO personal_huchas (user_id, nombre, icono, saldo_inicial, objetivo, fecha_objetivo, orden, cuenta_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(a.userId, d.nombre, d.icono, d.saldo_inicial, d.objetivo, d.fecha_objetivo, m + 1, cuentaDe(a, d.cuenta_id)).lastInsertRowid);
   }
   return Number(db.prepare(
-    'INSERT INTO huchas (nombre, emoji, saldo_inicial, objetivo, fecha_objetivo, orden, cuenta_id) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  ).run(d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, m + 1, cuentaDe(a, d.cuenta_id)).lastInsertRowid);
+    'INSERT INTO huchas (nombre, icono, saldo_inicial, objetivo, fecha_objetivo, orden, cuenta_id) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).run(d.nombre, d.icono, d.saldo_inicial, d.objetivo, d.fecha_objetivo, m + 1, cuentaDe(a, d.cuenta_id)).lastInsertRowid);
 }
 export function updateHucha(id: number, d: HuchaDatos, a: Ambito = HOGAR): boolean {
   if (d.cuenta_id !== undefined) {
@@ -2481,8 +2496,8 @@ export function updateHucha(id: number, d: HuchaDatos, a: Ambito = HOGAR): boole
     else getDb().prepare('UPDATE huchas SET cuenta_id = ? WHERE id = ?').run(cuentaDe(a, d.cuenta_id), id);
   }
   return getDb().prepare(
-    `UPDATE ${T(a).h} AS h SET nombre = ?, emoji = ?, saldo_inicial = ?, objetivo = ?, fecha_objetivo = ? WHERE id = ?${deUsuario(a)}`
-  ).run(d.nombre, d.emoji, d.saldo_inicial, d.objetivo, d.fecha_objetivo, id).changes > 0;
+    `UPDATE ${T(a).h} AS h SET nombre = ?, icono = ?, saldo_inicial = ?, objetivo = ?, fecha_objetivo = ? WHERE id = ?${deUsuario(a)}`
+  ).run(d.nombre, d.icono, d.saldo_inicial, d.objetivo, d.fecha_objetivo, id).changes > 0;
 }
 export function deleteHucha(id: number, a: Ambito = HOGAR): boolean {
   return getDb().prepare(`DELETE FROM ${T(a).h} AS h WHERE id = ?${deUsuario(a)}`).run(id).changes > 0;
@@ -2496,14 +2511,14 @@ export interface HuchaMovimiento {
   importe: number; comentario: string | null; created_at: string;
   /** 0: prevista desde el Previsto y aún sin hacer (no cuenta en el saldo) */
   hecho: number;
-  hucha_nombre: string; hucha_emoji: string | null;
+  hucha_nombre: string; hucha_icono: string | null;
   /** Personal: cuenta de donde sale el dinero (null: la principal) y cuenta donde está la hucha */
   cuenta_id?: number | null; hucha_cuenta_id?: number | null;
 }
 interface MovimientoDatos { hucha_id: number; fecha: string | null; importe: number; comentario: string | null; hecho?: boolean; cuenta_id?: number | null }
 
 const selectMov = (a: Ambito) => `
-  SELECT mv.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji, h.cuenta_id AS hucha_cuenta_id
+  SELECT mv.*, h.nombre AS hucha_nombre, h.icono AS hucha_icono, h.cuenta_id AS hucha_cuenta_id
   FROM ${T(a).mv} mv JOIN ${T(a).h} h ON h.id = mv.hucha_id WHERE 1 = 1${deUsuario(a)}`;
 
 export function getMovimientosMes(mesId: number, a: Ambito = HOGAR): HuchaMovimiento[] {
@@ -2512,7 +2527,7 @@ export function getMovimientosMes(mesId: number, a: Ambito = HOGAR): HuchaMovimi
 /** Todos los movimientos de una hucha, con su mes, del más reciente al más antiguo (página de la hucha) */
 export function getMovimientosHucha(huchaId: number, a: Ambito = HOGAR): (HuchaMovimiento & { anio: number; mes: number; bloqueado: number })[] {
   return getDb().prepare(`
-    SELECT mv.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji, h.cuenta_id AS hucha_cuenta_id, m.anio, m.mes, m.bloqueado
+    SELECT mv.*, h.nombre AS hucha_nombre, h.icono AS hucha_icono, h.cuenta_id AS hucha_cuenta_id, m.anio, m.mes, m.bloqueado
     FROM ${T(a).mv} mv JOIN ${T(a).h} h ON h.id = mv.hucha_id JOIN ${T(a).meses} m ON m.id = mv.mes_id
     WHERE mv.hucha_id = ?${deUsuario(a)}
     ORDER BY m.anio DESC, m.mes DESC, mv.fecha IS NULL, mv.fecha DESC, mv.id DESC`).all(huchaId) as (HuchaMovimiento & { anio: number; mes: number; bloqueado: number })[];
@@ -2545,12 +2560,12 @@ export function deleteMovimiento(id: number, a: Ambito = HOGAR): void {
 
 export interface AhorroPrevisto {
   id: number; hucha_id: number; concepto: string | null; importe: number; orden: number;
-  hucha_nombre: string; hucha_emoji: string | null;
+  hucha_nombre: string; hucha_icono: string | null;
 }
 interface PrevistoDatos { hucha_id: number; concepto: string | null; importe: number }
 
 const selectPrevisto = (a: Ambito) => `
-  SELECT ap.*, h.nombre AS hucha_nombre, h.emoji AS hucha_emoji
+  SELECT ap.*, h.nombre AS hucha_nombre, h.icono AS hucha_icono
   FROM ${T(a).ap} ap JOIN ${T(a).h} h ON h.id = ap.hucha_id WHERE 1 = 1${deUsuario(a)}`;
 
 export function getAhorroPrevisto(a: Ambito = HOGAR): AhorroPrevisto[] {

@@ -10,7 +10,7 @@ import type { AccionImport, LineaExistente, Propuesta } from '@/lib/importacion'
 
 const NOMBRES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
-interface HuchaOpc { id: number; nombre: string; emoji: string | null }
+interface HuchaOpc { id: number; nombre: string }
 interface CuentaOpc { id: number; nombre: string }
 interface Fila {
   mov: MovimientoExtracto;
@@ -28,7 +28,7 @@ interface Fila {
   mes: string;
 }
 
-const nombreHucha = (h: HuchaOpc) => `${h.emoji ? `${h.emoji} ` : ''}${h.nombre}`;
+const nombreHucha = (h: HuchaOpc) => h.nombre;
 const ETIQUETA_TIPO: Record<LineaExistente['tipo'], string> = { gasto: 'gasto', prestamo: 'préstamo', ingreso: 'ingreso', movimiento: 'hucha', transferencia: 'transferencia' };
 
 interface MesImp { clave: string; anio: number; mes: number; estado: 'abierto' | 'nuevo' | 'bloqueado'; movimientos: number; desde: string | null }

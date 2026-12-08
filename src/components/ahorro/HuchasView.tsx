@@ -10,7 +10,9 @@ import PageHeader from '@/components/ui/PageHeader';
 import Summary from '@/components/ui/Summary';
 import Modal from '@/components/ui/Modal';
 import { EmptyState, SkeletonRows, useToast } from '@/components/ui/Feedback';
-import { Barra, EMOJI_PRESETS, Estado, PlusIcon } from '@/components/ahorro/AhorroView';
+import { Barra, Estado, PlusIcon } from '@/components/ahorro/AhorroView';
+import IconPicker from '@/components/ui/IconPicker';
+import HuchaIcono, { iconoHucha } from '@/components/ahorro/HuchaIcono';
 import { fmtMesAnio, type EstadoObjetivo } from '@/lib/ahorroObjetivos';
 import { estadoHucha, mensualHucha, mensualHuchas } from '@/lib/huchas';
 import { formatEUR, formatFechaCorta } from '@/lib/format';
@@ -25,14 +27,14 @@ const ESTADO: Record<EstadoObjetivo, { t: string; tone: 'ok' | 'mal' | 'neutro' 
 };
 
 interface HuchaForm {
-  id?: number; nombre: string; emoji: string; saldo_inicial: string;
+  id?: number; nombre: string; icono: string; saldo_inicial: string;
   conObjetivo: boolean; objetivo: string; fecha_objetivo: string;
   /** Personal: cuenta donde está el dinero ('' = ninguna) */
   cuenta_id: string;
 }
-const vacia: HuchaForm = { nombre: '', emoji: '', saldo_inicial: '', conObjetivo: false, objetivo: '', fecha_objetivo: '', cuenta_id: '' };
+const vacia: HuchaForm = { nombre: '', icono: '', saldo_inicial: '', conObjetivo: false, objetivo: '', fecha_objetivo: '', cuenta_id: '' };
 const aForm = (h: Hucha): HuchaForm => ({
-  id: h.id, nombre: h.nombre, emoji: h.emoji ?? '', saldo_inicial: String(h.saldo_inicial),
+  id: h.id, nombre: h.nombre, icono: h.icono ?? '', saldo_inicial: String(h.saldo_inicial),
   conObjetivo: h.objetivo != null, objetivo: h.objetivo != null ? String(h.objetivo) : '', fecha_objetivo: h.fecha_objetivo ?? '',
   cuenta_id: h.cuenta_id ? String(h.cuenta_id) : '',
 });
@@ -54,22 +56,14 @@ function HuchaModal({ form, setForm, cuentas, onClose, onSave, saving }: {
         <Button variant="primary" onClick={onSave} disabled={saving || !valido}>{saving ? 'Guardando…' : 'Guardar'}</Button>
       </>}>
       <form onSubmit={e => { e.preventDefault(); if (valido) onSave(); }}>
-        <fieldset className="mb-3.5">
-          <legend className="fm-label">Emoji (opcional)</legend>
-          <div className="flex flex-wrap gap-1">
-            {EMOJI_PRESETS.map(e => (
-              <button key={e} type="button" onClick={() => setForm({ ...form, emoji: form.emoji === e ? '' : e })} aria-pressed={form.emoji === e} aria-label={`Emoji ${e}`}
-                className="w-10 h-10 rounded-[var(--radius-control)] text-xl grid place-items-center cursor-pointer transition-colors"
-                style={{ background: form.emoji === e ? 'color-mix(in srgb, var(--accent-mode) 14%, transparent)' : 'transparent', outline: form.emoji === e ? '2px solid var(--accent-mode)' : undefined }}>
-                {e}
-              </button>
-            ))}
-          </div>
-        </fieldset>
         <div className="mb-3.5">
           <label htmlFor="hucha-nombre" className="fm-label">Nombre</label>
           <input id="hucha-nombre" className="fm-input" value={form.nombre} onChange={e => setForm({ ...form, nombre: e.target.value })} placeholder="Ej: Fondo de emergencia" />
         </div>
+        <fieldset className="mb-3.5">
+          <legend className="fm-label flex items-center gap-2">Icono <HuchaIcono icono={form.icono} /></legend>
+          <IconPicker value={iconoHucha(form.icono)} color="var(--saving)" onChange={id => setForm({ ...form, icono: id })} />
+        </fieldset>
         <div className="mb-3.5">
           <label htmlFor="hucha-saldo" className="fm-label">Saldo inicial (€)</label>
           <input id="hucha-saldo" className="fm-input" type="number" step="0.01" inputMode="decimal" value={form.saldo_inicial} onChange={e => setForm({ ...form, saldo_inicial: e.target.value })} placeholder="0,00" />
@@ -196,7 +190,7 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, cuentas, onClose, onCam
   const bloqueadosDe = (ids: (number | string | undefined)[]) => [...new Set(ids.map(mesPorId).filter((m): m is MesOpcion => !!m?.bloqueado).map(nombreMes))];
   const textoAviso = (nombres: string[]) => `${nombres.join(' y ')} ${nombres.length > 1 ? 'están bloqueados' : 'está bloqueado'}. El cambio altera su balance y, si ya estaba cerrado, lo que queda en cuenta en los meses siguientes. El mes sigue bloqueado.`;
   // Saldo que ve el formulario: el de la hucha, ya con los cambios recargados por el padre
-  const opcionesHucha = huchas.map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji, saldo: h.saldo, cuenta_id: h.cuenta_id ?? null }));
+  const opcionesHucha = huchas.map(h => ({ id: h.id, nombre: h.nombre, icono: h.icono, saldo: h.saldo, cuenta_id: h.cuenta_id ?? null }));
 
   const nuevo = (tipo: TipoMovimiento) => setForm({ tipo, hucha_id: String(hucha.id), importe: '', fecha: '', comentario: '', mes_id: mesPorDefecto ? String(mesPorDefecto.id) : '' });
   const editar = (m: MovHucha) => setForm({
@@ -245,7 +239,7 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, cuentas, onClose, onCam
 
   return (
     <>
-      <Modal title={<>{hucha.emoji && <span aria-hidden="true">{hucha.emoji} </span>}{hucha.nombre}</>} onClose={onClose} width="640px"
+      <Modal title={<span className="inline-flex items-center gap-2"><HuchaIcono icono={hucha.icono} className="w-5 h-5" />{hucha.nombre}</span>} onClose={onClose} width="640px"
         footer={<Button onClick={onClose}>Cerrar</Button>}>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
@@ -361,7 +355,7 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
     if (!form) return;
     setSaving(true);
     const body = {
-      nombre: form.nombre.trim(), emoji: form.emoji || null, saldo_inicial: form.saldo_inicial === '' ? 0 : Number(form.saldo_inicial),
+      nombre: form.nombre.trim(), icono: form.icono || null, saldo_inicial: form.saldo_inicial === '' ? 0 : Number(form.saldo_inicial),
       objetivo: form.conObjetivo ? Number(form.objetivo) : null, fecha_objetivo: form.conObjetivo && form.fecha_objetivo ? form.fecha_objetivo : null,
       ...(cuentas ? { cuenta_id: form.cuenta_id ? Number(form.cuenta_id) : null } : {}),
     };
@@ -417,7 +411,7 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <h3 className="font-semibold text-base flex items-center gap-2 truncate" style={{ color: 'var(--text-primary)' }}>
-                      {h.emoji && <span className="text-xl leading-none" aria-hidden="true">{h.emoji}</span>}{h.nombre}
+                      <HuchaIcono icono={h.icono} className="w-5 h-5" />{h.nombre}
                     </h3>
                     <p className="text-[13px] mt-0.5 first-letter:uppercase" style={{ color: 'var(--text-muted)' }}>
                       {h.objetivo == null ? 'Sin objetivo' : h.fecha_objetivo ? `Objetivo para ${fmtMesAnio(h.fecha_objetivo)}` : 'Objetivo sin fecha'}

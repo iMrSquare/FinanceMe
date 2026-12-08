@@ -93,9 +93,6 @@ export default function AvisosClient({ scope, pagos, hoy }: Props) {
         subtitle={scope === 'hogar' ? 'Próximos pagos de la casa' : 'Tus próximos pagos'}
       />
 
-      <div className="flex flex-col gap-4 sm:gap-5 [&>section]:mb-0">
-      <NotificacionesCard scope={scope} accent={accent} />
-
       {pagos.length > 0 && (
         <Summary
           label="Próximo pago"
@@ -108,6 +105,13 @@ export default function AvisosClient({ scope, pagos, hoy }: Props) {
         />
       )}
 
+      {/* En escritorio, los pagos a la izquierda y las notificaciones en una columna fija a la derecha */}
+      <div className="grid gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] lg:items-start">
+      <aside className="lg:order-2 lg:sticky lg:top-0 [&>section]:mb-0" aria-label="Notificaciones">
+        <NotificacionesCard scope={scope} accent={accent} />
+      </aside>
+
+      <div className="lg:order-1 min-w-0 flex flex-col gap-4 sm:gap-5 [&>section]:mb-0">
       {pagos.length === 0 ? (
         <div className="fm-card p-8 text-center">
           <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>No hay pagos con fecha</p>
@@ -165,6 +169,7 @@ export default function AvisosClient({ scope, pagos, hoy }: Props) {
           );
         })
       )}
+      </div>
       </div>
     </div>
   );

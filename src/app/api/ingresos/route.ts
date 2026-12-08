@@ -16,12 +16,12 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const auth = await requireEditor();
   if (auth instanceof NextResponse) return auth;
-  const { mes_id, inquilino, aportacion, comentario } = await req.json();
+  const { mes_id, inquilino, aportacion, comentario, fecha, banco } = await req.json();
   if (!mes_id || !inquilino) return NextResponse.json({ error: 'mes_id e inquilino requeridos' }, { status: 400 });
   if (isMesBloqueado(mes_id)) return NextResponse.json({ error: 'Este mes está bloqueado' }, { status: 403 });
   const db = getDb();
   const result = db.prepare(
-    'INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario) VALUES (?, ?, ?, ?)'
-  ).run(mes_id, inquilino, aportacion ?? 0, comentario ?? null);
+    'INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario, fecha, banco) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(mes_id, inquilino, aportacion ?? 0, comentario ?? null, fecha || null, typeof banco === 'string' && banco ? banco : null);
   return NextResponse.json({ id: result.lastInsertRowid }, { status: 201 });
 }

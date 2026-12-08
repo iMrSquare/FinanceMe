@@ -183,7 +183,7 @@ export default function MesPersonalClient({
   // ── Huchas: aportaciones y retiradas ─────────────────────────────────────
   const API = '/api/personal/huchas';
   const recargarHuchas = () => fetch(API).then(r => r.json())
-    .then((d: HuchaOpcion[]) => Array.isArray(d) && setHuchas(d.map(h => ({ id: h.id, nombre: h.nombre, emoji: h.emoji, saldo: h.saldo })))).catch(() => {});
+    .then((d: HuchaOpcion[]) => Array.isArray(d) && setHuchas(d.map(h => ({ id: h.id, nombre: h.nombre, icono: h.icono, saldo: h.saldo })))).catch(() => {});
 
   function abrirMovimiento(tipo: 'aportar' | 'retirar') {
     // Retirar con déficit: propone justo lo que falta para cubrirlo

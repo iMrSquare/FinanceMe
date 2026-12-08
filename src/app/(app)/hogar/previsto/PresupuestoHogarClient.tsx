@@ -53,7 +53,7 @@ export default function PresupuestoHogarClient({
   autos.push(...filasRecurrentes(recurrentes, recCfg, 'recurrentes'));
   // El ahorro ya no es un gasto: las aportaciones a huchas se apuntan en el Mes
 
-  const ingresosRows: IngresoFijoRow[] = ingresosFijos.map(i => ({ id: i.id, concepto: i.gasto, comentario: i.comentario, importe: i.importe }));
+  const ingresosRows: IngresoFijoRow[] = ingresosFijos.map(i => ({ id: i.id, concepto: i.gasto, comentario: i.comentario, importe: i.importe, banco: i.banco }));
 
   async function guardar(tipo: 'gasto' | 'ingreso', id: number | undefined, body: Record<string, unknown>) {
     setSaving(true);
@@ -79,7 +79,7 @@ export default function PresupuestoHogarClient({
   async function guardarIngreso() {
     if (!ingresoForm) return;
     const ok = await guardar('ingreso', ingresoForm.id, {
-      gasto: ingresoForm.concepto.trim(), importe: Number(ingresoForm.importe) || 0, categoria: null, banco: null, cobro: null, vencimiento: null, comentario: ingresoForm.comentario || null,
+      gasto: ingresoForm.concepto.trim(), importe: Number(ingresoForm.importe) || 0, categoria: null, banco: ingresoForm.banco || null, cobro: null, vencimiento: null, comentario: ingresoForm.comentario || null,
     });
     if (ok) { setIngresoForm(null); toast('Ingreso fijo guardado'); }
   }
@@ -114,14 +114,14 @@ export default function PresupuestoHogarClient({
           const r = a.recurrenteId ? recurrentes.find(x => x.id === a.recurrenteId) : undefined;
           if (r) setRecEdit(r); else setEditingAuto(a.tipo as AutoTipo);
         }}
-        onAddIngreso={() => setIngresoForm(ingresoVacio())}
-        onEditIngreso={i => setIngresoForm({ id: i.id, concepto: i.concepto, importe: String(i.importe), fecha: '', comentario: i.comentario ?? '' })}
+        onAddIngreso={() => setIngresoForm(ingresoVacio(catPrestamo.find(b => b.principal)?.nombre ?? ''))}
+        onEditIngreso={i => setIngresoForm({ id: i.id, concepto: i.concepto, importe: String(i.importe), fecha: '', comentario: i.comentario ?? '', banco: i.banco ?? '' })}
         onDeleteIngreso={i => borrar(i.id, i.concepto, 'Ingreso fijo eliminado')}
         onGestion={canEdit ? () => router.push('/hogar/gestion') : undefined}
       />
 
       {fijoForm && <FijoFormModal form={fijoForm} setForm={setFijoForm} categorias={catGasto} bancos={catPrestamo} onClose={() => setFijoForm(null)} onSave={guardarFijo} saving={saving} />}
-      {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha={false} onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
+      {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha={false} cuentas={catPrestamo} onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
       {editingAuto && (
         <AutoConfigModal
           titulo={AUTO_TITULOS[editingAuto]}
