@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getDb, getCategorias, setOpcionesCategoria } from '@/lib/db';
-import { sugerirIcono } from '@/lib/categoryIcons';
+import { createCategoria, existeCategoria, getCategorias, getDb, HOGAR } from '@/lib/db';
 import { getSession, canEdit, puedeVerHogar, requireHogar } from '@/lib/auth';
 import { leerOpcionesCategoria } from '@/lib/categoriasApi';
 
@@ -13,6 +12,7 @@ export async function GET(req: Request) {
   return NextResponse.json(getCategorias(tipo));
 }
 
+/** Categoría de gasto del Hogar, o compañía de luz o agua (tipo 'luz' | 'agua') */
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session || !canEdit(session.role) || !puedeVerHogar(session.role)) {
@@ -22,13 +22,16 @@ export async function POST(req: Request) {
   const { tipo, color, icono } = body;
   const nombre = typeof body.nombre === 'string' ? body.nombre.trim() : '';
   if (!tipo || !nombre) return NextResponse.json({ error: 'tipo y nombre requeridos' }, { status: 400 });
-  const db = getDb();
-  if (db.prepare('SELECT 1 FROM categorias WHERE tipo = ? AND lower(nombre) = lower(?)').get(tipo, nombre)) {
-    return NextResponse.json({ error: 'Ya existe una con ese nombre' }, { status: 409 });
+  if (tipo === 'luz' || tipo === 'agua') {
+    const db = getDb();
+    if (db.prepare('SELECT 1 FROM hogar_categorias_v1 WHERE tipo = ? AND lower(nombre) = lower(?)').get(tipo, nombre)) {
+      return NextResponse.json({ error: 'Ya existe una con ese nombre' }, { status: 409 });
+    }
+    const id = Number(db.prepare('INSERT INTO hogar_categorias_v1 (tipo, nombre, color) VALUES (?, ?, ?)').run(tipo, nombre, color ?? '#e5e7eb').lastInsertRowid);
+    return NextResponse.json({ id }, { status: 201 });
   }
-  const id = Number(db.prepare(
-    'INSERT INTO categorias (tipo, nombre, color, icono) VALUES (?, ?, ?, ?)'
-  ).run(tipo, nombre, color ?? '#e5e7eb', typeof icono === 'string' && icono ? icono : tipo === 'gasto' ? sugerirIcono(nombre) : null).lastInsertRowid);
-  if (tipo === 'gasto') setOpcionesCategoria(null, id, leerOpcionesCategoria(body));
+  if (tipo !== 'gasto') return NextResponse.json({ error: 'Las cuentas se crean en Cuentas' }, { status: 400 });
+  if (existeCategoria(HOGAR, nombre)) return NextResponse.json({ error: 'Ya existe una con ese nombre' }, { status: 409 });
+  const id = createCategoria(HOGAR, nombre, color ?? '#e5e7eb', typeof icono === 'string' && icono ? icono : null, leerOpcionesCategoria(body));
   return NextResponse.json({ id }, { status: 201 });
 }

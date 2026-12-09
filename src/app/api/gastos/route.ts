@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getDb, getGastos, getMes, isMesBloqueado } from '@/lib/db';
+import { createGasto, getGastos, getMes, isMesBloqueado, mesDelAmbito, HOGAR } from '@/lib/db';
 import { requireEditor, requireHogar } from '@/lib/auth';
 
 export async function GET(req: Request) {
@@ -19,10 +19,8 @@ export async function POST(req: Request) {
   const body = await req.json();
   const { mes_id, gasto, fecha, categoria, banco, importe, comentario } = body;
   if (!mes_id || !gasto) return NextResponse.json({ error: 'mes_id y gasto requeridos' }, { status: 400 });
+  if (!mesDelAmbito(Number(mes_id), HOGAR)) return NextResponse.json({ error: 'El mes no existe' }, { status: 404 });
   if (isMesBloqueado(mes_id)) return NextResponse.json({ error: 'Este mes está bloqueado' }, { status: 403 });
-  const db = getDb();
-  const result = db.prepare(
-    'INSERT INTO gastos (mes_id, gasto, fecha, categoria, banco, importe, comentario) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  ).run(mes_id, gasto, fecha ?? null, categoria ?? null, banco ?? null, importe ?? 0, comentario ?? null);
-  return NextResponse.json({ id: result.lastInsertRowid }, { status: 201 });
+  const id = createGasto(Number(mes_id), { gasto, fecha: fecha ?? null, categoria: categoria ?? null, banco: banco ?? null, importe: importe ?? 0, comentario: comentario ?? null });
+  return NextResponse.json({ id }, { status: 201 });
 }

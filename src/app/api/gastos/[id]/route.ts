@@ -1,22 +1,23 @@
 import { NextResponse } from 'next/server';
-import { getDb, getMesIdDeGasto, isMesBloqueado } from '@/lib/db';
+import { deleteGasto, getMesIdDeGasto, isMesBloqueado, setGastoCobrado, updateGasto } from '@/lib/db';
 import { requireEditor } from '@/lib/auth';
+
+/** El mes del gasto de Hogar, o la respuesta de error si no existe o está bloqueado */
+function comprobar(id: number): NextResponse | null {
+  const mesId = getMesIdDeGasto(id);
+  if (mesId == null) return NextResponse.json({ error: 'Gasto no encontrado' }, { status: 404 });
+  if (isMesBloqueado(mesId)) return NextResponse.json({ error: 'Este mes está bloqueado' }, { status: 403 });
+  return null;
+}
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireEditor();
   if (auth instanceof NextResponse) return auth;
-  const { id } = await params;
-  const mesId = getMesIdDeGasto(Number(id));
-  if (mesId != null && isMesBloqueado(mesId)) {
-    return NextResponse.json({ error: 'Este mes está bloqueado' }, { status: 403 });
-  }
-  const body = await req.json();
-  const { gasto, fecha, categoria, banco, importe, comentario } = body;
-  const db = getDb();
-  // Una línea vinculada a un Registro toma el importe de él: aquí no se cambia
-  db.prepare(
-    'UPDATE gastos SET gasto=?, fecha=?, categoria=?, banco=?, importe=CASE WHEN registro_id IS NULL THEN ? ELSE importe END, comentario=? WHERE id=?'
-  ).run(gasto, fecha ?? null, categoria ?? null, banco ?? null, importe ?? 0, comentario ?? null, id);
+  const id = Number((await params).id);
+  const error = comprobar(id);
+  if (error) return error;
+  const { gasto, fecha, categoria, banco, importe, comentario } = await req.json();
+  updateGasto(id, { gasto, fecha: fecha ?? null, categoria: categoria ?? null, banco: banco ?? null, importe: importe ?? 0, comentario: comentario ?? null });
   return NextResponse.json({ ok: true });
 }
 
@@ -24,25 +25,20 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireEditor();
   if (auth instanceof NextResponse) return auth;
-  const { id } = await params;
-  const mesId = getMesIdDeGasto(Number(id));
-  if (mesId != null && isMesBloqueado(mesId)) {
-    return NextResponse.json({ error: 'Este mes está bloqueado' }, { status: 403 });
-  }
+  const id = Number((await params).id);
+  const error = comprobar(id);
+  if (error) return error;
   const { cobrado } = await req.json();
-  getDb().prepare('UPDATE gastos SET cobrado = ? WHERE id = ?').run(cobrado ? 1 : 0, id);
+  setGastoCobrado(id, !!cobrado);
   return NextResponse.json({ ok: true });
 }
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireEditor();
   if (auth instanceof NextResponse) return auth;
-  const { id } = await params;
-  const mesId = getMesIdDeGasto(Number(id));
-  if (mesId != null && isMesBloqueado(mesId)) {
-    return NextResponse.json({ error: 'Este mes está bloqueado' }, { status: 403 });
-  }
-  const db = getDb();
-  db.prepare('DELETE FROM gastos WHERE id=?').run(id);
+  const id = Number((await params).id);
+  const error = comprobar(id);
+  if (error) return error;
+  deleteGasto(id);
   return NextResponse.json({ ok: true });
 }

@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 import {
   getDb, createUser, getUserByUsername, createCuenta, createPersonalCategoria, createPersonalMes, getPersonalMes,
   createPersonalGastoMes, createPersonalIngresoMes, setPersonalGastoMesCobrado, getOrCreateMes,
-  createHucha, createMovimiento, type Ambito,
+  createHucha, createMovimiento, createCategoria, existeCategoria, createGasto, createIngreso, type Ambito,
 } from '@/lib/db';
 
 /**
@@ -30,7 +30,8 @@ export function mesPersonal(a: { userId: number }, anio: number, mes: number): n
 }
 
 function idGastoPersonal(a: { userId: number }, concepto: string): number {
-  return (getDb().prepare('SELECT id FROM personal_gastos_mes WHERE user_id = ? AND concepto = ? ORDER BY id DESC').get(a.userId, concepto) as { id: number }).id;
+  return (getDb().prepare(`SELECT mv.id FROM movimientos mv JOIN ambitos am ON am.id = mv.ambito_id
+    WHERE am.user_id = ? AND mv.tipo = 'gasto' AND mv.concepto = ? ORDER BY mv.id DESC`).get(a.userId, concepto) as { id: number }).id;
 }
 
 /**
@@ -80,15 +81,14 @@ export function escenarioPersonal(username = 'ana') {
  */
 export function escenarioHogar() {
   const a: Ambito = null;
-  const db = getDb();
   const cajamar = createCuenta(a, { nombre: 'Cajamar', color: '#008000', tipo: 'corriente', saldo_inicial: 2000, fecha_saldo: '2026-04-01', principal: true });
   const revolut = createCuenta(a, { nombre: 'Revolut Hogar', color: '#000000', tipo: 'ahorro', saldo_inicial: 0, fecha_saldo: '2026-04-01' });
-  for (const nombre of ['Vivienda', 'Suministros']) db.prepare("INSERT OR IGNORE INTO categorias (tipo, nombre, color) VALUES ('gasto', ?, '#cccccc')").run(nombre);
+  for (const nombre of ['Vivienda', 'Suministros']) if (!existeCategoria(a, nombre)) createCategoria(a, nombre, '#cccccc');
 
   const gasto = (mesId: number, gasto: string, importe: number, categoria: string, fecha: string) =>
-    db.prepare('INSERT INTO gastos (mes_id, gasto, fecha, categoria, banco, importe, cobrado) VALUES (?, ?, ?, ?, ?, ?, 1)').run(mesId, gasto, fecha, categoria, 'Cajamar', importe);
+    createGasto(mesId, { gasto, fecha, categoria, banco: 'Cajamar', importe, comentario: null, cobrado: true });
   const aportacion = (mesId: number, inquilino: string, importe: number, fecha: string) =>
-    db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, fecha, banco) VALUES (?, ?, ?, ?, NULL)').run(mesId, inquilino, importe, fecha);
+    createIngreso(mesId, { inquilino, aportacion: importe, fecha, comentario: null, banco: null });
 
   const abril = getOrCreateMes(4, 2026).id;
   aportacion(abril, 'Ana', 700, '2026-04-01');

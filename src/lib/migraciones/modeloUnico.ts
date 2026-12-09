@@ -101,6 +101,19 @@ function ajustesDe(db: Db, userId: number | null): Record<string, unknown> {
   if (inicio) out.inicio_mes = inicio;
   if (cortes) out.cortes = cortes;
   if (cierre != null) out.cierre_desde = Number(cierre);
+  // Objetivo de ahorro de cada año y lo apuntado a mano por mes (pantalla Ahorro)
+  const t = userId != null ? { a: 'personal_ahorro', m: 'personal_ahorro_mes', w: ' WHERE user_id = ?' } : { a: 'ahorro', m: 'ahorro_mes', w: '' };
+  if (tablaExiste(db, t.a) && tablaExiste(db, t.m)) {
+    const cols = columnas(db, t.a);
+    const ahorro: Record<string, { objetivo_anual: number; modo: string; meses: Record<string, number> }> = {};
+    for (const r of db.prepare(`SELECT * FROM ${t.a}${t.w}`).all(...(userId != null ? [userId] : [])) as { id: number; anio: number; objetivo_anual: number; modo?: string }[]) {
+      const meses = Object.fromEntries((db.prepare(`SELECT mes, aportado FROM ${t.m} WHERE ahorro_id = ? AND aportado != 0`).all(r.id) as { mes: number; aportado: number }[])
+        .map(m => [String(m.mes), m.aportado]));
+      if (!r.objetivo_anual && !Object.keys(meses).length) continue;
+      ahorro[String(r.anio)] = { objetivo_anual: r.objetivo_anual ?? 0, modo: cols.has('modo') ? r.modo ?? 'anual' : 'anual', meses };
+    }
+    if (Object.keys(ahorro).length) out.ahorro = ahorro;
+  }
   return out;
 }
 
@@ -330,7 +343,7 @@ function copiar(db: Db, dec: Decisiones, inf: Informe): Contexto {
       realizado: 1, comentario: null, origen: 'manual', registro_tipo: null, registro_id: null, importe_previsto: null, created_at: null, ...m,
     });
   };
-  let n = { gastos: 0, ingresos: 0, traspasos: 0 };
+  const n = { gastos: 0, ingresos: 0, traspasos: 0 };
 
   // Hogar: gastos, préstamos y aportaciones
   {
