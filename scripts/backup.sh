@@ -43,7 +43,7 @@ copiar() {
   hoy="$(date +%Y-%m-%d)"
   destino="$BACKUP_DIR/financeme-$hoy.db"
   tmp="$destino.tmp"
-  rm -f "$tmp"
+  rm -f "$tmp" "$tmp-shm" "$tmp-wal"
 
   sqlite3 "$DB_FILE" ".backup '$tmp'"
   # La copia hereda el modo WAL; en modo normal es un único archivo, sin -wal ni -shm al lado
@@ -54,6 +54,7 @@ copiar() {
     exit 1
   fi
   mv -f "$tmp" "$destino"
+  rm -f "$tmp-shm" "$tmp-wal"
   log "copia guardada en $destino"
 
   # Semanal: el día elegido, o si todavía no hay ninguna
