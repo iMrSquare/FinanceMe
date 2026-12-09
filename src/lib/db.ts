@@ -318,6 +318,10 @@ function initSchema(db: Database.Database) {
   `);
 }
 
+// TODO(v0.4): borrar las tablas antiguas (personal_*, gastos, ingresos, prestamos, fijos, huchas, hucha_movimientos,
+// ahorro*, presupuesto_*, hogar_recurrentes, transferencias, categoria_grupos, import_reglas, hogar_meses_v1) y estas
+// migraciones. Desde el modelo único no se leen ni se escriben; se guardan solo para poder volver atrás.
+// Excepción: las compañías de luz y agua siguen en hogar_categorias_v1, y registro_luz / registro_agua no cambian.
 function runMigrations(db: Database.Database) {
   try {
     db.exec('ALTER TABLE ingresos ADD COLUMN mes_id INTEGER REFERENCES meses(id) ON DELETE CASCADE');

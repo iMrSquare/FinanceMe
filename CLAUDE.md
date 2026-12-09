@@ -11,12 +11,14 @@ Finanzas personales y del hogar organizadas por meses.
 - El dueño es administrador de sistemas: soluciones simples, explícitas y fáciles de operar.
 
 ## Ámbitos
-- **Personal**: de cada usuario (tablas `personal_*`).
-- **Hogar**: compartido, uno por instalación (tablas sin prefijo).
-- En el código, `type Ambito = { userId } | null`, donde `null` es Hogar.
+- **Personal** (de cada usuario, opcional) y **Hogar** (uno por instalación) comparten las tablas del modelo único (`src/lib/modelo/esquema.ts`): `ambitos`, `miembros`, `cuentas`, `categorias`, `grupos`, `meses`, `movimientos`, `plan`, `plan_auto`, `presupuestos`, `reglas`, todas por `ambito_id`.
+- En el código, `type Ambito = { userId } | null`, donde `null` es Hogar; `idAmbito(a)` da su id.
+- Una hucha es una cuenta `tipo='ahorro'`; aportar o retirar es un movimiento `traspaso`.
+- Movimientos enlazados (aportación / pagado por mí): `enlace_id`; `actualizarMovimiento` y `borrarMovimiento` cambian también los gemelos.
+- Las tablas antiguas (`personal_*`, `gastos`, `ingresos`…) siguen en la BBDD sin usar; solo las lee la migración (`src/lib/migraciones/`). Excepción: compañías de luz y agua en `hogar_categorias_v1`, y `registro_luz` / `registro_agua`.
 
 ## Dónde está cada cosa
-- Migraciones: `src/lib/db.ts` (`CREATE TABLE IF NOT EXISTS`, `ALTER TABLE … ADD COLUMN` en try/catch y marcas en `app_settings`, p. ej. `cuentas_v1`, para las migraciones de datos de una sola vez).
+- Migración al modelo único: `src/lib/migraciones/modeloUnico.ts` (prueba: `npm run migrar -- --dry-run --db <copia>`). Migraciones antiguas: `src/lib/db.ts` (`CREATE TABLE IF NOT EXISTS`, `ALTER TABLE … ADD COLUMN` en try/catch y marcas en `app_settings`, p. ej. `cuentas_v1`, para las migraciones de datos de una sola vez).
 - Saldos: `src/lib/cuentas.ts`. Importación de extractos: `src/lib/importacion.ts` y `src/lib/extractos.ts`. Inicio de mes: `src/lib/inicioMes.ts`.
 - Previsto al crear un mes: `llenarMesPersonal` (`src/lib/mesesPersonal.ts`) y `applyFijosToMes` (`db.ts`).
 - Servidor MCP para IA: `src/lib/mcp.ts`.
