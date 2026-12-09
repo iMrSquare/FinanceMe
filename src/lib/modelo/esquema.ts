@@ -177,6 +177,7 @@ export const ESQUEMA_MODELO_UNICO = `
   CREATE TABLE IF NOT EXISTS reglas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ambito_id INTEGER NOT NULL REFERENCES ambitos(id) ON DELETE CASCADE,
+    -- Texto del banco normalizado (claveMovimiento) que debe aparecer en la línea
     clave TEXT NOT NULL,
     -- 'gasto' | 'ingreso' | 'traspaso' | 'ignorar'
     accion TEXT NOT NULL,
@@ -184,9 +185,17 @@ export const ESQUEMA_MODELO_UNICO = `
     categoria_id INTEGER REFERENCES categorias(id) ON DELETE SET NULL,
     -- Traspaso: la otra cuenta (también las antiguas huchas)
     cuenta_id INTEGER REFERENCES cuentas(id) ON DELETE SET NULL,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (ambito_id, clave)
+    -- Condiciones opcionales: importe (en positivo; iguales = exacto), día del mes (dia_min > dia_max da la vuelta: 28–3)
+    -- y sentido ('cargo' | 'abono')
+    importe_min REAL,
+    importe_max REAL,
+    dia_min INTEGER,
+    dia_max INTEGER,
+    sentido TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE INDEX IF NOT EXISTS idx_reglas_ambito ON reglas(ambito_id, clave);
 `;
 
 /** Crea las tablas del modelo único que falten (no toca las que ya existen) */

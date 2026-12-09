@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, useEffect, useRef } from 'react';
+import { ListFilter } from 'lucide-react';
 import { BankIcon, TagsIcon, CalendarIcon, GridIcon, PieIcon, ReceiptIcon, ModulesIcon, BellIcon, PiggyIcon, RepeatIcon, ClipboardIcon, HelpIcon, LockIcon } from './icons';
 import { formatEUR } from '@/lib/format';
 import { pedirCierreMes, EVENTO_ACTUALIZAR_MENU } from './mes/CierreMes';
@@ -81,6 +82,7 @@ function gruposEscritorio(base: '/hogar' | '/personal'): { titulo: string | null
     ] },
     { titulo: 'Ajustes', items: [
       { href: `${base}/gestion`, label: 'Categorías', icon: <TagsIcon className={ico} /> },
+      { href: `${base}/reglas`, label: 'Reglas', icon: <ListFilter aria-hidden="true" className={ico} /> },
       { href: `${base}/cuentas`, label: 'Cuentas', icon: <BankIcon className={ico} /> },
     ] },
   ];

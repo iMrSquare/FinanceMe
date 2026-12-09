@@ -14,7 +14,8 @@ import { terminado } from './recurrentes';
 import { monthlyEquivalent } from './billing';
 import { mensualHucha } from './huchas';
 import { leerExtracto, claveMovimiento, type MovimientoExtracto } from './extractos';
-import { proponerPorCuenta, aplicarPorCuenta, listarReglas, guardarRegla, borrarRegla, type AccionImport, type LineaImport, type Regla } from './importacion';
+import { proponerPorCuenta, aplicarPorCuenta, type AccionImport, type LineaImport } from './importacion';
+import { listarReglas, guardarRegla, borrarRegla, getRegla, validarRegla, describirCondiciones } from './reglas';
 import { getInicioMes } from './inicioMes';
 import { canEdit } from './auth';
 import type { AccesoIntegracion } from './integraciones';
@@ -474,33 +475,39 @@ const HERRAMIENTAS: Herramienta[] = [
   },
   {
     name: 'listar_reglas', title: 'Reglas de importación', nivel: 0,
-    description: 'Lo que se recuerda al importar extractos: para cada texto del banco («clave», sin números ni tildes), qué hacer, con qué concepto, categoría, hucha o cuenta.',
-    inputSchema: { type: 'object', properties: { ambito: AMBITO, texto: { type: 'string', description: 'Solo las reglas cuya clave contenga este texto' } } },
+    description: 'Cómo se clasifican las líneas de los extractos. Cada regla exige un texto del banco (sin números ni tildes) y, si se quiere, '
+      + 'un importe, un día del mes y un sentido. Si varias encajan, gana la que tiene más condiciones. «dudosa»: regla de gasto sin categoría.',
+    inputSchema: { type: 'object', properties: { ambito: AMBITO, texto: { type: 'string', description: 'Solo las reglas cuyo texto contenga esto' } } },
     run: listarReglasMcp,
   },
   {
     name: 'guardar_regla', title: 'Crear o cambiar una regla de importación', nivel: 2,
-    description: 'Crea o cambia lo que se hará con un movimiento del banco en los próximos extractos. Indica la «clave» (de revisar_extracto o listar_reglas) '
-      + 'o el texto del banco con su detalle tal como salen en revisar_extracto. No cambia lo ya importado.',
+    description: 'Crea una regla (o la cambia, con «id») para los próximos extractos. Un gasto necesita categoría y un traspaso la otra cuenta '
+      + '(o la hucha). Con las condiciones se distinguen líneas con el mismo texto: p. ej. 50 € → hucha y el resto → gasto. No cambia lo ya importado.',
     inputSchema: {
       type: 'object', required: ['accion'], properties: {
         ambito: AMBITO,
-        clave: { type: 'string', description: 'Clave de la regla' },
-        texto_banco: { type: 'string', description: 'Texto del banco (si no se da la clave)' },
-        detalle: { type: 'string', description: 'Detalle del banco que acompaña al texto (p. ej. el tipo de operación)' },
-        accion: { type: 'string', enum: ['gasto', 'ingreso', 'hucha', 'transferencia', 'ignorar'] },
-        concepto: { type: 'string', description: 'Concepto con el que se apunta en el Mes' },
-        categoria: { type: 'string' },
+        id: { type: 'integer', description: 'Regla que se cambia (de listar_reglas)' },
+        texto: { type: 'string', description: 'Texto del banco que tiene que aparecer (o la clave de revisar_extracto)' },
+        detalle: { type: 'string', description: 'Detalle del banco que acompaña al texto' },
+        accion: { type: 'string', enum: ['gasto', 'ingreso', 'hucha', 'transferencia', 'traspaso', 'ignorar'] },
+        concepto: { type: 'string', description: 'Concepto con el que se apunta' },
+        categoria: { type: 'string', description: 'Obligatoria en un gasto' },
         hucha: { type: ['integer', 'string'], description: 'Id o nombre de la hucha (acción «hucha»)' },
-        cuenta: { type: ['integer', 'string'], description: 'La otra cuenta (acción «transferencia»)' },
+        cuenta: { type: ['integer', 'string'], description: 'La otra cuenta (acción «transferencia» o «traspaso»)' },
+        importe: { type: 'number', description: 'Importe exacto, en positivo' },
+        importe_min: { type: 'number' }, importe_max: { type: 'number' },
+        dia_min: { type: 'integer', description: 'Día del mes desde el que vale (28 con dia_max 3 da la vuelta al mes)' },
+        dia_max: { type: 'integer' },
+        sentido: { type: 'string', enum: ['cargo', 'abono'] },
       },
     },
     run: guardarReglaMcp,
   },
   {
     name: 'borrar_regla', title: 'Olvidar una regla de importación', nivel: 2,
-    description: 'Olvida una regla: el movimiento volverá a proponerse sin ella. No cambia lo ya importado.',
-    inputSchema: { type: 'object', required: ['clave'], properties: { ambito: AMBITO, clave: { type: 'string' } } },
+    description: 'Olvida una regla: esas líneas volverán a proponerse sin ella. No cambia lo ya importado.',
+    inputSchema: { type: 'object', required: ['id'], properties: { ambito: AMBITO, id: { type: 'integer' } } },
     run: borrarReglaMcp,
   },
 ];
@@ -1068,8 +1075,6 @@ function eliminarMovimiento(args: Args, ctx: Contexto) {
 
 // ── Importar extractos y reglas ───────────────────────────────────────────
 
-const ACCIONES_REGLA = ['gasto', 'ingreso', 'hucha', 'transferencia', 'ignorar'] as const;
-
 /** Los movimientos del extracto: del fichero (CSV o base64) o de la lista ya leída */
 async function movimientosDe(args: Args): Promise<{ formato: string; movs: MovimientoExtracto[] }> {
   let datos: ArrayBuffer | null = null;
@@ -1179,49 +1184,45 @@ async function importarExtracto(args: Args, ctx: Contexto) {
 function listarReglasMcp(args: Args, ctx: Contexto) {
   const { a } = ambitoDe(args, ctx, false);
   const filtro = texto(args.texto);
-  const huchas = new Map(getHuchas(a).map(h => [h.id, h.nombre]));
-  const cuentas = new Map(getResumenCuentas(a).map(c => [c.id, c.nombre]));
-  const reglas = listarReglas(a).filter(r => !filtro || r.clave.includes(norm(filtro)));
+  const reglas = listarReglas(a).filter(r => !filtro || r.texto.includes(claveMovimiento({ concepto: filtro, detalle: '' })));
   return {
     reglas: reglas.map(r => ({
-      clave: r.clave, accion: r.accion, concepto: r.concepto, categoria: r.categoria,
-      hucha: r.hucha_id != null ? huchas.get(r.hucha_id) ?? null : null,
-      cuenta: r.cuenta_id != null ? cuentas.get(r.cuenta_id) ?? null : null,
-      actualizada: r.updated_at,
+      id: r.id, texto: r.texto, condiciones: describirCondiciones(r) || null, accion: r.accion, concepto: r.concepto, categoria: r.categoria,
+      cuenta: r.cuenta, hucha: r.cuenta_tipo === 'ahorro', dudosa: r.accion === 'gasto' && r.categoria_id == null, actualizada: r.updated_at,
     })),
   };
 }
 
-/** La clave de la regla: la que se pase o la del texto del banco */
-function claveDe(args: Args): string {
-  const dada = texto(args.clave);
-  if (dada) return dada;
-  const t = texto(args.texto_banco) ?? fallo('Indica la «clave» o el «texto_banco» del movimiento');
-  const clave = claveMovimiento({ concepto: t!, detalle: texto(args.detalle) ?? '' });
-  if (!clave) fallo('Ese texto no sirve para reconocer el movimiento');
-  return clave;
-}
-
 function guardarReglaMcp(args: Args, ctx: Contexto) {
   const { lugar, a } = ambitoDe(args, ctx, true);
-  const clave = claveDe(args);
-  const accion = ACCIONES_REGLA.find(x => x === args.accion) ?? fallo(`accion debe ser una de: ${ACCIONES_REGLA.join(', ')}`);
-  const regla: Regla = {
-    accion: accion!, concepto: accion === 'ignorar' ? null : texto(args.concepto)?.slice(0, 120) ?? null,
-    categoria: accion === 'gasto' ? categoriaValida(lugar, ctx.user.id, texto(args.categoria)) : null,
-    hucha_id: accion === 'hucha' ? huchaDe(a, args.hucha ?? fallo('Indica la hucha')).id : null,
-    cuenta_id: accion === 'transferencia' ? cuentaDe(a, args.cuenta ?? fallo('Indica la otra cuenta')).id : null,
-  };
-  const habia = listarReglas(a).some(r => r.clave === clave);
-  guardarRegla(a, clave, regla);
-  return { ok: true, clave, mensaje: `Regla ${habia ? 'cambiada' : 'creada'}: «${clave}» → ${accion}${regla.concepto ? ` «${regla.concepto}»` : ''}${regla.categoria ? ` (${regla.categoria})` : ''}` };
+  const id = entero(args.id);
+  const previa = id != null ? getRegla(a, id) ?? fallo(`No hay ninguna regla con id ${id}. Búscala con listar_reglas.`) : null;
+  const t = texto(args.texto) ?? previa?.texto ?? fallo('Indica el «texto» del banco');
+  const textoRegla = claveMovimiento({ concepto: t!, detalle: texto(args.detalle) ?? '' });
+  const accionDada = String(args.accion ?? '');
+  const accion = accionDada === 'hucha' || accionDada === 'transferencia' ? 'traspaso' : accionDada;
+  const categoria = accion === 'gasto' ? categoriaValida(lugar, ctx.user.id, texto(args.categoria) ?? fallo('Una regla de gasto necesita una categoría')) : null;
+  const categoria_id = categoria ? (getDb().prepare("SELECT id FROM categorias WHERE ambito_id = ? AND nombre = ?").get(idAmbito(a), categoria) as { id: number }).id : null;
+  const cuenta_id = accion !== 'traspaso' ? null
+    : accionDada === 'hucha' ? huchaDe(a, args.hucha ?? fallo('Indica la hucha')).id
+      : cuentaDe(a, args.cuenta ?? args.hucha ?? fallo('Indica la otra cuenta')).id;
+  const importe = args.importe != null ? Number(args.importe) : null;
+  const datos = validarRegla(a, {
+    texto: textoRegla, accion, concepto: texto(args.concepto), categoria_id, cuenta_id,
+    importe_min: importe ?? args.importe_min, importe_max: importe ?? args.importe_max, dia_min: args.dia_min, dia_max: args.dia_max, sentido: args.sentido,
+  });
+  if (typeof datos === 'string') fallo(datos);
+  const d = datos as Exclude<typeof datos, string>;
+  const nuevoId = guardarRegla(a, d, id ?? undefined);
+  const cond = describirCondiciones(d);
+  return { ok: true, id: nuevoId, mensaje: `Regla ${previa ? 'cambiada' : 'guardada'}: «${d.texto}»${cond ? ` (${cond})` : ''} → ${accionDada}${d.concepto ? ` «${d.concepto}»` : ''}${categoria ? ` (${categoria})` : ''}` };
 }
 
 function borrarReglaMcp(args: Args, ctx: Contexto) {
   const { a } = ambitoDe(args, ctx, true);
-  const clave = texto(args.clave) ?? fallo('Falta la clave');
-  if (!borrarRegla(a, clave!)) fallo(`No hay ninguna regla con la clave «${clave}». Búscala con listar_reglas.`);
-  return { ok: true, mensaje: `Regla «${clave}» olvidada` };
+  const id = entero(args.id) ?? fallo('Falta el id de la regla');
+  if (!borrarRegla(a, id!)) fallo(`No hay ninguna regla con id ${id}. Búscala con listar_reglas.`);
+  return { ok: true, mensaje: 'Regla olvidada' };
 }
 
 // ── JSON-RPC ──────────────────────────────────────────────────────────────

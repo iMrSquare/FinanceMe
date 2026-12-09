@@ -4,6 +4,7 @@ import {
 } from './db';
 import { asignarMeses } from './inicioMes';
 import { claveMovimiento, conceptoSugerido, textoHuella, type MovimientoExtracto } from './extractos';
+import { encajaSoloPorTexto, guardarRegla as guardarReglaV2, listarReglas, reglaPara, validarRegla, type Regla as ReglaV2 } from './reglas';
 
 /**
  * Asistente de importación de extractos de una cuenta: propone qué hacer con cada movimiento del banco
@@ -34,6 +35,12 @@ export interface Propuesta {
   existente: LineaExistente | null;
   /** La acción viene de una regla aprendida */
   recordado: boolean;
+  /** La regla que se aplicó */
+  regla_id: number | null;
+  /** Hay que mirarla: una regla encaja por el texto pero no por el importe o el día, o la regla está incompleta */
+  dudosa: boolean;
+  /** Por qué se propone así, en pocas palabras */
+  motivo: string;
   /** Huella de la línea del banco */
   huella: string;
 }
@@ -115,40 +122,25 @@ function sinHuella(amb: number, origenId: number, m: Pick<MovimientoExtracto, 'f
 
 // ── Reglas aprendidas ──────────────────────────────────────────────────────
 
-// Las reglas se guardan en la tabla `reglas`: un paso a una hucha o una transferencia es un traspaso
-// hacia la otra cuenta (una hucha es una cuenta de ahorro). Aquí se les da la forma del asistente.
-type FilaRegla = { clave: string; accion: string; concepto: string | null; categoria: string | null; cuenta_id: number | null; cuenta_tipo: string | null; updated_at: string | null };
-const SELECT_REGLAS = `SELECT r.clave, r.accion, r.concepto, c.nombre AS categoria, r.cuenta_id, cu.tipo AS cuenta_tipo, r.updated_at
-  FROM reglas r LEFT JOIN categorias c ON c.id = r.categoria_id LEFT JOIN cuentas cu ON cu.id = r.cuenta_id WHERE r.ambito_id = ?`;
-function aRegla(f: FilaRegla): Regla & { clave: string; updated_at: string | null } {
-  const hucha = f.accion === 'traspaso' && f.cuenta_tipo === 'ahorro';
-  const accion = (f.accion === 'traspaso' ? (hucha ? 'hucha' : 'transferencia') : f.accion) as Regla['accion'];
-  return { clave: f.clave, accion, concepto: f.concepto, categoria: f.categoria, hucha_id: hucha ? f.cuenta_id : null,
-    cuenta_id: hucha ? null : f.cuenta_id, updated_at: f.updated_at };
+/**
+ * Lo que recuerda el asistente con «Recordar»: una regla de solo texto (las condiciones se ponen en Reglas).
+ * Un paso a una hucha o una transferencia se guarda como traspaso hacia la otra cuenta (una hucha es una cuenta).
+ */
+export function recordarRegla(a: Ambito, clave: string, r: Regla): number {
+  const accion = r.accion === 'hucha' || r.accion === 'transferencia' ? 'traspaso' : r.accion;
+  const datos = validarRegla(a, {
+    texto: clave, accion, concepto: r.concepto, categoria_id: r.accion === 'gasto' ? idCategoriaExistente(a, r.categoria) : null,
+    cuenta_id: r.accion === 'hucha' ? r.hucha_id : r.accion === 'transferencia' ? r.cuenta_id : null,
+  });
+  if (typeof datos === 'string') throw new Error(datos);
+  return guardarReglaV2(a, datos);
 }
 
-function getReglas(a: Ambito): Map<string, Regla> {
-  const filas = getDb().prepare(SELECT_REGLAS).all(idAmbito(a)) as FilaRegla[];
-  return new Map(filas.map(f => [f.clave, aRegla(f)]));
-}
-
-/** Las reglas aprendidas al importar, con su clave (el texto del banco normalizado) */
-export function listarReglas(a: Ambito): (Regla & { clave: string; updated_at: string | null })[] {
-  return (getDb().prepare(`${SELECT_REGLAS} ORDER BY r.clave`).all(idAmbito(a)) as FilaRegla[]).map(aRegla);
-}
-
-/** Olvida una regla; false si no existía */
-export function borrarRegla(a: Ambito, clave: string): boolean {
-  return getDb().prepare('DELETE FROM reglas WHERE ambito_id = ? AND clave = ?').run(idAmbito(a), clave).changes > 0;
-}
-
-export function guardarRegla(a: Ambito, clave: string, r: Regla): void {
-  const traspaso = r.accion === 'hucha' || r.accion === 'transferencia';
-  getDb().prepare(`INSERT INTO reglas (ambito_id, clave, accion, concepto, categoria_id, cuenta_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-    ON CONFLICT(ambito_id, clave) DO UPDATE SET accion = excluded.accion, concepto = excluded.concepto, categoria_id = excluded.categoria_id,
-      cuenta_id = excluded.cuenta_id, updated_at = excluded.updated_at`)
-    .run(idAmbito(a), clave, traspaso ? 'traspaso' : r.accion, r.concepto, idCategoria(a, r.categoria),
-      r.accion === 'hucha' ? r.hucha_id : r.accion === 'transferencia' ? r.cuenta_id : null);
+/** Id de una categoría de gasto del ámbito por su nombre, sin crearla */
+function idCategoriaExistente(a: Ambito, nombre: string | null): number | null {
+  if (!nombre) return null;
+  const f = getDb().prepare("SELECT id FROM categorias WHERE ambito_id = ? AND lower(nombre) = lower(?)").get(idAmbito(a), nombre) as { id: number } | undefined;
+  return f?.id ?? null;
 }
 
 /** Categoría con la que se apuntó por última vez un gasto con el mismo concepto */
@@ -193,37 +185,47 @@ function ahorroDelTexto(m: MovimientoExtracto, huchas: { id: number; nombre: str
   return { ahorro: true, huchaId: h?.id ?? null };
 }
 
-interface Contexto { reglas: Map<string, Regla>; cuentas: { id: number; nombre: string }[]; origenId: number; huchas: { id: number; nombre: string; cuenta_id?: number | null }[] }
+interface Contexto { reglas: ReglaV2[]; cuentas: { id: number; nombre: string }[]; origenId: number; huchas: { id: number; nombre: string; cuenta_id?: number | null }[] }
 
 /** Qué hacer con un movimiento nuevo (que no está apuntado) */
 function clasificar(a: Ambito, m: MovimientoExtracto, ctx: Contexto): Omit<Propuesta, 'existente' | 'huella'> {
-  const regla = ctx.reglas.get(claveMovimiento(m));
   const porDefecto = m.importe < 0 ? 'gasto' : 'ingreso';
+  const regla = reglaPara(ctx.reglas, m);
+  const dudosaPorTexto = !regla && encajaSoloPorTexto(ctx.reglas, m);
   if (regla) {
-    const huchaOk = regla.hucha_id != null && ctx.huchas.some(h => h.id === regla.hucha_id);
-    const transfOk = regla.cuenta_id != null && regla.cuenta_id !== ctx.origenId && ctx.cuentas.some(c => c.id === regla.cuenta_id);
-    const accion = (regla.accion === 'hucha' && !huchaOk) || (regla.accion === 'transferencia' && !transfOk) ? porDefecto : regla.accion;
+    const otra = regla.accion === 'traspaso' ? regla.cuenta_id : null;
+    const hucha = otra != null ? ctx.huchas.find(h => h.id === otra || h.cuenta_id === otra) ?? null : null;
+    const otraOk = otra != null && otra !== ctx.origenId && ctx.cuentas.some(c => c.id === otra);
+    const accion: AccionImport = regla.accion === 'traspaso' ? (hucha ? 'hucha' : otraOk ? 'transferencia' : porDefecto) : regla.accion;
+    // Una regla de gasto sin categoría (de antes de que fuera obligatoria) se aplica, pero hay que mirarla
+    const incompleta = (regla.accion === 'gasto' && regla.categoria_id == null) || (regla.accion === 'traspaso' && !hucha && !otraOk);
     return {
       accion, concepto: regla.concepto || conceptoSugerido(m), categoria: regla.categoria,
-      hucha_id: huchaOk ? regla.hucha_id : null, cuenta_id: accion === 'transferencia' ? regla.cuenta_id : null, recordado: true,
+      hucha_id: accion === 'hucha' ? hucha!.id : null, cuenta_id: accion === 'transferencia' ? otra : null,
+      recordado: true, regla_id: regla.id, dudosa: incompleta,
+      motivo: incompleta ? 'Regla incompleta: revísala' : 'Regla',
     };
   }
+  const base = { recordado: false, regla_id: null, dudosa: dudosaPorTexto };
   const concepto = conceptoSugerido(m);
+  const motivoTexto = dudosaPorTexto ? 'Hay una regla con este texto, pero no encaja el importe o el día' : '';
   // Nombra otra cuenta propia: si es la de una hucha, es una aportación o retirada de esa hucha;
   // si no, una transferencia entre cuentas (no es gasto ni ingreso)
   const otra = cuentaDelTexto(m, ctx.cuentas, ctx.origenId);
   if (otra != null) {
-    const h = ctx.huchas.find(x => x.cuenta_id === otra);
-    if (h) return { accion: 'hucha', concepto, categoria: null, hucha_id: h.id, cuenta_id: null, recordado: false };
-    return { accion: 'transferencia', concepto, categoria: null, hucha_id: null, cuenta_id: otra, recordado: false };
+    const h = ctx.huchas.find(x => x.cuenta_id === otra || x.id === otra);
+    if (h) return { ...base, accion: 'hucha', concepto, categoria: null, hucha_id: h.id, cuenta_id: null, motivo: motivoTexto || 'Nombra la cuenta de la hucha' };
+    return { ...base, accion: 'transferencia', concepto, categoria: null, hucha_id: null, cuenta_id: otra, motivo: motivoTexto || 'Nombra otra cuenta propia' };
   }
   // Pasos a una cuenta de ahorro: a la hucha cuyo nombre aparezca, o a la primera
   const ah = ahorroDelTexto(m, ctx.huchas);
   if (ctx.huchas.length && ah.ahorro) {
     const h = ctx.huchas.find(x => x.id === ah.huchaId) ?? ctx.huchas[0];
-    return { accion: 'hucha', concepto, categoria: null, hucha_id: h.id, cuenta_id: null, recordado: false };
+    return { ...base, accion: 'hucha', concepto, categoria: null, hucha_id: h.id, cuenta_id: null, motivo: motivoTexto || 'Habla de ahorro' };
   }
-  return { accion: porDefecto, concepto, categoria: m.importe < 0 ? categoriaAnterior(a, concepto) : null, hucha_id: null, cuenta_id: null, recordado: false };
+  const categoria = m.importe < 0 ? categoriaAnterior(a, concepto) : null;
+  return { ...base, accion: porDefecto, concepto, categoria, hucha_id: null, cuenta_id: null,
+    motivo: motivoTexto || (categoria ? 'Como la última vez' : 'Nuevo') };
 }
 
 export type EstadoMesImport = 'abierto' | 'nuevo' | 'bloqueado';
@@ -255,7 +257,7 @@ export function proponerPorCuenta(a: Ambito, banco: string, movs: MovimientoExtr
     clave, anio: Number(clave.slice(0, 4)), mes: Number(clave.slice(5, 7)), estado: estadoMes(a, clave), movimientos: n, desde: inicios[clave] ?? null,
   }));
   const bloqueados = new Set(meses.filter(m => m.estado === 'bloqueado').map(m => m.clave));
-  const ctx: Contexto = { reglas: getReglas(a), cuentas, origenId: origen.id, huchas: getHuchas(a) };
+  const ctx: Contexto = { reglas: listarReglas(a), cuentas, origenId: origen.id, huchas: getHuchas(a) };
   const hs = huellas(origen.id, movs);
   const usados = new Set<number>();
   const propuestas = movs.map((m, i): Propuesta | null => {
@@ -263,7 +265,8 @@ export function proponerPorCuenta(a: Ambito, banco: string, movs: MovimientoExtr
     const ya = porHuella(amb, hs[i]) ?? sinHuella(amb, origen.id, m, usados);
     if (ya) {
       usados.add(ya.id);
-      return { accion: 'existente', concepto: ya.concepto, categoria: null, hucha_id: null, cuenta_id: null, existente: comoExistente(ya, origen.id), recordado: false, huella: hs[i] };
+      return { accion: 'existente', concepto: ya.concepto, categoria: null, hucha_id: null, cuenta_id: null, existente: comoExistente(ya, origen.id),
+        recordado: false, regla_id: null, dudosa: false, motivo: 'Ya estaba', huella: hs[i] };
     }
     return { ...clasificar(a, m, ctx), existente: null, huella: hs[i] };
   });
@@ -355,7 +358,7 @@ export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]
         if (!mesesAntes.has(clave) && !r.mesesCreados.includes(clave)) r.mesesCreados.push(clave);
 
         if (l.recordar) {
-          guardarRegla(a, claveMovimiento(delBanco), {
+          recordarRegla(a, claveMovimiento(delBanco), {
             accion: l.accion,
             concepto: l.accion === 'hucha' ? null : concepto,
             categoria: l.accion === 'gasto' ? l.categoria : null,
