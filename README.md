@@ -28,6 +28,23 @@ services:
       - ./data:/app/data
     env_file:
       - .env
+
+  # Copia diaria de la base de datos en ./backups (ver «Copias de seguridad»)
+  financeme-backup:
+    image: ghcr.io/imrsquare/financeme:latest
+    container_name: financeme-backup
+    restart: unless-stopped
+    command: ["/app/scripts/backup.sh", "--cada-dia"]
+    volumes:
+      - ./data:/data
+      - ./backups:/backups
+    env_file:
+      - .env
+    environment:
+      DB_FILE: /data/financeme.db
+      BACKUP_DIR: /backups
+    healthcheck:
+      disable: true
 ```
 
 Para usar otro puerto en tu máquina, cambia solo el de la izquierda; por ejemplo, `"3019:3000"` deja la app en el puerto 3019.
@@ -87,6 +104,9 @@ En el primer arranque se crea automáticamente un usuario administrador:
 | `VAPID_SUBJECT` | Contacto del administrador para los servicios push (`mailto:tu@correo` o una URL `https://`). Si no se indica, se usa la dirección https desde la que se abre FinanceMe. Apple rechaza los envíos sin un contacto válido (no valen `localhost` ni dominios `.local`). | Recomendada |
 | `AVISOS_DISABLED` | Poner a `true` para desactivar el envío de notificaciones. | No |
 | `UPDATE_CHECK` | Poner a `false` para que el servidor no consulte GitHub en busca de versiones nuevas. | No |
+| `BACKUP_HORA` | Hora de la copia diaria de la base de datos (`HH:MM`, en la zona `TZ`). Por defecto `03:30`. | No |
+| `BACKUP_DIARIAS` / `BACKUP_SEMANALES` | Cuántas copias diarias y semanales se guardan. Por defecto `7` y `4`. | No |
+| `BACKUP_DIA_SEMANAL` | Día de la copia semanal: `1` = lunes … `7` = domingo. Por defecto `7`. | No |
 
 ## 4. Primer acceso
 
@@ -139,7 +159,36 @@ La comprobación solo lee la API pública de GitHub. Se desactiva con `UPDATE_CH
 
 > **Si vienes de v1.x:** desde la v0.1.4 las versiones se numeran 0.1.x (v1.2.0 pasó a ser v0.1.3). Una instalación en v1.2.0 no avisará de las nuevas: actualízala a mano una vez con los comandos de arriba.
 
-## 8. Imágenes de la aplicación
+## 8. Copias de seguridad
+
+El servicio `financeme-backup` del `docker-compose.yml` copia cada día la base de datos en `./backups`, una carpeta aparte de `./data`:
+
+- `backups/financeme-AAAA-MM-DD.db`: las 7 últimas copias diarias.
+- `backups/semanal/financeme-AAAA-MM-DD.db`: las 4 últimas semanales (la del domingo).
+
+La copia se hace con `sqlite3 .backup`, que es consistente aunque la app esté escribiendo, y se comprueba con `PRAGMA integrity_check` antes de guardarla. La hora y el número de copias se cambian en el `.env` (ver [Variables de entorno](#3-variables-de-entorno)). El servicio escribe en su registro cada copia: `docker compose logs financeme-backup`.
+
+Para hacer una copia ahora (por ejemplo, antes de actualizar):
+
+```bash
+docker compose exec financeme-backup /app/scripts/backup.sh
+```
+
+Sin Docker, desde la carpeta del repositorio, `scripts/backup.sh` hace lo mismo con `./data/financeme.db` (necesita `sqlite3`).
+
+**Restaurar una copia:**
+
+```bash
+docker compose stop financeme
+mv data/financeme.db data/financeme.db.roto
+rm -f data/financeme.db-wal data/financeme.db-shm
+cp backups/financeme-2026-12-08.db data/financeme.db
+docker compose start financeme
+```
+
+Borra los archivos `-wal` y `-shm` antes de copiar: son de la base de datos anterior y no deben mezclarse con la copia.
+
+## 9. Imágenes de la aplicación
 
 <table>
   <tr>

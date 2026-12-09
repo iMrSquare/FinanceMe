@@ -9,3 +9,21 @@ services:
       - ./data:/app/data
     env_file:
       - .env
+
+  # Copia diaria de la base de datos en ./backups (7 diarias y 4 semanales por defecto; ver .env.example).
+  # Usa la misma imagen que la app, que ya trae sqlite3 y el script.
+  financeme-backup:
+    image: ghcr.io/imrsquare/financeme:latest
+    container_name: financeme-backup
+    restart: unless-stopped
+    command: ["/app/scripts/backup.sh", "--cada-dia"]
+    volumes:
+      - ./data:/data
+      - ./backups:/backups
+    env_file:
+      - .env
+    environment:
+      DB_FILE: /data/financeme.db
+      BACKUP_DIR: /backups
+    healthcheck:
+      disable: true

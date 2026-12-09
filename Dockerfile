@@ -38,6 +38,10 @@ COPY --from=deps /app/node_modules/better-sqlite3 ./node_modules/better-sqlite3
 COPY --from=deps /app/node_modules/bindings ./node_modules/bindings
 COPY --from=deps /app/node_modules/file-uri-to-path ./node_modules/file-uri-to-path
 
+# Copias de seguridad: sqlite3 y el script los usa el servicio financeme-backup (misma imagen)
+RUN apt-get update && apt-get install -y --no-install-recommends sqlite3 && rm -rf /var/lib/apt/lists/*
+COPY scripts/backup.sh /app/scripts/backup.sh
+
 # Data directory — SQLite db mounted here via volume
 RUN mkdir -p /app/data
 

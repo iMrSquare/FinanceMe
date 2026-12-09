@@ -40,6 +40,9 @@ yarn-error.log*
 # SQLite database — never commit data
 /data
 
+# Copias de seguridad de la base de datos
+/backups
+
 # User-uploaded avatars — may contain personal photos
 /public/avatars
 

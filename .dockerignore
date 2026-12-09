@@ -5,6 +5,7 @@ node_modules
 
 # Keep data dir out of build context (mounted as volume at runtime)
 data
+backups
 
 # Dev/local env files
 .env
