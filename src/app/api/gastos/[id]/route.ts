@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { deleteGasto, getMesIdDeGasto, isMesBloqueado, setGastoCobrado, updateGasto } from '@/lib/db';
+import { bloqueoEnlace, deleteGasto, getMesIdDeGasto, isMesBloqueado, setGastoCobrado, updateGasto } from '@/lib/db';
 import { requireEditor } from '@/lib/auth';
 
 /** El mes del gasto de Hogar, o la respuesta de error si no existe o está bloqueado */
@@ -7,7 +7,9 @@ function comprobar(id: number): NextResponse | null {
   const mesId = getMesIdDeGasto(id);
   if (mesId == null) return NextResponse.json({ error: 'Gasto no encontrado' }, { status: 404 });
   if (isMesBloqueado(mesId)) return NextResponse.json({ error: 'Este mes está bloqueado' }, { status: 403 });
-  return null;
+  // Lo enlazado con un gasto de Personal cambia también allí
+  const enlace = bloqueoEnlace(id);
+  return enlace ? NextResponse.json({ error: enlace }, { status: 403 }) : null;
 }
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {

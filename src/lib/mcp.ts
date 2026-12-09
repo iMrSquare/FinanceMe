@@ -5,7 +5,9 @@ import {
   createMovimiento, updateMovimiento, deleteMovimiento, getMovimiento, getMovimientosHucha, setMovimientoHecho, getHucha, isMesBloqueado,
   isHogarActivated, getNombreMes, getHogarRecurrentes, getPersonalSuscripciones, type Ambito, type DbUser,
   idAmbito, idCategoria, idCuenta, insertarMovimiento, actualizarMovimiento, borrarMovimiento, miembroDeConcepto,
+  enlazarConHogar, desenlazarDeHogar, miembroQueEnlaza, bloqueoEnlace,
 } from './db';
+import { leerEnlace, TEXTO_ENLACE } from './enlaces';
 import { getResumenCuentas, getCuentaDetalle, validarTransferencia, createTransferencia } from './cuentas';
 import { getPresupuestoMes, setPresupuestoCategoria } from './presupuestoCategorias';
 import { terminado } from './recurrentes';
@@ -52,6 +54,10 @@ interface Herramienta {
 
 interface Contexto { user: DbUser; permiso: Permiso }
 
+const ENLACE = {
+  type: 'string', enum: ['aportacion', 'pagado_por_mi'],
+  description: 'Solo en Personal. «aportacion»: es dinero que aportas al Hogar (crea allí tu ingreso). «pagado_por_mi»: pagas un gasto del Hogar desde tu cuenta (crea allí el gasto y tu aportación). Cambiar o borrar el gasto cambia también lo del Hogar.',
+};
 const ID = { type: 'integer', description: 'Id de la línea (lo devuelven resumen_mes y buscar_gastos)' };
 const MES_DESTINO = {
   type: 'string', description: 'YYYY-MM: mes donde se apunta, si no es el de la fecha (p. ej. la nómina de finales de noviembre que empieza diciembre)',
@@ -219,6 +225,7 @@ const HERRAMIENTAS: Herramienta[] = [
         cuenta: { ...CUENTA, description: 'Id o nombre de la cuenta de la que sale (de listar_cuentas). Por defecto, la principal.' },
         comentario: { type: 'string' },
         cobrado: { type: 'boolean', description: 'Si el cargo ya ha llegado al banco. Por defecto, sí.' },
+        enlace: ENLACE,
       },
     },
     run: anadirGasto,
@@ -289,6 +296,7 @@ const HERRAMIENTAS: Herramienta[] = [
         cuenta: { ...CUENTA, description: 'Id o nombre de la cuenta de la que sale (de listar_cuentas)' },
         comentario: { type: 'string' },
         cobrado: { type: 'boolean', description: 'Si el cargo ya ha llegado al banco' },
+        enlace: { ...ENLACE, type: ['string', 'null'], enum: ['aportacion', 'pagado_por_mi', null], description: `${ENLACE.description} null quita el enlace (y borra lo del Hogar).` },
       },
     },
     run: editarGasto,
@@ -743,8 +751,18 @@ function anadirGasto(args: Args, ctx: Contexto) {
   const mesId = mesAbierto(lugar, ctx.user.id, anio, mes);
   const categoria = categoriaValida(lugar, ctx.user.id, texto(args.categoria));
   const banco = cuentaIngreso(a, args.cuenta ?? args.banco), comentario = texto(args.comentario);
-  const id = apuntar(a, 'gasto', { mesId, concepto, importe, fecha, categoria, cuenta: banco, comentario, cobrado: args.cobrado !== false });
-  return { ok: true, id, mensaje: `Gasto «${concepto}» de ${importe} € apuntado en ${getNombreMes(mes, anio)}${banco ? ` desde ${banco}` : ''} (${lugar})` };
+  const enlace = leerEnlace(args.enlace);
+  if (enlace === false) fallo('enlace debe ser «aportacion» o «pagado_por_mi»');
+  if (enlace && a == null) fallo('El enlace se pone en un gasto de Personal');
+  if (enlace) { const m = miembroQueEnlaza(ctx.user.id); if (typeof m === 'string') fallo(m); }
+  const id = getDb().transaction(() => {
+    const nuevo = apuntar(a, 'gasto', { mesId, concepto, importe, fecha, categoria, cuenta: banco, comentario, cobrado: args.cobrado !== false });
+    const error = enlace ? enlazarConHogar(ctx.user.id, nuevo, enlace) : null;
+    if (error) fallo(error);
+    return nuevo;
+  })();
+  return { ok: true, id, mensaje: `Gasto «${concepto}» de ${importe} € apuntado en ${getNombreMes(mes, anio)}${banco ? ` desde ${banco}` : ''} (${lugar})`
+    + (enlace ? `, enlazado con el Hogar (${TEXTO_ENLACE[enlace].toLowerCase()})` : '') };
 }
 
 /** Cuenta de un gasto o un ingreso. Sin cuenta: la principal, si la hay */
@@ -797,6 +815,8 @@ function linea(a: Ambito, tipo: 'gasto' | 'ingreso', id: number, aunqueBloqueado
   const fila = getDb().prepare(`${SELECT_LINEA} AND mv.id = ?`).get(idAmbito(a), tipo, id) as Linea | undefined;
   if (!fila) fallo(`No existe ningún ${nombreTipo(tipo)} con id ${id} en ${a ? 'Personal' : 'el Hogar'}`);
   if (!aunqueBloqueado && fila!.bloqueado) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Pide permiso al usuario para desbloquearlo con desbloquear_meses.`);
+  const enlace = aunqueBloqueado ? null : bloqueoEnlace(id);
+  if (enlace) fallo(`${enlace}. Pide permiso al usuario para desbloquearlo con desbloquear_meses.`);
   return fila!;
 }
 
@@ -849,6 +869,13 @@ function editarGasto(args: Args, ctx: Contexto) {
     concepto: nuevo.concepto, fecha: nuevo.fecha, categoria_id: idCategoria(a, nuevo.categoria), cuenta_id: idCuenta(a, nuevo.cuenta),
     importe: nuevo.importe, comentario: nuevo.comentario, realizado: nuevo.cobrado, mes_id: f?.mesId ?? g.mes_id,
   });
+  if ('enlace' in args) {
+    const enlace = leerEnlace(args.enlace);
+    if (enlace === false) fallo('enlace debe ser «aportacion», «pagado_por_mi» o null');
+    if (a == null) fallo('El enlace se pone en un gasto de Personal');
+    if (enlace === null) desenlazarDeHogar(ctx.user.id, id!);
+    else if (enlace) { const error = enlazarConHogar(ctx.user.id, id!, enlace); if (error) fallo(error); }
+  }
   const donde = f ? getNombreMes(f.mes, f.anio) : getNombreMes(g.mes, g.anio);
   return { ok: true, gasto: { id, ...nuevo, cobrado: !!nuevo.cobrado }, mensaje: `Gasto «${nuevo.concepto}» cambiado en ${donde} (${lugar})` };
 }

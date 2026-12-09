@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
-import { deleteIngreso, getMesIdDeIngreso, isMesBloqueado, updateIngreso } from '@/lib/db';
+import { bloqueoEnlace, deleteIngreso, getMesIdDeIngreso, isMesBloqueado, updateIngreso } from '@/lib/db';
 import { requireEditor } from '@/lib/auth';
 
 function comprobar(id: number): NextResponse | null {
   const mesId = getMesIdDeIngreso(id);
   if (mesId == null) return NextResponse.json({ error: 'Ingreso no encontrado' }, { status: 404 });
   if (isMesBloqueado(mesId)) return NextResponse.json({ error: 'Este mes está bloqueado' }, { status: 403 });
-  return null;
+  // Lo enlazado con un gasto de Personal cambia también allí
+  const enlace = bloqueoEnlace(id);
+  return enlace ? NextResponse.json({ error: enlace }, { status: 403 }) : null;
 }
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {

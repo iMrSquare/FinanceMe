@@ -997,6 +997,11 @@ export interface Ingreso {
   fecha: string | null;
   /** Cuenta donde entra; sin cuenta, va a la principal */
   banco: string | null;
+  cuenta_id?: number | null;
+  miembro_id?: number | null;
+  /** Gasto de Personal del que viene (aportación o pagado por mí) */
+  enlace_id?: number | null;
+  enlace_tipo?: TipoEnlace | null;
 }
 
 export interface Gasto {
@@ -1016,6 +1021,11 @@ export interface Gasto {
   registro_id: number | null;
   /** Importe estimado por el Previsto antes de vincular el registro */
   importe_previsto: number | null;
+  categoria_id?: number | null;
+  cuenta_id?: number | null;
+  /** Gasto de Personal del que viene (pagado por mí) */
+  enlace_id?: number | null;
+  enlace_tipo?: TipoEnlace | null;
 }
 
 export interface Prestamo {
@@ -1223,7 +1233,7 @@ export function insertarMovimiento(ambitoId: number, d: DatosMovimiento): number
   ).lastInsertRowid);
 }
 
-/** Cambia las columnas dadas de un movimiento del ámbito; devuelve si existía */
+/** Cambia las columnas dadas de un movimiento del ámbito; devuelve si existía. Lo que comparten los enlazados cambia también en ellos */
 export function actualizarMovimiento(ambitoId: number, id: number, d: Partial<DatosMovimiento>): boolean {
   const cols = Object.entries(d).filter(([, v]) => v !== undefined)
     .map(([k, v]) => [k, typeof v === 'boolean' ? (v ? 1 : 0) : v] as const);
@@ -1231,12 +1241,156 @@ export function actualizarMovimiento(ambitoId: number, id: number, d: Partial<Da
   const permitidas = new Set(['mes_id', 'tipo', 'concepto', 'importe', 'fecha', 'cuenta_id', 'contracuenta_id', 'categoria_id', 'miembro_id', 'realizado',
     'comentario', 'origen', 'registro_tipo', 'registro_id', 'importe_previsto', 'enlace_id', 'enlace_tipo', 'huella']);
   const validas = cols.filter(([k]) => permitidas.has(k));
-  return getDb().prepare(`UPDATE movimientos SET ${validas.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ? AND ambito_id = ?`)
-    .run(...validas.map(([, v]) => v), id, ambitoId).changes > 0;
+  const db = getDb();
+  return db.transaction(() => {
+    const ok = db.prepare(`UPDATE movimientos SET ${validas.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ? AND ambito_id = ?`)
+      .run(...validas.map(([, v]) => v), id, ambitoId).changes > 0;
+    if (ok) propagarEnlace(id, Object.fromEntries(validas));
+    return ok;
+  })();
 }
 
+/** Borra un movimiento del ámbito y, si está enlazado, también sus gemelos del otro ámbito */
 export function borrarMovimiento(ambitoId: number, id: number): boolean {
-  return getDb().prepare('DELETE FROM movimientos WHERE id = ? AND ambito_id = ?').run(id, ambitoId).changes > 0;
+  const db = getDb();
+  return db.transaction(() => {
+    if (!db.prepare('SELECT 1 FROM movimientos WHERE id = ? AND ambito_id = ?').get(id, ambitoId)) return false;
+    const g = grupoEnlace(id);
+    const ids = g ? [g.raiz, ...g.gemelos] : [id];
+    const del = db.prepare('DELETE FROM movimientos WHERE id = ?');
+    for (const x of ids) del.run(x);
+    return true;
+  })();
+}
+
+// ── Movimientos enlazados entre Personal y Hogar ────────────────────────────
+// Un gasto de Personal (la raíz) puede tener gemelos en el Hogar, que apuntan a él con enlace_id:
+// - «aportacion»: el ingreso del miembro en el Hogar;
+// - «pagado_por_mi»: el gasto del Hogar (sin cuenta) y el ingreso del miembro (sin cuenta).
+// Importe, fecha, realizado y mes son de todos; el concepto y la categoría se copian al gasto gemelo.
+
+export type TipoEnlace = 'aportacion' | 'pagado_por_mi';
+
+/** La raíz de Personal y sus gemelos del Hogar; null si el movimiento no está enlazado */
+export function grupoEnlace(id: number): { raiz: number; gemelos: number[]; tipo: TipoEnlace } | null {
+  const db = getDb();
+  const f = db.prepare(`SELECT mv.id, mv.enlace_id, mv.enlace_tipo, am.tipo AS ambito FROM movimientos mv JOIN ambitos am ON am.id = mv.ambito_id WHERE mv.id = ?`)
+    .get(id) as { id: number; enlace_id: number | null; enlace_tipo: TipoEnlace | null; ambito: string } | undefined;
+  if (!f || f.enlace_id == null) return null;
+  const raiz = f.ambito === 'personal' ? f.id : f.enlace_id;
+  if (!db.prepare('SELECT 1 FROM movimientos WHERE id = ?').get(raiz)) return null;
+  const gemelos = (db.prepare('SELECT id FROM movimientos WHERE enlace_id = ? AND id != ?').all(raiz, raiz) as { id: number }[]).map(x => x.id);
+  return { raiz, gemelos, tipo: f.enlace_tipo ?? 'aportacion' };
+}
+
+/** El mes con el mismo año y número en otro ámbito (se crea si no existe) */
+function mesEquivalente(ambitoId: number, mesId: number): number {
+  const db = getDb();
+  const m = db.prepare('SELECT anio, mes FROM meses WHERE id = ?').get(mesId) as { anio: number; mes: number };
+  db.prepare('INSERT OR IGNORE INTO meses (ambito_id, anio, mes, autobloqueado) VALUES (?, ?, ?, 1)').run(ambitoId, m.anio, m.mes);
+  return (db.prepare('SELECT id FROM meses WHERE ambito_id = ? AND anio = ? AND mes = ?').get(ambitoId, m.anio, m.mes) as { id: number }).id;
+}
+
+function propagarEnlace(id: number, cambios: Record<string, unknown>): void {
+  const g = grupoEnlace(id);
+  if (!g) return;
+  const db = getDb();
+  const otros = [g.raiz, ...g.gemelos].filter(x => x !== id);
+  for (const otro of otros) {
+    const o = db.prepare('SELECT ambito_id, tipo FROM movimientos WHERE id = ?').get(otro) as { ambito_id: number; tipo: string };
+    const set: Record<string, unknown> = {};
+    for (const k of ['importe', 'fecha', 'realizado'] as const) if (k in cambios) set[k] = cambios[k];
+    if ('mes_id' in cambios) set.mes_id = mesEquivalente(o.ambito_id, Number(cambios.mes_id));
+    // El gasto del Hogar pagado por mí lleva el concepto y la categoría del de Personal
+    if (otro !== g.raiz && o.tipo === 'gasto' && id === g.raiz) {
+      if ('concepto' in cambios) set.concepto = cambios.concepto;
+      if ('categoria_id' in cambios) set.categoria_id = categoriaEquivalente(o.ambito_id, cambios.categoria_id as number | null);
+    }
+    const ks = Object.keys(set);
+    if (ks.length) db.prepare(`UPDATE movimientos SET ${ks.map(k => `${k} = ?`).join(', ')} WHERE id = ?`).run(...ks.map(k => set[k] as never), otro);
+  }
+}
+
+/** La categoría con el mismo nombre en otro ámbito (se crea si no existe) */
+function categoriaEquivalente(ambitoId: number, categoriaId: number | null): number | null {
+  if (categoriaId == null) return null;
+  const c = getDb().prepare('SELECT nombre FROM categorias WHERE id = ?').get(categoriaId) as { nombre: string } | undefined;
+  return c ? categoriaPorNombre(ambitoId, c.nombre) : null;
+}
+
+/** Mensaje de error si algún movimiento enlazado con este está en un mes bloqueado (con mesNuevo: o si lo estaría el mes al que pasa) */
+export function bloqueoEnlace(id: number, mesNuevo?: number): string | null {
+  const g = grupoEnlace(id);
+  if (!g) return null;
+  const db = getDb();
+  for (const otro of [g.raiz, ...g.gemelos].filter(x => x !== id)) {
+    const o = db.prepare(`SELECT m.bloqueado, m.anio, m.mes, am.tipo AS ambito, mv.ambito_id FROM movimientos mv JOIN meses m ON m.id = mv.mes_id
+      JOIN ambitos am ON am.id = mv.ambito_id WHERE mv.id = ?`).get(otro) as { bloqueado: number; anio: number; mes: number; ambito: string; ambito_id: number };
+    const donde = o.ambito === 'hogar' ? 'el Hogar' : 'Personal';
+    if (o.bloqueado) return `Está enlazado con ${donde}, y allí ${getNombreMes(o.mes, o.anio)} está bloqueado`;
+    if (mesNuevo != null) {
+      const n = db.prepare('SELECT anio, mes FROM meses WHERE id = ?').get(mesNuevo) as { anio: number; mes: number };
+      const b = db.prepare('SELECT bloqueado FROM meses WHERE ambito_id = ? AND anio = ? AND mes = ?').get(o.ambito_id, n.anio, n.mes) as { bloqueado: number } | undefined;
+      if (b?.bloqueado) return `Está enlazado con ${donde}, y allí ${getNombreMes(n.mes, n.anio)} está bloqueado`;
+    }
+  }
+  return null;
+}
+
+/** Quién puede enlazar con el Hogar: un miembro con permiso de editar. Devuelve el miembro o el motivo */
+export function miembroQueEnlaza(userId: number): Miembro | string {
+  if (!isHogarActivated()) return 'El Hogar no está activado';
+  const m = getMiembroHogar(userId);
+  if (!m) return 'No eres miembro del Hogar';
+  if (m.rol !== 'editar') return 'Con permiso de solo ver en el Hogar no puedes enlazar movimientos';
+  return m;
+}
+
+/**
+ * Enlaza un gasto de Personal con el Hogar (o lo vuelve a enlazar con otro tipo): crea sus gemelos en el mes del Hogar con el mismo año y número.
+ * Devuelve un mensaje de error, o null si se ha hecho.
+ */
+export function enlazarConHogar(userId: number, personalId: number, tipo: TipoEnlace): string | null {
+  const miembro = miembroQueEnlaza(userId);
+  if (typeof miembro === 'string') return miembro;
+  const db = getDb();
+  const amb = idAmbito({ userId });
+  const p = db.prepare(`SELECT mv.*, m.anio, m.mes FROM movimientos mv JOIN meses m ON m.id = mv.mes_id WHERE mv.id = ? AND mv.ambito_id = ? AND mv.tipo = 'gasto'`)
+    .get(personalId, amb) as (DatosMovimiento & { id: number; anio: number; mes: number; enlace_tipo: string | null }) | undefined;
+  if (!p) return 'Gasto no encontrado';
+  const hogar = idAmbito(HOGAR);
+  const mesHogar = mesEquivalente(hogar, p.mes_id);
+  if (isMesBloqueado(mesHogar, HOGAR)) return `${getNombreMes(p.mes, p.anio)} está bloqueado en el Hogar`;
+  return db.transaction(() => {
+    const g = grupoEnlace(personalId);
+    if (g) for (const x of g.gemelos) db.prepare('DELETE FROM movimientos WHERE id = ?').run(x);
+    const comun = { mes_id: mesHogar, importe: p.importe, fecha: p.fecha, realizado: p.realizado, enlace_id: personalId, enlace_tipo: tipo, origen: 'enlace' };
+    const aportacion = (cuenta: number | null) => insertarMovimiento(hogar, {
+      ...comun, tipo: 'ingreso', concepto: miembro.nombre_visible, cuenta_id: cuenta, miembro_id: miembro.id,
+    });
+    let primero: number;
+    if (tipo === 'aportacion') {
+      primero = aportacion(getCuentaPrincipal(HOGAR)?.id ?? null);
+    } else {
+      // Pagado por mí: el gasto es del Hogar, pero el dinero no sale de ninguna de sus cuentas (y la aportación tampoco entra en ellas)
+      primero = insertarMovimiento(hogar, { ...comun, tipo: 'gasto', concepto: p.concepto, categoria_id: categoriaEquivalente(hogar, p.categoria_id ?? null), cuenta_id: null });
+      aportacion(null);
+    }
+    db.prepare('UPDATE movimientos SET enlace_id = ?, enlace_tipo = ? WHERE id = ?').run(primero, tipo, personalId);
+    return null;
+  })();
+}
+
+/** Quita el enlace de un gasto de Personal: sus gemelos del Hogar se borran */
+export function desenlazarDeHogar(userId: number, personalId: number): void {
+  const db = getDb();
+  const amb = idAmbito({ userId });
+  if (!db.prepare('SELECT 1 FROM movimientos WHERE id = ? AND ambito_id = ?').get(personalId, amb)) return;
+  db.transaction(() => {
+    const g = grupoEnlace(personalId);
+    if (g) for (const x of g.gemelos) db.prepare('DELETE FROM movimientos WHERE id = ?').run(x);
+    db.prepare('UPDATE movimientos SET enlace_id = NULL, enlace_tipo = NULL WHERE id = ?').run(personalId);
+  })();
 }
 
 // ── Meses ───────────────────────────────────────────────────────────────────
