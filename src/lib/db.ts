@@ -1173,7 +1173,7 @@ function sincronizarMiembroHogar(userId: number): void {
     ON CONFLICT(ambito_id, user_id) DO UPDATE SET rol = excluded.rol`).run(idAmbito(HOGAR), userId, rol, nombreVisible(u.nombre));
 }
 /** Miembro del Hogar cuyo nombre visible empieza el concepto de un ingreso («Jose - BBVA» → Jose) */
-function miembroDeConcepto(ambitoId: number, concepto: string): number | null {
+export function miembroDeConcepto(ambitoId: number, concepto: string): number | null {
   const c = concepto.trim().toLowerCase();
   const m = (getDb().prepare('SELECT id, nombre_visible FROM miembros WHERE ambito_id = ?').all(ambitoId) as { id: number; nombre_visible: string }[])
     .filter(x => { const n = x.nombre_visible.toLowerCase(); return c === n || c.startsWith(`${n} `) || c.startsWith(`${n}-`); })
