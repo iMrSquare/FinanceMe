@@ -26,10 +26,11 @@ interface Fila {
   recordado: boolean;
   /** Mes (YYYY-MM) al que va */
   mes: string;
+  huella: string;
 }
 
 const nombreHucha = (h: HuchaOpc) => h.nombre;
-const ETIQUETA_TIPO: Record<LineaExistente['tipo'], string> = { gasto: 'gasto', prestamo: 'préstamo', ingreso: 'ingreso', movimiento: 'hucha', transferencia: 'transferencia' };
+const ETIQUETA_TIPO: Record<LineaExistente['tipo'], string> = { gasto: 'gasto', ingreso: 'ingreso', movimiento: 'hucha', transferencia: 'transferencia' };
 
 interface MesImp { clave: string; anio: number; mes: number; estado: 'abierto' | 'nuevo' | 'bloqueado'; movimientos: number; desde: string | null }
 
@@ -93,7 +94,7 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
         huchaId: p.hucha_id != null ? String(p.hucha_id) : '',
         cuentaId: p.cuenta_id != null ? String(p.cuenta_id) : '',
         existente: p.existente, recordar: true, recordado: p.recordado,
-        mes: data.claves?.[i] ?? mov.fecha.slice(0, 7),
+        mes: data.claves?.[i] ?? mov.fecha.slice(0, 7), huella: p.huella,
       });
     });
     lista.sort((x, y) => x.mes.localeCompare(y.mes) || x.mov.fecha.localeCompare(y.mov.fecha));
@@ -129,7 +130,7 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
       hucha_id: f.accion === 'hucha' && f.huchaId ? Number(f.huchaId) : null,
       cuenta_id: f.accion === 'transferencia' && f.cuentaId ? Number(f.cuentaId) : null,
       existente: f.accion === 'existente' && f.existente ? { tipo: f.existente.tipo, id: f.existente.id } : null,
-      recordar: f.recordar, mes: f.mes,
+      recordar: f.recordar, mes: f.mes, huella: f.huella,
     }));
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paso: 'aplicar', lineas }) }).catch(() => null);
     const data = await res?.json().catch(() => null);
@@ -137,7 +138,7 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
     if (!res?.ok || !data) { setError(data?.error ?? 'No se pudo importar'); return; }
     const partes = [
       data.creados && `${data.creados} nuevo${data.creados !== 1 ? 's' : ''}`,
-      data.actualizados && `${data.actualizados} ya estaba${data.actualizados !== 1 ? 'n' : ''} en el Mes`,
+      data.yaEstaban && `${data.yaEstaban} ya estaba${data.yaEstaban !== 1 ? 'n' : ''}`,
       data.mesesCreados?.length && `${data.mesesCreados.length} mes${data.mesesCreados.length !== 1 ? 'es' : ''} creado${data.mesesCreados.length !== 1 ? 's' : ''}`,
     ].filter(Boolean);
     onDone(partes.length ? `Extracto importado: ${partes.join(', ')}` : 'No había nada que importar');
@@ -276,9 +277,7 @@ function FilaImport({ f, huchas, categorias, cuentas, origenId, onChange }: {
         {f.accion === 'existente' && f.existente ? (
           <p className="text-sm min-w-0" style={{ color: 'var(--text-secondary)' }}>
             <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{f.existente.concepto}</span>
-            {' '}<span className="text-xs">({ETIQUETA_TIPO[f.existente.tipo]} de {formatEUR(Math.abs(f.existente.importe))}
-              {Math.round(f.existente.importe * 100) !== Math.round(f.mov.importe * 100) ? `, pasa a ${formatEUR(Math.abs(f.mov.importe))}` : ''}
-              {f.existente.hecho && f.existente.tipo !== 'ingreso' && f.existente.tipo !== 'prestamo' && f.existente.tipo !== 'transferencia' ? ', ya venido' : ''})</span>
+            {' '}<span className="text-xs">(ya está: {ETIQUETA_TIPO[f.existente.tipo]} de {formatEUR(Math.abs(f.existente.importe))})</span>
           </p>
         ) : (
           <>

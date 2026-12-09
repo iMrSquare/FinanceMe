@@ -110,7 +110,10 @@ export const ESQUEMA_MODELO_UNICO = `
     -- Movimiento gemelo en el otro ámbito y por qué ('aportacion' | 'pagado_por_mi')
     enlace_id INTEGER REFERENCES movimientos(id) ON DELETE SET NULL,
     enlace_tipo TEXT,
+    -- Importado: hash de cuenta, fecha, importe, texto del banco y orden entre iguales (ver importacion.ts)
     huella TEXT,
+    -- Traspaso importado desde las dos cuentas: la huella de la línea de la otra cuenta
+    huella_contra TEXT,
     origen TEXT NOT NULL DEFAULT 'manual',
     registro_tipo TEXT,
     registro_id INTEGER,

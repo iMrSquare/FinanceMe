@@ -1163,14 +1163,14 @@ async function importarExtracto(args: Args, ctx: Contexto) {
       fecha: m.fecha, importe: m.importe, concepto, concepto_banco: m.concepto, detalle: m.detalle,
       accion, categoria, hucha_id: accion === 'hucha' ? hucha_id : null, cuenta_id: accion === 'transferencia' ? cuenta_id : null,
       existente: accion === 'existente' && p.existente ? { tipo: p.existente.tipo, id: p.existente.id } : null,
-      recordar: c.recordar === true, mes: claves[i],
+      recordar: c.recordar === true, mes: claves[i], huella: p.huella,
     });
   });
   if (!lineas.length) fallo('No queda ningún movimiento que importar');
   const r = aplicarPorCuenta(a, cuenta.nombre, lineas);
   if ('error' in r) fallo(r.error);
   const ok = r as Exclude<typeof r, { error: string }>;
-  const partes = [`${ok.creados} apuntados`, `${ok.actualizados} completados`, `${ok.ignorados} ignorados`];
+  const partes = [`${ok.creados} apuntados`, `${ok.yaEstaban} ya estaban`, `${ok.ignorados} ignorados`];
   if (ok.mesesCreados.length) partes.push(`meses creados: ${ok.mesesCreados.join(', ')}`);
   if (bloqueados + ok.omitidosBloqueados) partes.push(`${bloqueados + ok.omitidosBloqueados} en meses bloqueados, sin importar`);
   return { ok: true, ...ok, mensaje: `Extracto de ${cuenta.nombre} importado: ${partes.join(', ')}.` };

@@ -1236,7 +1236,7 @@ export interface DatosMovimiento {
   fecha?: string | null; cuenta_id?: number | null; contracuenta_id?: number | null; categoria_id?: number | null;
   miembro_id?: number | null; realizado?: boolean | number; comentario?: string | null; origen?: string;
   registro_tipo?: string | null; registro_id?: number | null; importe_previsto?: number | null;
-  enlace_id?: number | null; enlace_tipo?: string | null; huella?: string | null;
+  enlace_id?: number | null; enlace_tipo?: string | null; huella?: string | null; huella_contra?: string | null;
   /** No es una columna: deja escribir en un mes bloqueado (desde la página de una hucha, tras avisar) */
   permitir_bloqueado?: boolean;
 }
@@ -1272,11 +1272,11 @@ function mesPorFecha(ambitoId: number, fecha: string, permitirBloqueado = false)
 export function insertarMovimiento(ambitoId: number, d: DatosMovimiento): number {
   if (d.fecha) d = { ...d, mes_id: mesPorFecha(ambitoId, d.fecha, d.permitir_bloqueado) };
   return Number(getDb().prepare(`INSERT INTO movimientos (ambito_id, mes_id, tipo, cuenta_id, contracuenta_id, fecha, importe, concepto, categoria_id,
-      miembro_id, realizado, comentario, origen, registro_tipo, registro_id, importe_previsto, enlace_id, enlace_tipo, huella)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      miembro_id, realizado, comentario, origen, registro_tipo, registro_id, importe_previsto, enlace_id, enlace_tipo, huella, huella_contra)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     ambitoId, d.mes_id, d.tipo, d.cuenta_id ?? null, d.contracuenta_id ?? null, d.fecha || null, d.importe, d.concepto ?? '', d.categoria_id ?? null,
     d.miembro_id ?? null, d.realizado === undefined ? 1 : d.realizado ? 1 : 0, d.comentario ?? null, d.origen ?? 'manual',
-    d.registro_tipo ?? null, d.registro_id ?? null, d.importe_previsto ?? null, d.enlace_id ?? null, d.enlace_tipo ?? null, d.huella ?? null,
+    d.registro_tipo ?? null, d.registro_id ?? null, d.importe_previsto ?? null, d.enlace_id ?? null, d.enlace_tipo ?? null, d.huella ?? null, d.huella_contra ?? null,
   ).lastInsertRowid);
 }
 
@@ -1292,7 +1292,7 @@ export function actualizarMovimiento(ambitoId: number, id: number, d: Partial<Da
     .map(([k, v]) => [k, typeof v === 'boolean' ? (v ? 1 : 0) : v] as const);
   if (!cols.length) return !!getDb().prepare('SELECT 1 FROM movimientos WHERE id = ? AND ambito_id = ?').get(id, ambitoId);
   const permitidas = new Set(['mes_id', 'tipo', 'concepto', 'importe', 'fecha', 'cuenta_id', 'contracuenta_id', 'categoria_id', 'miembro_id', 'realizado',
-    'comentario', 'origen', 'registro_tipo', 'registro_id', 'importe_previsto', 'enlace_id', 'enlace_tipo', 'huella']);
+    'comentario', 'origen', 'registro_tipo', 'registro_id', 'importe_previsto', 'enlace_id', 'enlace_tipo', 'huella', 'huella_contra']);
   const validas = cols.filter(([k]) => permitidas.has(k));
   const db = getDb();
   return db.transaction(() => {

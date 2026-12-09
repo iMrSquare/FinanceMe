@@ -73,9 +73,10 @@ export function rutasCuentas(scope: Scope) {
             categoria: texto(l.categoria, 80) || null,
             hucha_id: l.hucha_id != null ? Number(l.hucha_id) : null,
             cuenta_id: l.cuenta_id != null ? Number(l.cuenta_id) : null,
-            existente: ex && ['gasto', 'prestamo', 'ingreso', 'movimiento', 'transferencia'].includes(String(ex.tipo)) ? { tipo: ex.tipo as TipoExistente, id: Number(ex.id) } : null,
+            existente: ex && ['gasto', 'ingreso', 'movimiento', 'transferencia'].includes(String(ex.tipo)) ? { tipo: ex.tipo as TipoExistente, id: Number(ex.id) } : null,
             recordar: l.recordar === true,
             mes: typeof l.mes === 'string' && /^\d{4}-\d{2}$/.test(l.mes) ? l.mes : undefined,
+            huella: typeof l.huella === 'string' && /^[0-9a-f]{24}$/.test(l.huella) ? l.huella : undefined,
           };
         });
         const r = aplicarPorCuenta(s.a, cuenta.nombre, lineas);

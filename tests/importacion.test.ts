@@ -13,7 +13,7 @@ function aceptarTodo(movs: MovimientoExtracto[], propuestas: (Propuesta | null)[
     return [{
       fecha: m.fecha, importe: m.importe, concepto: p.concepto, concepto_banco: m.concepto, detalle: m.detalle,
       accion: p.accion, categoria: p.categoria, hucha_id: p.hucha_id, cuenta_id: p.cuenta_id,
-      existente: p.existente ? { tipo: p.existente.tipo, id: p.existente.id } : null, recordar: false, mes: claves[i],
+      existente: p.existente ? { tipo: p.existente.tipo, id: p.existente.id } : null, recordar: false, mes: claves[i], huella: p.huella,
     }];
   });
 }
@@ -49,10 +49,10 @@ describe('importación de un extracto en una cuenta de Personal', () => {
     expect(contar(a)).toEqual({ gastos: 3, ingresos: 1 });
   });
 
-  it('reimportar el mismo extracto no crea líneas nuevas: las cruza con las que ya están', () => {
+  it('reimportar el mismo extracto no crea líneas nuevas: ya estaban', () => {
     const r = importar(a, 'Revolut', movs);
     expect(r.creados).toBe(0);
-    expect(r.actualizados).toBe(4);
+    expect(r.yaEstaban).toBe(4);
     expect(contar(a)).toEqual({ gastos: 3, ingresos: 1 });
   });
 });

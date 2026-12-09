@@ -169,3 +169,8 @@ export function conceptoSugerido(m: MovimientoExtracto): string {
   }
   return m.concepto.slice(0, 80);
 }
+
+/** Texto del banco normalizado para la huella: sin tildes ni signos, en minúsculas y con los números */
+export function textoHuella(m: Pick<MovimientoExtracto, 'concepto' | 'detalle'>): string {
+  return sinTildes(`${m.concepto} ${m.detalle}`).replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 200);
+}

@@ -52,4 +52,8 @@ export function migrarAlArrancar(db: Database.Database, ruta: string): void {
 /** Cambios de esquema posteriores al modelo único (CREATE IF NOT EXISTS y ALTER en try/catch, como siempre) */
 export function migracionesModeloUnico(db: Database.Database): void {
   crearEsquemaModeloUnico(db);
+  // Fase 1: huella contra duplicados al importar
+  try { db.exec('ALTER TABLE movimientos ADD COLUMN huella_contra TEXT'); } catch { /* ya existe */ }
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_movimientos_huella ON movimientos(ambito_id, huella) WHERE huella IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_movimientos_huella_contra ON movimientos(ambito_id, huella_contra) WHERE huella_contra IS NOT NULL;`);
 }
