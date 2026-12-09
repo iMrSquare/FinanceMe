@@ -13,7 +13,9 @@ import { candidatasPrevisto, limpiarPrevisto } from '../src/lib/limpiezaPrevisto
 
 const args = process.argv.slice(2);
 const opcion = (n: string) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
-const ruta = opcion('--db') ?? 'data/financeme.db';
+// Sin valor por defecto: así nunca toca la base de datos de producción sin querer
+const ruta = opcion('--db');
+if (!ruta) { console.error('Indica la base de datos con --db (una copia, nunca data/financeme.db)'); process.exit(2); }
 if (!fs.existsSync(ruta)) { console.error(`No existe ${ruta}`); process.exit(2); }
 const aplicar = args.includes('--aplicar');
 const incluirBloqueados = args.includes('--incluir-bloqueados');

@@ -27,7 +27,9 @@ if (args[0] === '--comparar') {
   process.exit(dif ? 1 : 0);
 }
 
-const db = new Database(opcion('--db') ?? 'data/financeme.db', { readonly: true });
+const ruta = opcion('--db');
+if (!ruta) { console.error('Indica la base de datos con --db'); process.exit(2); }
+const db = new Database(ruta, { readonly: true });
 const ambitos = db.prepare('SELECT id, tipo, user_id FROM ambitos ORDER BY id').all() as { id: number; tipo: string; user_id: number | null }[];
 const out: Fila[] = [];
 for (const am of ambitos) {
