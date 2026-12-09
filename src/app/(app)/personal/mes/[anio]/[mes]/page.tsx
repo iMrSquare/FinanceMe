@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import {
   getPersonalMeses, personalMesExists, getPersonalMes,
   getPersonalGastosMes, getPersonalIngresosMes,
-  getPersonalCategorias, getPersonalBancos, getPersonalGastos, getPersonalIngresosFijos,
+  getPersonalCategorias, getPersonalBancos,
   getHuchas, getMovimientosMes, getCuentaMeses, getCierrePendiente, miembroQueEnlaza,
 } from '@/lib/db';
 import MesPersonalClient from './MesPersonalClient';
@@ -36,8 +36,6 @@ export default async function MesPersonalPage({ params }: Props) {
   const ingresos  = mesExists ? getPersonalIngresosMes(session.id, anio, mes) : [];
   const categorias  = getPersonalCategorias(session.id);
   const bancos      = getPersonalBancos(session.id);
-  const gastosFijos = getPersonalGastos(session.id);
-  const ingresosFijos = getPersonalIngresosFijos(session.id);
   const mesObj = mesExists ? getPersonalMes(session.id, mes, anio) : undefined;
   const bloqueado = !!mesObj?.bloqueado;
   const ambito = { userId: session.id };
@@ -58,8 +56,6 @@ export default async function MesPersonalPage({ params }: Props) {
       ingresos={ingresos}
       categorias={categorias}
       bancos={bancos}
-      gastosFijos={gastosFijos}
-      ingresosFijos={ingresosFijos}
       mesId={mesObj?.id ?? null}
       movimientos={movimientos}
       huchas={huchas}

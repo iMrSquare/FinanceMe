@@ -1,16 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession, verifyPassword } from '@/lib/auth';
-import { llenarMesPersonal } from '@/lib/mesesPersonal';
-import {
-  createPersonalMes, clearPersonalMesPrevistas,
-  personalMesExists, clearPersonalMesGastos, clearPersonalMesIngresos, deletePersonalMes, getUserById, isPersonalMesBloqueado,
-} from '@/lib/db';
+import { createPersonalMes, personalMesExists, deletePersonalMes, getUserById, isPersonalMesBloqueado } from '@/lib/db';
 
 export async function POST(request: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
 
-  const { mes, anio, importarFijos, sobrescribir = false } = await request.json();
+  const { mes, anio } = await request.json();
   if (!mes || !anio) return NextResponse.json({ error: 'Parámetros requeridos' }, { status: 400 });
 
   const mesNum = Number(mes);
@@ -20,23 +16,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Mes no válido' }, { status: 400 });
   }
 
-  const alreadyExists = personalMesExists(session.id, mesNum, anioNum);
-
-  if (sobrescribir && alreadyExists) {
-    clearPersonalMesGastos(session.id, mesNum, anioNum);
-    clearPersonalMesIngresos(session.id, mesNum, anioNum);
-    clearPersonalMesPrevistas(session.id, mesNum, anioNum);
-    llenarMesPersonal(session.id, mesNum, anioNum);
-    return NextResponse.json({ ok: true, anio: anioNum, mes: mesNum });
-  }
-
-  if (alreadyExists) {
+  if (personalMesExists(session.id, mesNum, anioNum)) {
     return NextResponse.json({ error: 'Este mes ya está creado' }, { status: 409 });
   }
 
+  // El mes nace vacío: el Plan es solo referencia y no escribe en el mes
   createPersonalMes(session.id, mesNum, anioNum);
-
-  if (importarFijos) llenarMesPersonal(session.id, mesNum, anioNum);
 
   return NextResponse.json({ ok: true, anio: anioNum, mes: mesNum });
 }

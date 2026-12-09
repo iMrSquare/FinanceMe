@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import type { PersonalGastoMes, PersonalIngresoMes, PersonalCategoria, PersonalMes, PersonalGastoFijo, PersonalIngresoFijo, PersonalBanco, HuchaMovimiento } from '@/lib/db';
+import type { PersonalGastoMes, PersonalIngresoMes, PersonalCategoria, PersonalMes, PersonalBanco, HuchaMovimiento } from '@/lib/db';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/ui/Feedback';
 import MesView, {
@@ -26,8 +26,6 @@ interface Props {
   ingresos: PersonalIngresoMes[];
   categorias: PersonalCategoria[];
   bancos: PersonalBanco[];
-  gastosFijos: PersonalGastoFijo[];
-  ingresosFijos: PersonalIngresoFijo[];
   mesId: number | null;
   movimientos: HuchaMovimiento[];
   huchas: HuchaOpcion[];
@@ -41,11 +39,9 @@ interface Props {
   enlaceHogar: boolean;
 }
 
-const plural = (n: number, s: string) => `${n} ${s}${n !== 1 ? 's' : ''}`;
-
 export default function MesPersonalClient({
   anio, mes, mesExists, bloqueado: initBloqueado, meses, gastos: initGastos, ingresos: initIngresos,
-  categorias, bancos, gastosFijos, ingresosFijos,
+  categorias, bancos,
   mesId, movimientos: initMovs, huchas: initHuchas, saldoAnterior, cierreAplica, cierrePendiente, enlaceHogar,
 }: Props) {
   const router = useRouter();
@@ -73,22 +69,18 @@ export default function MesPersonalClient({
   useEffect(() => { setHuchas(initHuchas); }, [initHuchas]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  const resumenFijos = gastosFijos.length || ingresosFijos.length
-    ? `${plural(gastosFijos.length, 'gasto fijo')} · ${plural(ingresosFijos.length, 'ingreso fijo')}`
-    : '';
-
-  async function crearMes(d: { mes: number; anio: number; importarFijos: boolean; sobrescribir: boolean }) {
+  async function crearMes(d: { mes: number; anio: number }) {
     const res = await fetch('/api/personal/mes/meses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) });
     if (!res.ok) return (await res.json().catch(() => ({}))).error ?? 'No se pudo crear el mes';
     setNuevoMes(false);
-    toast(d.sobrescribir ? 'Mes sobrescrito con el Previsto' : 'Mes creado');
+    toast('Mes creado');
     router.push(`/personal/mes/${d.anio}/${d.mes}`);
     router.refresh();
     return null;
   }
 
   const modalNuevoMes = nuevoMes && (
-    <NuevoMesModal meses={meses} resumenFijos={resumenFijos} presupuestoHref="/personal/previsto" onClose={() => setNuevoMes(false)} onSubmit={crearMes} />
+    <NuevoMesModal meses={meses} onClose={() => setNuevoMes(false)} onSubmit={crearMes} />
   );
 
   if (!mesExists && meses.length === 0) {

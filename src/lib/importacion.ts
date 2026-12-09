@@ -1,10 +1,9 @@
 import {
   getDb, getHuchas, getMovimientosMes, getGastos, getIngresos,
-  getPersonalGastosMes, getPersonalIngresosMes, getCuentas, getMes, getPersonalMes, getOrCreateMes, applyFijosToMes,
+  getPersonalGastosMes, getPersonalIngresosMes, getCuentas, getMes, getPersonalMes, getOrCreateMes, idMes,
   mesDelAmbito, isMesBloqueado, idAmbito, idCategoria, createGasto, createIngreso, createPersonalGastoMes, createPersonalIngresoMes,
   createMovimiento, getMovimiento, updateMovimiento, insertarMovimiento, actualizarMovimiento, type Ambito,
 } from './db';
-import { crearMesPersonalConPrevisto } from './mesesPersonal';
 import { asignarMeses } from './inicioMes';
 import { claveMovimiento, conceptoSugerido, type MovimientoExtracto } from './extractos';
 
@@ -107,7 +106,10 @@ function cuentasDe(a: Ambito, banco: string | null) {
   return { cuentas, origen };
 }
 
-/** Todo lo que ya hay apuntado en el Mes, con el signo con el que aparecería en el banco */
+/**
+ * Lo que ya ha pasado por el banco en el Mes, con el signo con el que aparecería en el banco.
+ * Las líneas pendientes no cuentan: el mes ya no trae el Previsto y nada se empareja con lo que solo estaba previsto.
+ */
 function lineasDelMes(mesId: number | null, a: Ambito, origenId: number | null = null): LineaExistente[] {
   if (mesId == null) return [];
   const m = mesDelAmbito(mesId, a)!;
@@ -122,6 +124,9 @@ function lineasDelMes(mesId: number | null, a: Ambito, origenId: number | null =
   for (const mv of getMovimientosMes(mesId, a)) {
     out.push({ tipo: 'movimiento', id: mv.id, concepto: mv.comentario || mv.hucha_nombre, importe: -mv.importe, fecha: mv.fecha, hecho: !!mv.hecho });
   }
+  const hechas = out.filter(l => l.hecho);
+  out.length = 0;
+  out.push(...hechas);
   // Transferencias de la cuenta del extracto (p. ej. ya importadas desde el extracto de la otra cuenta),
   // con unos días de margen a cada lado del mes
   if (origenId != null) {
@@ -169,8 +174,8 @@ function ahorroDelTexto(m: MovimientoExtracto, huchas: { id: number; nombre: str
 const dias = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
 
 /**
- * Lo bien que encaja un movimiento del banco con una línea del Mes (0 = nada).
- * Cuenta el importe, la fecha y que el concepto se parezca (o que lo diga una regla).
+ * Si un movimiento del banco es una línea que ya está en el Mes (0 = no): mismo importe y mismo día,
+ * o una transferencia ya importada desde la otra cuenta.
  */
 function encaje(mov: MovimientoExtracto, l: LineaExistente, regla: Regla | undefined, huchaIdMov: (id: number) => number | undefined,
   ahorro: { ahorro: boolean; huchaId: number | null }): number {
@@ -178,7 +183,6 @@ function encaje(mov: MovimientoExtracto, l: LineaExistente, regla: Regla | undef
   const mismoImporte = centimos(mov.importe) === centimos(l.importe);
   // Una transferencia ya apuntada: mismo importe y como mucho 3 días de diferencia (cada banco la fecha a su manera)
   if (l.tipo === 'transferencia') return mismoImporte && l.fecha != null && dias(mov.fecha, l.fecha) <= 3 ? (mov.fecha === l.fecha ? 95 : 85) : 0;
-  const cerca = l.fecha == null || dias(mov.fecha, l.fecha) <= 7;
   const mismoDia = l.fecha != null && mov.fecha === l.fecha.slice(0, 10);
 
   // Lo que dice la regla aprendida
@@ -193,24 +197,8 @@ function encaje(mov: MovimientoExtracto, l: LineaExistente, regla: Regla | undef
   // Concepto parecido: comparten alguna palabra con sentido
   const p = palabras(`${mov.concepto} ${mov.detalle}`);
   const parecido = [...palabras(l.concepto)].some(w => !VACIAS.has(w) && p.has(w));
-
-  // Una línea ya cobrada solo es la misma si coincide del todo (reimportar el mismo extracto)
-  if (l.hecho && l.tipo !== 'ingreso' && l.tipo !== 'prestamo') return mismoImporte && (mismoDia || l.fecha == null && (porRegla || parecido)) ? 90 : 0;
-
-  let s = 0;
-  if (porRegla) s += 60;
-  else if (parecido) s += 40;
-  if (mismoImporte) s += 50;
-  else if (porRegla || parecido) {
-    // Importe distinto: se acepta si no se va más de la mitad (el recibo real difiere del previsto)
-    if (Math.abs(mov.importe - l.importe) > Math.abs(l.importe) * 0.5) return 0;
-  } else return 0;
-  // La fecha del Previsto es orientativa: lejos de ella vale el concepto, o un importe exacto
-  // que no sea tan pequeño como para coincidir por casualidad
-  if (mismoDia) s += 15;
-  else if (cerca) s += 10;
-  else if (!porRegla && !parecido && !(mismoImporte && Math.abs(l.importe) >= 20)) return 0;
-  return s;
+  // Solo es la misma línea si coincide del todo (reimportar el mismo extracto)
+  return mismoImporte && (mismoDia || l.fecha == null && (porRegla || parecido)) ? 90 : 0;
 }
 
 /** Propuesta para cada movimiento (en el mismo orden). Los de otros meses deben filtrarse antes. */
@@ -437,12 +425,8 @@ export function proponerPorCuenta(a: Ambito, banco: string, movs: MovimientoExtr
 
 export interface ResultadoImportCuenta extends ResultadoImport { mesesCreados: string[]; omitidosBloqueados: number }
 
-/** El tipo de línea del Mes que corresponde a cada acción nueva, para cruzarla con lo del Previsto */
-const COMPATIBLE: Partial<Record<AccionImport, TipoExistente[]>> = { gasto: ['gasto', 'prestamo'], ingreso: ['ingreso'], hucha: ['movimiento'] };
-
 /**
- * Aplica lo revisado en el asistente de una cuenta, todo o nada: crea los meses que falten (con su Previsto,
- * como «Crear mes»), salta los bloqueados y aplica cada mes por separado.
+ * Aplica lo revisado en el asistente de una cuenta, todo o nada: crea los meses que falten (vacíos), salta los bloqueados y aplica cada mes por separado.
  */
 export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]): ResultadoImportCuenta | { error: string } {
   const db = getDb();
@@ -465,21 +449,13 @@ export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]
         if (!utiles.length) continue;
         let m = buscarMes(a, clave);
         if (m?.bloqueado) { r.omitidosBloqueados += utiles.length; continue; }
-        let lineasMes = utiles;
         if (!m) {
+          // El mes nace vacío
           const [anio, mes] = clave.split('-').map(Number);
-          const id = a ? crearMesPersonalConPrevisto(a.userId, mes, anio) : (() => { const x = getOrCreateMes(mes, anio); applyFijosToMes(x.id, mes, anio); return x.id; })();
-          m = { id, bloqueado: false };
+          m = { id: a ? idMes(a, mes, anio) : getOrCreateMes(mes, anio).id, bloqueado: false };
           r.mesesCreados.push(clave);
-          // Lo que se iba a apuntar como nuevo puede ser ya una línea del Previsto que acaba de entrar en el mes
-          const ps = proponerImportacion(id, a, utiles.map(l => ({ fecha: l.fecha, importe: l.importe, concepto: l.concepto_banco, detalle: l.detalle })), banco);
-          lineasMes = utiles.map((l, k) => {
-            const e = ps[k].existente;
-            return e && ps[k].accion === 'existente' && COMPATIBLE[l.accion]?.includes(e.tipo)
-              ? { ...l, accion: 'existente' as const, existente: { tipo: e.tipo, id: e.id } } : l;
-          });
         }
-        const res = aplicarImportacion(m.id, a, banco, lineasMes);
+        const res = aplicarImportacion(m.id, a, banco, utiles);
         if ('error' in res) throw new Error(res.error);
         r.creados += res.creados; r.actualizados += res.actualizados; r.ignorados += res.ignorados;
       }

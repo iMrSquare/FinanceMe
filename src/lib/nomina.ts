@@ -1,5 +1,4 @@
-import { getDb, getMes, getOrCreateMes, applyFijosToMes, getPersonalMes, getNombreMes, getCuentas, idAmbito, type Ambito } from './db';
-import { crearMesPersonalConPrevisto } from './mesesPersonal';
+import { getDb, getMes, getOrCreateMes, idMes, getPersonalMes, getNombreMes, getCuentas, idAmbito, type Ambito } from './db';
 import { getCortes, getInicioMes, guardarCortes, ingresosFijos, quitarCorte, setInicioMes } from './inicioMes';
 
 /**
@@ -58,14 +57,9 @@ function filas(a: Ambito, origen: MesYM, fecha: string): { gastos: Fila[]; ingre
   return { gastos: todas.filter(f => f.tipo === 'gasto'), ingresos: todas.filter(f => f.tipo === 'ingreso'), huchas: todas.filter(f => f.tipo === 'traspaso') };
 }
 
-/** Crea el mes con su Previsto si no existe; devuelve su id */
-function crearConPrevisto(a: Ambito, m: MesYM): number {
-  if (a) return crearMesPersonalConPrevisto(a.userId, m.mes, m.anio);
-  const ya = getMes(m.mes, m.anio);
-  if (ya) return ya.id;
-  const nuevo = getOrCreateMes(m.mes, m.anio);
-  applyFijosToMes(nuevo.id, m.mes, m.anio);
-  return nuevo.id;
+/** Crea el mes (vacío) si no existe; devuelve su id */
+function crearMes(a: Ambito, m: MesYM): number {
+  return a ? idMes(a, m.mes, m.anio) : getOrCreateMes(m.mes, m.anio).id;
 }
 
 export function planInicioMes(a: Ambito, ingresoId: number): PlanInicioMes | { error: string } {
@@ -95,7 +89,7 @@ export function marcarInicioMes(a: Ambito, ingresoId: number): { movidos: number
   const d = { anio: plan.destino.anio, mes: plan.destino.mes };
   let movidos = 0;
   db.transaction(() => {
-    const destinoId = crearConPrevisto(a, d);
+    const destinoId = crearMes(a, d);
     const f = filas(a, origen, plan.fecha);
     const pasar = db.prepare('UPDATE movimientos SET mes_id = ? WHERE id = ?');
     const borrar = db.prepare('DELETE FROM movimientos WHERE id = ?');

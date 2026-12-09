@@ -10,7 +10,6 @@ import Summary from '@/components/ui/Summary';
 import Section from '@/components/ui/Section';
 import SortSelect from '@/components/ui/SortSelect';
 import Modal from '@/components/ui/Modal';
-import Switch from '@/components/ui/Switch';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { BankChip, CategoryBadge } from '@/components/ui/Chips';
 import { EmptyState } from '@/components/ui/Feedback';
@@ -278,7 +277,7 @@ export default function MesView(p: Props) {
         actions={puedeEditar ? <Button size="sm" variant="add" icon={<PlusIcon />} onClick={p.onAddGasto} compactOnMobile className="shrink-0">Añadir</Button> : undefined}>
         {p.gastos.length === 0 ? (
           <EmptyState icon={<ReceiptIcon />} title="Aún no hay gastos este mes"
-            text={puedeEditar ? 'Añade el primero. Al crear un mes también puedes importar los gastos fijos del Previsto.' : undefined}
+            text={puedeEditar ? 'Importa el extracto de una cuenta o añade el primero a mano.' : undefined}
             action={puedeEditar ? <Button variant="primary" icon={<PlusIcon />} onClick={p.onAddGasto}>Añadir gasto</Button> : undefined} />
         ) : gastosVisibles.length === 0 ? (
           <EmptyState title="Ya ha venido todo" text="No queda ningún concepto pendiente este mes."
@@ -618,14 +617,12 @@ export function IngresoFormModal({ form, setForm, conFecha, cuentas, onClose, on
   );
 }
 
-// ── Crear / sobrescribir mes ────────────────────────────────────────────────
-export function NuevoMesModal({ meses, resumenFijos, presupuestoHref, onClose, onSubmit }: {
+// ── Crear mes ───────────────────────────────────────────────────────────────
+/** El mes nace vacío: se llena importando los extractos o apuntando a mano */
+export function NuevoMesModal({ meses, onClose, onSubmit }: {
   meses: { anio: number; mes: number }[];
-  /** «3 gastos fijos · 1 ingreso fijo»; null mientras carga; '' si no hay */
-  resumenFijos: string | null;
-  presupuestoHref: string;
   onClose: () => void;
-  onSubmit: (d: { mes: number; anio: number; importarFijos: boolean; sobrescribir: boolean }) => Promise<string | null>;
+  onSubmit: (d: { mes: number; anio: number }) => Promise<string | null>;
 }) {
   const now = new Date();
   const anioActual = now.getFullYear();
@@ -633,8 +630,6 @@ export function NuevoMesModal({ meses, resumenFijos, presupuestoHref, onClose, o
 
   const [anio, setAnio] = useState(anioActual);
   const [mes, setMes] = useState(mesActual);
-  const [importar, setImportar] = useState(true);
-  const [sobrescribir, setSobrescribir] = useState(false);
   const [creando, setCreando] = useState(false);
   const [error, setError] = useState('');
 
@@ -645,44 +640,33 @@ export function NuevoMesModal({ meses, resumenFijos, presupuestoHref, onClose, o
 
   async function enviar() {
     setCreando(true); setError('');
-    const err = await onSubmit({ mes, anio, importarFijos: importar, sobrescribir });
+    const err = await onSubmit({ mes, anio });
     if (err) { setError(err); setCreando(false); }
   }
 
   return (
-    <Modal title={existe ? 'Este mes ya existe' : 'Nuevo mes'} onClose={onClose}
+    <Modal title="Nuevo mes" onClose={onClose}
       footer={<>
         <Button onClick={onClose}>Cancelar</Button>
-        {existe
-          ? <Button variant="danger" onClick={enviar} disabled={creando || !sobrescribir}>{creando ? 'Sobrescribiendo…' : 'Sobrescribir mes'}</Button>
-          : <Button variant="primary" onClick={enviar} disabled={creando}>{creando ? 'Creando…' : 'Crear mes'}</Button>}
+        <Button variant="primary" onClick={enviar} disabled={creando || existe}>{creando ? 'Creando…' : 'Crear mes'}</Button>
       </>}>
       <div className="grid grid-cols-2 gap-3 mb-4">
         <div>
           <label htmlFor="nm-mes" className="fm-label">Mes</label>
-          <select id="nm-mes" className="fm-input" value={mes} onChange={e => { setMes(Number(e.target.value)); setSobrescribir(false); }}>
+          <select id="nm-mes" className="fm-input" value={mes} onChange={e => setMes(Number(e.target.value))}>
             {MESES_NOMBRES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
           </select>
         </div>
         <div>
           <label htmlFor="nm-anio" className="fm-label">Año</label>
-          <select id="nm-anio" className="fm-input" value={anio} onChange={e => { setAnio(Number(e.target.value)); setSobrescribir(false); }}>
+          <select id="nm-anio" className="fm-input" value={anio} onChange={e => setAnio(Number(e.target.value))}>
             {anios.map(a => <option key={a} value={a}>{a}</option>)}
           </select>
         </div>
       </div>
-      {existe ? (
-        <div className="rounded-[var(--radius-control)] p-3" style={{ background: 'color-mix(in srgb, var(--money-out) 8%, transparent)' }}>
-          <Switch checked={sobrescribir} onChange={setSobrescribir} tone="danger" label="Sobrescribir con el Previsto"
-            description="Se borrarán los gastos e ingresos actuales de este mes y se volverán a importar los del Previsto." />
-        </div>
-      ) : resumenFijos === '' ? (
-        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-          Tu Previsto está vacío. <a href={presupuestoHref} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Configúralo</a> para importar los gastos fijos al crear cada mes.
-        </p>
-      ) : (
-        <Switch checked={importar} onChange={setImportar} label="Importar el Previsto" description={resumenFijos ?? 'Cargando…'} />
-      )}
+      <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+        {existe ? 'Este mes ya está creado.' : 'El mes empieza vacío. Llénalo importando los extractos de tus cuentas o apuntando a mano.'}
+      </p>
       {error && <p className="mt-3 text-sm font-medium text-money-out" role="alert">{error}</p>}
     </Modal>
   );

@@ -36,8 +36,6 @@ interface Props {
   cierrePendiente: CierreInfo | null;
 }
 
-const plural = (n: number, s: string) => `${n} ${s}${n !== 1 ? 's' : ''}`;
-
 const aGastoRow = (g: Gasto): MesGastoRow => ({ id: g.id, concepto: g.gasto, comentario: g.comentario, fecha: g.fecha, importe: g.importe, categoria: g.categoria, banco: g.banco, cobrado: g.cobrado,
   registro_tipo: g.registro_tipo, registro_vinculado: g.registro_id != null, importe_previsto: g.importe_previsto });
 const aIngresoRow = (i: Ingreso): MesIngresoRow => ({ id: i.id, concepto: i.inquilino, comentario: i.comentario, fecha: i.fecha, importe: i.aportacion, banco: i.banco ?? null });
@@ -58,7 +56,6 @@ export default function HogarMesPageClient({
   const [huchas, setHuchas] = useState<HuchaOpcion[]>(initHuchas);
   const [movForm, setMovForm] = useState<MovimientoForm | null>(null);
   const [nuevoMes, setNuevoMes] = useState(false);
-  const [resumenFijos, setResumenFijos] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<{ msg: string; fn: () => Promise<void> } | null>(null);
   const [cierre, setCierre] = useState<CierreInfo | null>(null);
@@ -72,31 +69,21 @@ export default function HogarMesPageClient({
   useEffect(() => { setBloqueado(!!mesObj?.bloqueado); }, [mesObj?.bloqueado]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  function abrirNuevoMes() {
-    setNuevoMes(true);
-    Promise.all([
-      fetch('/api/fijos?tipo=gasto').then(r => r.json()),
-      fetch('/api/fijos?tipo=ingreso').then(r => r.json()),
-    ]).then(([g, i]) => {
-      const ng = Array.isArray(g) ? g.length : 0;
-      const ni = Array.isArray(i) ? i.length : 0;
-      setResumenFijos(ng || ni ? `${plural(ng, 'gasto fijo')} · ${plural(ni, 'ingreso fijo')}` : '');
-    }).catch(() => setResumenFijos(''));
-  }
+  function abrirNuevoMes() { setNuevoMes(true); }
 
-  async function crearMes(d: { mes: number; anio: number; importarFijos: boolean; sobrescribir: boolean }) {
+  async function crearMes(d: { mes: number; anio: number }) {
     const res = await fetch('/api/meses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return data.error ?? 'No se pudo crear el mes';
     setNuevoMes(false);
-    toast(d.sobrescribir ? 'Mes sobrescrito con el Previsto' : 'Mes creado');
+    toast('Mes creado');
     router.push(`/hogar/mes/${data.anio}/${data.mes}`);
     router.refresh();
     return null;
   }
 
   const modalNuevoMes = nuevoMes && (
-    <NuevoMesModal meses={meses} resumenFijos={resumenFijos} presupuestoHref="/hogar/previsto" onClose={() => setNuevoMes(false)} onSubmit={crearMes} />
+    <NuevoMesModal meses={meses} onClose={() => setNuevoMes(false)} onSubmit={crearMes} />
   );
 
   if (!mesExists || !mesObj) {

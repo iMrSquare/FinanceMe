@@ -3,7 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { type ModoAhorro } from './ahorro';
-import { lineasRecurrentesMes, REGISTRO_LABEL, type RegistroTipo } from './recurrentes';
+import { REGISTRO_LABEL, type RegistroTipo } from './recurrentes';
 import { sugerirIcono } from './categoryIcons';
 import type { SessionUser } from './auth-edge';
 import { modeloUnicoMigrado } from './modelo/esquema';
@@ -1445,8 +1445,11 @@ export function getMes(mes: number, anio: number): Mes | undefined {
   const m = mesDe(HOGAR, mes, anio);
   return m ? conNombre(m) : undefined;
 }
+/** El mes del Hogar; si no existe lo crea vacío (solo entran los Registros de luz y agua ya apuntados con cobro en él) */
 export function getOrCreateMes(mes: number, anio: number): Mes {
+  const nuevo = !getMes(mes, anio);
   idMes(HOGAR, mes, anio);
+  if (nuevo) vincularRegistrosPendientesMes(mes, anio);
   return getMes(mes, anio)!;
 }
 export function setMesBloqueado(mesId: number, bloqueado: boolean): void {
@@ -1720,51 +1723,6 @@ export function deleteMes(mesId: number): void {
     db.prepare('DELETE FROM movimientos WHERE mes_id = ? AND ambito_id = ?').run(mesId, idAmbito(HOGAR));
     db.prepare('DELETE FROM meses WHERE id = ? AND ambito_id = ?').run(mesId, idAmbito(HOGAR));
   })();
-}
-
-/** Vacía el mes de Hogar para rehacerlo con el Previsto. Los traspasos hechos se conservan; los previstos sin hacer, no */
-export function clearMesData(mesId: number) {
-  getDb().prepare("DELETE FROM movimientos WHERE mes_id = ? AND ambito_id = ? AND (tipo != 'traspaso' OR realizado = 0)").run(mesId, idAmbito(HOGAR));
-}
-
-export function applyFijosToMes(mesId: number, mes: number, anio: number) {
-  const amb = idAmbito(HOGAR);
-  borrarFijosVencidos(amb);
-  const isVencido = (fin: string | null): boolean => {
-    if (!fin) return false;
-    const [vAnio, vMes] = fin.split('T')[0].split('-').map(Number);
-    return vAnio < anio || (vAnio === anio && vMes < mes);
-  };
-  const cobroFecha = (cobro: string | null): string | null => {
-    if (!cobro) return null;
-    const day = Math.min(parseInt(cobro), new Date(anio, mes, 0).getDate());
-    return `${anio}-${String(mes).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-  };
-  // Línea prevista que completará un Registro: guarda la estimación en importe_previsto
-  const gasto = (l: { concepto: string; fecha: string | null; categoria: string | null; banco: string | null; importe: number; comentario: string | null }, reg: string | null) =>
-    createGasto(mesId, { gasto: l.concepto, fecha: l.fecha, categoria: l.categoria, banco: l.banco, importe: l.importe, comentario: l.comentario,
-      registro_tipo: reg, importe_previsto: reg ? l.importe : null, origen: 'previsto' });
-
-  for (const f of getFijos('gasto')) {
-    if (isVencido(f.vencimiento)) continue;
-    gasto({ concepto: f.gasto, fecha: cobroFecha(f.cobro), categoria: f.categoria, banco: f.banco, importe: f.importe, comentario: f.comentario },
-      f.registro_tipo ?? registroDeCategoria(f.categoria));
-  }
-  for (const f of getFijos('ingreso')) {
-    if (isVencido(f.vencimiento)) continue;
-    createIngreso(mesId, { inquilino: f.gasto, aportacion: f.importe, comentario: f.comentario, banco: f.banco, fecha: cobroFecha(f.cobro), origen: 'previsto' });
-  }
-
-  const recurrentesCfg = getPresupuestoAutoConfigsHogar().find(c => c.tipo === 'recurrentes') ?? { banco: null, categoria: null };
-  for (const l of lineasRecurrentesMes(getHogarRecurrentes(), recurrentesCfg, anio, mes)) {
-    gasto(l, l.registro_tipo ?? registroDeCategoria(l.categoria));
-  }
-
-  // El ahorro no es un gasto: lo previsto entra como aportación pendiente a cada hucha
-  insertarAhorroPrevistoMes(mesId, HOGAR);
-
-  // Registros ya apuntados con cobro en este mes: completan sus líneas (o crean la suya)
-  vincularRegistrosPendientesMes(mes, anio);
 }
 
 export interface MesBalance {
@@ -2871,16 +2829,6 @@ export function updateAhorroPrevisto(id: number, d: PrevistoDatos, a: Ambito = H
 export function deleteAhorroPrevisto(id: number, a: Ambito = HOGAR): boolean {
   return getDb().prepare("DELETE FROM plan WHERE id = ? AND ambito_id = ? AND clase = 'ahorro'").run(id, idAmbito(a)).changes > 0;
 }
-/** Al crear (o sobrescribir) un Mes: cada línea del ahorro previsto entra como aportación pendiente */
-export function insertarAhorroPrevistoMes(mesId: number, a: Ambito = HOGAR): void {
-  const amb = idAmbito(a);
-  for (const l of getDb().prepare(SELECT_PREVISTO).all(amb) as (AhorroPrevisto & { cuenta_id: number | null })[]) {
-    if (!(l.importe > 0)) continue;
-    insertarMovimiento(amb, { mes_id: mesId, tipo: 'traspaso', cuenta_id: l.cuenta_id, contracuenta_id: l.hucha_id, importe: l.importe,
-      concepto: l.concepto || 'Aportación', realizado: false, origen: 'previsto' });
-  }
-}
-
 /** Aportado y retirado por hucha y mes (para la gráfica de Huchas) */
 export interface HuchaMesTotal { hucha_id: number; anio: number; mes: number; aportado: number; retirado: number }
 export function getHuchasPorMes(a: Ambito = HOGAR): HuchaMesTotal[] {
@@ -2974,11 +2922,6 @@ export function setPersonalMesBloqueado(userId: number, mes: number, anio: numbe
   getDb().prepare(`UPDATE meses SET bloqueado = ?, autobloqueado = 1${bloqueado ? '' : ', cierre = 0'} WHERE ambito_id = ? AND anio = ? AND mes = ?`)
     .run(bloqueado ? 1 : 0, idAmbito({ userId }), anio, mes);
 }
-/** Al sobrescribir un mes con el Previsto se quitan sus aportaciones aún pendientes */
-export function clearPersonalMesPrevistas(userId: number, mes: number, anio: number): void {
-  getDb().prepare(`DELETE FROM movimientos WHERE ambito_id = ? AND tipo = 'traspaso' AND realizado = 0 AND mes_id IN
-    (SELECT id FROM meses WHERE ambito_id = ? AND anio = ? AND mes = ?)`).run(idAmbito({ userId }), idAmbito({ userId }), anio, mes);
-}
 export function isPersonalMesBloqueado(userId: number, anio: number, mes: number): boolean {
   const row = getDb().prepare('SELECT bloqueado FROM meses WHERE ambito_id = ? AND anio = ? AND mes = ?').get(idAmbito({ userId }), anio, mes) as { bloqueado: number } | undefined;
   return !!row?.bloqueado;
@@ -2999,13 +2942,6 @@ export function deletePersonalMes(userId: number, mes: number, anio: number): vo
     db.prepare('DELETE FROM meses WHERE ambito_id = ? AND anio = ? AND mes = ?').run(amb, anio, mes);
   })();
 }
-function vaciarMesPersonal(userId: number, mes: number, anio: number, tipo: 'gasto' | 'ingreso'): void {
-  const amb = idAmbito({ userId });
-  getDb().prepare('DELETE FROM movimientos WHERE ambito_id = ? AND tipo = ? AND mes_id IN (SELECT id FROM meses WHERE ambito_id = ? AND anio = ? AND mes = ?)').run(amb, tipo, amb, anio, mes);
-}
-export function clearPersonalMesGastos(userId: number, mes: number, anio: number): void { vaciarMesPersonal(userId, mes, anio, 'gasto'); }
-export function clearPersonalMesIngresos(userId: number, mes: number, anio: number): void { vaciarMesPersonal(userId, mes, anio, 'ingreso'); }
-
 export interface PersonalIngresoMes {
   id: number;
   user_id: number;
