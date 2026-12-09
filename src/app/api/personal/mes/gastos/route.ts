@@ -50,7 +50,7 @@ async function manejarPOST(request: NextRequest) {
       fecha: fecha || null,
       comentario: comentario || null,
     });
-    if (enlace) error = enlazarConHogar(session.id, id, enlace);
+    if (enlace) error = enlazarConHogar(session.id, id, enlace, typeof body.categoria_hogar === 'string' ? body.categoria_hogar : null);
     if (error) throw new Error(error);
     return id;
   });

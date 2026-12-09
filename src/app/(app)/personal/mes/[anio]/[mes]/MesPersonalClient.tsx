@@ -117,7 +117,7 @@ export default function MesPersonalClient({
     const body = {
       anio, mes, concepto: gastoForm.concepto.trim(), fecha: gastoForm.fecha || null, categoria: gastoForm.categoria || null,
       banco: gastoForm.banco || null, importe: parseFloat(gastoForm.importe) || 0, comentario: gastoForm.comentario || null,
-      ...(enlaceHogar ? { enlace: gastoForm.enlace || null } : {}),
+      ...(enlaceHogar ? { enlace: gastoForm.enlace || null, categoria_hogar: gastoForm.categoria_hogar || null } : {}),
     };
     const res = await fetch(gastoForm.id ? `/api/personal/mes/gastos/${gastoForm.id}` : '/api/personal/mes/gastos', {
       method: gastoForm.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),

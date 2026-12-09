@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowDown, ArrowUp, ChevronDown, Eye, EyeOff, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, Eye, EyeOff, Merge, Plus } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PencilIcon, TrashIcon } from '@/components/icons';
 import Button, { IconButton } from '@/components/ui/Button';
@@ -188,6 +188,8 @@ function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
   const [saving, setSaving] = useState(false);
   const [borrarCat, setBorrarCat] = useState<Cat | null>(null);
   const [borrarGrupo, setBorrarGrupo] = useState<Grupo | null>(null);
+  /** «Fusionar con…»: la categoría que desaparece y la elegida para quedarse con lo suyo */
+  const [fusion, setFusion] = useState<{ cat: Cat; destino: string } | null>(null);
 
   const cargar = useCallback(() => Promise.all([fetch(r.cats).then(json), fetch(r.grupos).then(json)]).then(([c, g]) => {
     setCats(Array.isArray(c) ? c : []);
@@ -229,6 +231,15 @@ function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
   async function eliminarCat(c: Cat) {
     setBorrarCat(null);
     await resultado(await enviar(r.cat(c.id), 'DELETE'), 'Categoría eliminada');
+  }
+
+  async function fusionar() {
+    if (!fusion?.destino) return;
+    setSaving(true);
+    const res = await enviar(`${r.cat(fusion.cat.id).split('?')[0]}/fusionar`, 'POST', { destino_id: Number(fusion.destino) });
+    setSaving(false);
+    const destino = cats?.find(c => c.id === Number(fusion.destino))?.nombre ?? '';
+    if (await resultado(res, `«${fusion.cat.nombre}» fusionada con «${destino}»`)) setFusion(null);
   }
 
   async function guardarGrupo() {
@@ -331,6 +342,7 @@ function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
                                   </IconButton>
                                 )}
                                 <IconButton label={`Editar ${c.nombre}`} onClick={() => setFormCat(aForm(c))}><PencilIcon /></IconButton>
+                                {!c.sistema && <IconButton label={`Fusionar ${c.nombre} con otra`} onClick={() => setFusion({ cat: c, destino: '' })}><Merge /></IconButton>}
                                 {!c.sistema && <IconButton label={`Eliminar ${c.nombre}`} onClick={() => setBorrarCat(c)} className="hover:!text-money-out"><TrashIcon /></IconButton>}
                               </span>
                             )}
@@ -348,6 +360,22 @@ function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
       {formCat && <ModalCategoria form={formCat} setForm={setFormCat} grupos={grupos} onClose={() => setFormCat(null)} onSave={guardarCat} saving={saving} />}
       {formGrupo && <ModalGrupo form={formGrupo} setForm={setFormGrupo} onClose={() => setFormGrupo(null)} onSave={guardarGrupo} saving={saving} />}
       {borrarCat && <ConfirmDialog message={`¿Eliminar «${borrarCat.nombre}»? Lo ya apuntado conserva el nombre.`} onConfirm={() => eliminarCat(borrarCat)} onCancel={() => setBorrarCat(null)} />}
+      {fusion && (
+        <Modal title={`Fusionar «${fusion.cat.nombre}» con…`} onClose={() => setFusion(null)} width="460px"
+          footer={<>
+            <Button onClick={() => setFusion(null)}>Cancelar</Button>
+            <Button variant="primary" onClick={fusionar} disabled={saving || !fusion.destino}>{saving ? 'Fusionando…' : 'Fusionar'}</Button>
+          </>}>
+          <label htmlFor="fu-destino" className="fm-label">Categoría que se queda</label>
+          <select id="fu-destino" className="fm-input" value={fusion.destino} onChange={e => setFusion({ ...fusion, destino: e.target.value })}>
+            <option value="">Elige una</option>
+            {(cats ?? []).filter(c => c.id !== fusion.cat.id).map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+          </select>
+          <p className="text-sm mt-3" style={{ color: 'var(--text-secondary)' }}>
+            Sus gastos, presupuestos (se suman si coinciden en el mes), reglas y Previsto pasan a la elegida, y «{fusion.cat.nombre}» se borra.
+          </p>
+        </Modal>
+      )}
       {borrarGrupo && <ConfirmDialog message={`¿Eliminar el grupo «${borrarGrupo.nombre}»? Sus categorías quedan sin grupo.`} onConfirm={() => eliminarGrupo(borrarGrupo)} onCancel={() => setBorrarGrupo(null)} />}
     </section>
   );

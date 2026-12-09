@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { getPresupuestoAutoConfigs, upsertPresupuestoAuto } from '@/lib/db';
+import { conBloqueo } from '@/lib/conBloqueo';
 
 export async function GET() {
   const session = await getSession();
@@ -8,7 +9,7 @@ export async function GET() {
   return NextResponse.json(getPresupuestoAutoConfigs(session.id));
 }
 
-export async function PUT(request: NextRequest) {
+async function manejarPUT(request: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
 
@@ -25,3 +26,5 @@ export async function PUT(request: NextRequest) {
   });
   return NextResponse.json({ ok: true });
 }
+
+export const PUT = conBloqueo(manejarPUT);

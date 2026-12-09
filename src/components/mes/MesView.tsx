@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { PildoraMes } from '@/components/resumen/SelectorMes';
 import { SortableTh, useTableSort, type SortAccessor } from '@/components/SortableTable';
 import { CalendarIcon, LockIcon, PencilIcon, ReceiptIcon, TrashIcon, UnlockIcon, BanknoteIcon } from '@/components/icons';
@@ -498,6 +498,8 @@ export function SinMeses({ canEdit, texto, onCrear, children }: { canEdit: boole
 export interface GastoForm { id?: number; concepto: string; importe: string; fecha: string; categoria: string; banco: string; comentario: string;
   /** Personal: enlace con el Hogar ('' = ninguno) */
   enlace?: '' | 'aportacion' | 'pagado_por_mi';
+  /** Pagado por mí: categoría del gasto en el Hogar ('' = la del mismo nombre) */
+  categoria_hogar?: string;
   /** El importe lo pone un Registro: no se edita aquí */
   registro?: { tipo: RegistroTipo; href: string } | null }
 export interface IngresoForm { id?: number; concepto: string; importe: string; fecha: string; comentario: string; banco?: string }
@@ -528,6 +530,15 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
 }) {
   const set = (k: keyof GastoForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
   const valido = form.concepto.trim() && form.importe !== '';
+  // Pagado por mí: las categorías del Hogar, por si allí no está la misma
+  const [catsHogar, setCatsHogar] = useState<string[] | null>(null);
+  const pagadoPorMi = enlaceHogar && form.enlace === 'pagado_por_mi';
+  useEffect(() => {
+    if (!pagadoPorMi || catsHogar) return;
+    fetch('/api/categorias?tipo=gasto').then(r => (r.ok ? r.json() : [])).catch(() => [])
+      .then((cs: { nombre: string; oculta?: number }[]) => setCatsHogar(Array.isArray(cs) ? cs.filter(c => !c.oculta).map(c => c.nombre) : []));
+  }, [pagadoPorMi, catsHogar]);
+  const faltaEnHogar = !!(pagadoPorMi && catsHogar && form.categoria && !catsHogar.some(c => c.toLowerCase() === form.categoria.toLowerCase()));
   return (
     <Modal title={form.id ? 'Editar gasto' : 'Nuevo gasto'} onClose={onClose}
       footer={<>
@@ -568,6 +579,15 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
                 : form.enlace === 'pagado_por_mi' ? 'Aparece en el Hogar como gasto y como tu aportación, sin tocar sus cuentas.'
                 : 'Si es dinero para la casa, apúntalo aquí una vez y aparece solo en el Hogar.'}
             </p>
+          </Campo>
+        )}
+        {pagadoPorMi && catsHogar && (
+          <Campo id="g-cat-hogar" label="Categoría en el Hogar"
+            ayuda={faltaEnHogar ? `El Hogar no tiene «${form.categoria}»: elige una del Hogar.` : undefined}>
+            <select id="g-cat-hogar" className="fm-input" value={form.categoria_hogar ?? ''} onChange={set('categoria_hogar')} aria-invalid={faltaEnHogar && !form.categoria_hogar}>
+              <option value="">{form.categoria && !faltaEnHogar ? `La misma (${form.categoria})` : 'Sin categoría'}</option>
+              {catsHogar.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
           </Campo>
         )}
         {form.registro && (

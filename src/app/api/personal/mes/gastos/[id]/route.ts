@@ -35,7 +35,7 @@ async function manejarPUT(request: NextRequest, { params }: { params: Promise<{ 
   });
   if (enlace === null) desenlazarDeHogar(session.id, Number(id));
   else if (enlace && getPersonalGastoMes(Number(id), session.id)?.enlace_tipo !== enlace) {
-    const error = enlazarConHogar(session.id, Number(id), enlace);
+    const error = enlazarConHogar(session.id, Number(id), enlace, typeof body.categoria_hogar === 'string' ? body.categoria_hogar : null);
     if (error) return NextResponse.json({ error }, { status: 403 });
   }
 

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireEditor, requireHogar } from '@/lib/auth';
 import { getPresupuestoAutoConfigsHogar, upsertPresupuestoAutoHogar } from '@/lib/db';
+import { conBloqueo } from '@/lib/conBloqueo';
 
 export async function GET() {
   const auth = await requireHogar();
@@ -8,7 +9,7 @@ export async function GET() {
   return NextResponse.json(getPresupuestoAutoConfigsHogar());
 }
 
-export async function PUT(request: Request) {
+async function manejarPUT(request: Request) {
   const auth = await requireEditor();
   if (auth instanceof NextResponse) return auth;
   const { tipo, banco, categoria, redondeo, desglose } = await request.json();
@@ -23,3 +24,5 @@ export async function PUT(request: Request) {
   });
   return NextResponse.json({ ok: true });
 }
+
+export const PUT = conBloqueo(manejarPUT);

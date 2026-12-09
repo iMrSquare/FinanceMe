@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { updateFijo, deleteFijo } from '@/lib/db';
 import { requireEditor } from '@/lib/auth';
+import { conBloqueo } from '@/lib/conBloqueo';
 
-export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function manejarPUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireEditor();
   if (auth instanceof NextResponse) return auth;
   const { id } = await params;
@@ -18,3 +19,5 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   deleteFijo(Number(id));
   return NextResponse.json({ ok: true });
 }
+
+export const PUT = conBloqueo(manejarPUT);

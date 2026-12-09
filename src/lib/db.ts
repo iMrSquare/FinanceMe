@@ -1219,14 +1219,39 @@ function cuentaPorNombre(ambitoId: number, nombre: string | null | undefined): n
   return r?.id ?? null;
 }
 /** Categoría del ámbito por nombre; si no existe, se crea para no perder lo escrito */
-function categoriaPorNombre(ambitoId: number, nombre: string | null | undefined): number | null {
-  if (!nombre?.trim()) return null;
+/** Una categoría que no existe: las categorías solo se crean en Categorías (Ajustes) */
+export class CategoriaDesconocidaError extends Error {
+  constructor(public nombre: string, public validas: string[], prefijo = `La categoría «${nombre}» no existe`) {
+    super(`${prefijo}. Categorías: ${validas.join(', ') || 'ninguna'}`);
+    this.name = 'CategoriaDesconocidaError';
+  }
+}
+
+/** Nombres de las categorías del ámbito (sin las ocultas) */
+export function nombresCategorias(ambitoId: number): string[] {
+  return (getDb().prepare('SELECT nombre FROM categorias WHERE ambito_id = ? AND oculta = 0 ORDER BY nombre').all(ambitoId) as { nombre: string }[]).map(c => c.nombre);
+}
+
+/** Id de la categoría por su nombre (sin distinguir mayúsculas), o undefined si no existe */
+function buscarCategoria(ambitoId: number, nombre: string): number | undefined {
   const db = getDb();
   const r = (db.prepare('SELECT id FROM categorias WHERE ambito_id = ? AND nombre = ?').get(ambitoId, nombre.trim())
     ?? db.prepare('SELECT id FROM categorias WHERE ambito_id = ? AND lower(nombre) = lower(?)').get(ambitoId, nombre.trim())) as { id: number } | undefined;
-  if (r) return r.id;
-  return Number(db.prepare('INSERT INTO categorias (ambito_id, nombre, color, icono) VALUES (?, ?, ?, ?)')
-    .run(ambitoId, nombre.trim(), '#94a3b8', sugerirIcono(nombre.trim())).lastInsertRowid);
+  return r?.id;
+}
+
+/** Id de la categoría por su nombre; si no existe, CategoriaDesconocidaError con las válidas (no se crea) */
+function categoriaPorNombre(ambitoId: number, nombre: string | null | undefined): number | null {
+  if (!nombre?.trim()) return null;
+  const id = buscarCategoria(ambitoId, nombre);
+  if (id == null) throw new CategoriaDesconocidaError(nombre.trim(), nombresCategorias(ambitoId));
+  return id;
+}
+
+/** Las categorías del sistema (Luz, Agua) que usan los registros: esas sí se crean si faltan */
+function categoriaSistema(ambitoId: number, nombre: string): number {
+  return buscarCategoria(ambitoId, nombre) ?? Number(getDb().prepare('INSERT INTO categorias (ambito_id, nombre, color, icono) VALUES (?, ?, ?, ?)')
+    .run(ambitoId, nombre, '#94a3b8', sugerirIcono(nombre)).lastInsertRowid);
 }
 
 // ── Movimientos (gastos, ingresos y traspasos de los dos ámbitos) ─────────────
@@ -1359,18 +1384,22 @@ function propagarEnlace(id: number, cambios: Record<string, unknown>): void {
     // El gasto del Hogar pagado por mí lleva el concepto y la categoría del de Personal
     if (otro !== g.raiz && o.tipo === 'gasto' && id === g.raiz) {
       if ('concepto' in cambios) set.concepto = cambios.concepto;
-      if ('categoria_id' in cambios) set.categoria_id = categoriaEquivalente(o.ambito_id, cambios.categoria_id as number | null);
+      // Si el Hogar no tiene esa categoría, el gasto del Hogar conserva la suya
+      if ('categoria_id' in cambios) {
+        const eq = categoriaEquivalente(o.ambito_id, cambios.categoria_id as number | null);
+        if (eq !== undefined) set.categoria_id = eq;
+      }
     }
     const ks = Object.keys(set);
     if (ks.length) db.prepare(`UPDATE movimientos SET ${ks.map(k => `${k} = ?`).join(', ')} WHERE id = ?`).run(...ks.map(k => set[k] as never), otro);
   }
 }
 
-/** La categoría con el mismo nombre en otro ámbito (se crea si no existe) */
-function categoriaEquivalente(ambitoId: number, categoriaId: number | null): number | null {
+/** La categoría con el mismo nombre en otro ámbito; undefined si allí no existe (no se crea) */
+function categoriaEquivalente(ambitoId: number, categoriaId: number | null): number | null | undefined {
   if (categoriaId == null) return null;
   const c = getDb().prepare('SELECT nombre FROM categorias WHERE id = ?').get(categoriaId) as { nombre: string } | undefined;
-  return c ? categoriaPorNombre(ambitoId, c.nombre) : null;
+  return c ? buscarCategoria(ambitoId, c.nombre) : null;
 }
 
 /** Mensaje de error si algún movimiento enlazado con este está en un mes bloqueado (con mesNuevo: o si lo estaría el mes al que pasa) */
@@ -1405,7 +1434,9 @@ export function miembroQueEnlaza(userId: number): Miembro | string {
  * Enlaza un gasto de Personal con el Hogar (o lo vuelve a enlazar con otro tipo): crea sus gemelos en el mes del Hogar con el mismo año y número.
  * Devuelve un mensaje de error, o null si se ha hecho.
  */
-export function enlazarConHogar(userId: number, personalId: number, tipo: TipoEnlace): string | null {
+export function enlazarConHogar(userId: number, personalId: number, tipo: TipoEnlace,
+  /** Pagado por mí: la categoría del Hogar, si no se quiere (o no existe allí) la del mismo nombre */
+  categoriaHogar?: string | null): string | null {
   const miembro = miembroQueEnlaza(userId);
   if (typeof miembro === 'string') return miembro;
   const db = getDb();
@@ -1416,6 +1447,21 @@ export function enlazarConHogar(userId: number, personalId: number, tipo: TipoEn
   const hogar = idAmbito(HOGAR);
   const mesHogar = mesEquivalente(hogar, p.mes_id);
   if (isMesBloqueado(mesHogar, HOGAR)) return `${getNombreMes(p.mes, p.anio)} está bloqueado en el Hogar`;
+  let catHogar: number | null = null;
+  if (tipo === 'pagado_por_mi') {
+    if (categoriaHogar?.trim()) {
+      const id = buscarCategoria(hogar, categoriaHogar);
+      if (id == null) return new CategoriaDesconocidaError(categoriaHogar.trim(), nombresCategorias(hogar), `El Hogar no tiene la categoría «${categoriaHogar.trim()}»`).message;
+      catHogar = id;
+    } else {
+      const eq = categoriaEquivalente(hogar, p.categoria_id ?? null);
+      if (eq === undefined) {
+        const nombre = (db.prepare('SELECT nombre FROM categorias WHERE id = ?').get(p.categoria_id) as { nombre: string }).nombre;
+        return new CategoriaDesconocidaError(nombre, nombresCategorias(hogar), `El Hogar no tiene la categoría «${nombre}»: elige una del Hogar`).message;
+      }
+      catHogar = eq;
+    }
+  }
   return db.transaction(() => {
     const g = grupoEnlace(personalId);
     if (g) for (const x of g.gemelos) db.prepare('DELETE FROM movimientos WHERE id = ?').run(x);
@@ -1428,7 +1474,7 @@ export function enlazarConHogar(userId: number, personalId: number, tipo: TipoEn
       primero = aportacion(getCuentaPrincipal(HOGAR)?.id ?? null);
     } else {
       // Pagado por mí: el gasto es del Hogar, pero el dinero no sale de ninguna de sus cuentas (y la aportación tampoco entra en ellas)
-      primero = insertarMovimiento(hogar, { ...comun, tipo: 'gasto', concepto: p.concepto, categoria_id: categoriaEquivalente(hogar, p.categoria_id ?? null), cuenta_id: null });
+      primero = insertarMovimiento(hogar, { ...comun, tipo: 'gasto', concepto: p.concepto, categoria_id: catHogar, cuenta_id: null });
       aportacion(null);
     }
     db.prepare('UPDATE movimientos SET enlace_id = ?, enlace_tipo = ? WHERE id = ?').run(primero, tipo, personalId);
@@ -2056,7 +2102,7 @@ export function sincronizarRegistro(tipo: RegistroTipo, registroId: number): Est
 
     const amb = idAmbito(HOGAR);
     const catSistema = categoriaDeRegistro(tipo);
-    const catSistemaId = catSistema ? categoriaPorNombre(amb, catSistema) : null;
+    const catSistemaId = catSistema ? categoriaSistema(amb, catSistema) : null;
     let gastoId = 0;
     let creado = false;
     const bloqueado = enMesDesbloqueado(mesObj.id, () => {
@@ -2366,6 +2412,52 @@ export function updateCategoria(a: Ambito, id: number, nombre: string, color: st
   return ok;
 }
 /** Lo apuntado con ella queda sin categoría; las del sistema (Luz, Agua) no se borran */
+export interface ResultadoFusion { movimientos: number; presupuestos: number; reglas: number; plan: number }
+
+/**
+ * Fusiona una categoría con otra del mismo ámbito: sus movimientos, presupuestos (sumando si coinciden mes y año),
+ * reglas y Previsto pasan a la otra, y se borra. Todo o nada, comprobando que no se pierde ningún importe.
+ */
+export function fusionarCategoria(a: Ambito, origenId: number, destinoId: number): ResultadoFusion | string {
+  const db = getDb();
+  const amb = idAmbito(a);
+  if (origenId === destinoId) return 'Elige otra categoría';
+  const cat = (id: number) => db.prepare('SELECT id, nombre, sistema FROM categorias WHERE id = ? AND ambito_id = ?').get(id, amb) as { id: number; nombre: string; sistema: string | null } | undefined;
+  const origen = cat(origenId), destino = cat(destinoId);
+  if (!origen || !destino) return 'Categoría no encontrada';
+  if (origen.sistema) return `«${origen.nombre}» es del sistema: no se puede fusionar`;
+  const totales = () => ({
+    mov: db.prepare('SELECT COUNT(*) AS n, ROUND(COALESCE(SUM(importe), 0), 2) AS s FROM movimientos WHERE ambito_id = ? AND categoria_id IN (?, ?)').get(amb, origenId, destinoId),
+    pre: (db.prepare('SELECT ROUND(COALESCE(SUM(importe), 0), 2) AS s FROM presupuestos WHERE ambito_id = ? AND categoria_id IN (?, ?)').get(amb, origenId, destinoId) as { s: number }).s,
+  });
+  try {
+    return db.transaction(() => {
+      const antes = totales();
+      const r: ResultadoFusion = {
+        movimientos: db.prepare('UPDATE movimientos SET categoria_id = ? WHERE ambito_id = ? AND categoria_id = ?').run(destinoId, amb, origenId).changes,
+        presupuestos: 0,
+        reglas: db.prepare('UPDATE reglas SET categoria_id = ? WHERE ambito_id = ? AND categoria_id = ?').run(destinoId, amb, origenId).changes,
+        plan: db.prepare('UPDATE plan SET categoria_id = ? WHERE ambito_id = ? AND categoria_id = ?').run(destinoId, amb, origenId).changes,
+      };
+      db.prepare('UPDATE plan_auto SET categoria_id = ? WHERE ambito_id = ? AND categoria_id = ?').run(destinoId, amb, origenId);
+      for (const p of db.prepare('SELECT id, anio, mes, importe FROM presupuestos WHERE ambito_id = ? AND categoria_id = ?').all(amb, origenId) as { id: number; anio: number; mes: number; importe: number | null }[]) {
+        const ya = db.prepare('SELECT id, importe FROM presupuestos WHERE ambito_id = ? AND anio = ? AND mes = ? AND categoria_id = ?').get(amb, p.anio, p.mes, destinoId) as { id: number; importe: number | null } | undefined;
+        if (ya) {
+          if (p.importe != null) db.prepare('UPDATE presupuestos SET importe = ? WHERE id = ?').run(Math.round(((ya.importe ?? 0) + p.importe) * 100) / 100, ya.id);
+          db.prepare('DELETE FROM presupuestos WHERE id = ?').run(p.id);
+        } else db.prepare('UPDATE presupuestos SET categoria_id = ? WHERE id = ?').run(destinoId, p.id);
+        r.presupuestos++;
+      }
+      db.prepare('DELETE FROM categorias WHERE id = ? AND ambito_id = ?').run(origenId, amb);
+      const despues = totales();
+      if (JSON.stringify(antes) !== JSON.stringify(despues)) throw new Error('Los totales no cuadran después de fusionar: no se ha cambiado nada');
+      return r;
+    })();
+  } catch (e) {
+    return e instanceof Error ? e.message : 'No se pudo fusionar';
+  }
+}
+
 export function deleteCategoria(a: Ambito, id: number): boolean {
   return getDb().prepare('DELETE FROM categorias WHERE id = ? AND ambito_id = ? AND sistema IS NULL').run(id, idAmbito(a)).changes > 0;
 }

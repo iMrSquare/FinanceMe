@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireEditor, requireHogar } from '@/lib/auth';
 import { getHogarRecurrentes, createHogarRecurrente } from '@/lib/db';
 import { parseRecurrenteBody } from '@/lib/recurrentes';
+import { conBloqueo } from '@/lib/conBloqueo';
 
 export async function GET() {
   const auth = await requireHogar();
@@ -9,7 +10,7 @@ export async function GET() {
   return NextResponse.json(getHogarRecurrentes());
 }
 
-export async function POST(request: NextRequest) {
+async function manejarPOST(request: NextRequest) {
   const auth = await requireEditor();
   if (auth instanceof NextResponse) return auth;
   const data = parseRecurrenteBody(await request.json());
@@ -17,3 +18,5 @@ export async function POST(request: NextRequest) {
   createHogarRecurrente(data);
   return NextResponse.json({ ok: true }, { status: 201 });
 }
+
+export const POST = conBloqueo(manejarPOST);

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getFijos, createFijo } from '@/lib/db';
 import { requireEditor, requireHogar } from '@/lib/auth';
+import { conBloqueo } from '@/lib/conBloqueo';
 
 export async function GET(req: Request) {
   const auth = await requireHogar();
@@ -11,7 +12,7 @@ export async function GET(req: Request) {
   return NextResponse.json(getFijos(tipo));
 }
 
-export async function POST(req: Request) {
+async function manejarPOST(req: Request) {
   const auth = await requireEditor();
   if (auth instanceof NextResponse) return auth;
   const { tipo, gasto, categoria, banco, importe, comentario, cobro, vencimiento } = await req.json();
@@ -19,3 +20,5 @@ export async function POST(req: Request) {
   const fijo = createFijo(tipo, gasto, categoria ?? null, banco ?? null, Number(importe) || 0, comentario ?? null, cobro ?? null, vencimiento ?? null);
   return NextResponse.json(fijo, { status: 201 });
 }
+
+export const POST = conBloqueo(manejarPOST);

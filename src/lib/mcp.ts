@@ -5,7 +5,7 @@ import {
   createMovimiento, updateMovimiento, deleteMovimiento, getMovimiento, getMovimientosHucha, setMovimientoHecho, getHucha, isMesBloqueado,
   isHogarActivated, getNombreMes, getHogarRecurrentes, getPersonalSuscripciones, type Ambito, type DbUser,
   idAmbito, idCategoria, idCuenta, insertarMovimiento, actualizarMovimiento, borrarMovimiento, miembroDeConcepto,
-  enlazarConHogar, desenlazarDeHogar, miembroQueEnlaza, bloqueoEnlace, mesDeFechaAmbito, MesBloqueadoError,
+  enlazarConHogar, desenlazarDeHogar, miembroQueEnlaza, bloqueoEnlace, mesDeFechaAmbito, MesBloqueadoError, CategoriaDesconocidaError,
 } from './db';
 import { leerEnlace, TEXTO_ENLACE } from './enlaces';
 import { getResumenCuentas, getCuentaDetalle, validarTransferencia, createTransferencia } from './cuentas';
@@ -55,6 +55,7 @@ interface Herramienta {
 
 interface Contexto { user: DbUser; permiso: Permiso }
 
+const CATEGORIA_HOGAR = { type: 'string', description: 'Con «pagado_por_mi»: la categoría del gasto en el Hogar, si no es la del mismo nombre (o el Hogar no la tiene)' };
 const ENLACE = {
   type: 'string', enum: ['aportacion', 'pagado_por_mi'],
   description: 'Solo en Personal. «aportacion»: es dinero que aportas al Hogar (crea allí tu ingreso). «pagado_por_mi»: pagas un gasto del Hogar desde tu cuenta (crea allí el gasto y tu aportación). Cambiar o borrar el gasto cambia también lo del Hogar.',
@@ -223,6 +224,7 @@ const HERRAMIENTAS: Herramienta[] = [
         comentario: { type: 'string' },
         cobrado: { type: 'boolean', description: 'Si el cargo ya ha llegado al banco. Por defecto, sí.' },
         enlace: ENLACE,
+        categoria_hogar: CATEGORIA_HOGAR,
       },
     },
     run: anadirGasto,
@@ -291,6 +293,7 @@ const HERRAMIENTAS: Herramienta[] = [
         comentario: { type: 'string' },
         cobrado: { type: 'boolean', description: 'Si el cargo ya ha llegado al banco' },
         enlace: { ...ENLACE, type: ['string', 'null'], enum: ['aportacion', 'pagado_por_mi', null], description: `${ENLACE.description} null quita el enlace (y borra lo del Hogar).` },
+        categoria_hogar: CATEGORIA_HOGAR,
       },
     },
     run: editarGasto,
@@ -746,7 +749,7 @@ function anadirGasto(args: Args, ctx: Contexto) {
   if (enlace) { const m = miembroQueEnlaza(ctx.user.id); if (typeof m === 'string') fallo(m); }
   const id = getDb().transaction(() => {
     const nuevo = apuntar(a, 'gasto', { mesId, concepto, importe, fecha, categoria, cuenta: banco, comentario, cobrado: args.cobrado !== false });
-    const error = enlace ? enlazarConHogar(ctx.user.id, nuevo, enlace) : null;
+    const error = enlace ? enlazarConHogar(ctx.user.id, nuevo, enlace, texto(args.categoria_hogar)) : null;
     if (error) fallo(error);
     return nuevo;
   })();
@@ -861,7 +864,7 @@ function editarGasto(args: Args, ctx: Contexto) {
     if (enlace === false) fallo('enlace debe ser «aportacion», «pagado_por_mi» o null');
     if (a == null) fallo('El enlace se pone en un gasto de Personal');
     if (enlace === null) desenlazarDeHogar(ctx.user.id, id!);
-    else if (enlace) { const error = enlazarConHogar(ctx.user.id, id!, enlace); if (error) fallo(error); }
+    else if (enlace) { const error = enlazarConHogar(ctx.user.id, id!, enlace, texto(args.categoria_hogar)); if (error) fallo(error); }
   }
   const donde = mesDeLinea(id!);
   return { ok: true, gasto: { id, ...nuevo, cobrado: !!nuevo.cobrado }, mensaje: `Gasto «${nuevo.concepto}» cambiado en ${donde} (${lugar})` };
@@ -1294,6 +1297,7 @@ export async function atenderMcp(msg: Peticion, acceso: AccesoIntegracion): Prom
       } catch (e) {
         if (e instanceof ErrorHerramienta) return ok({ isError: true, content: [{ type: 'text', text: e.message }] });
         if (e instanceof MesBloqueadoError) return ok({ isError: true, content: [{ type: 'text', text: `${e.message}. Pide permiso al usuario para desbloquearlo con desbloquear_meses, o usa otra fecha.` }] });
+        if (e instanceof CategoriaDesconocidaError) return ok({ isError: true, content: [{ type: 'text', text: `${e.message}. Las categorías solo se crean en Categorías (Ajustes).` }] });
         console.error('[mcp]', nombre, e);
         return ok({ isError: true, content: [{ type: 'text', text: 'Error interno al ejecutar la herramienta' }] });
       }
