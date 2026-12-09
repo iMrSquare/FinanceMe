@@ -7,7 +7,8 @@ import { lineasRecurrentesMes, REGISTRO_LABEL, type RegistroTipo } from './recur
 import { sugerirIcono } from './categoryIcons';
 import type { SessionUser } from './auth-edge';
 
-const DB_PATH = path.join(process.cwd(), 'data', 'financeme.db');
+// FINANCEME_DB_PATH permite usar otra base de datos (los tests usan una temporal)
+const DB_PATH = process.env.FINANCEME_DB_PATH || path.join(process.cwd(), 'data', 'financeme.db');
 
 function todayIso(): string {
   const d = new Date();
