@@ -20,9 +20,8 @@
 # production
 /build
 
-# Project meta files
+# Project meta files (AGENTS.md lo regenera next dev; CLAUDE.md sí se versiona)
 AGENTS.md
-CLAUDE.md
 
 # misc
 .DS_Store
