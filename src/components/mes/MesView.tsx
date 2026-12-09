@@ -30,6 +30,8 @@ export interface MesGastoRow { id: number; concepto: string; comentario: string 
   /** true si ya tiene el importe real del registro; false si aún es la previsión */
   registro_vinculado?: boolean;
   importe_previsto?: number | null;
+  /** Personal: enlazado con el Hogar */
+  enlace_tipo?: string | null;
 }
 /** banco: la cuenta donde se cobra (Personal); undefined donde no hay cuentas */
 export interface MesIngresoRow { id: number; concepto: string; comentario: string | null; fecha?: string | null; importe: number; banco?: string | null }
@@ -495,6 +497,8 @@ export function SinMeses({ canEdit, texto, onCrear, children }: { canEdit: boole
 
 // ── Formularios ─────────────────────────────────────────────────────────────
 export interface GastoForm { id?: number; concepto: string; importe: string; fecha: string; categoria: string; banco: string; comentario: string;
+  /** Personal: enlace con el Hogar ('' = ninguno) */
+  enlace?: '' | 'aportacion' | 'pagado_por_mi';
   /** El importe lo pone un Registro: no se edita aquí */
   registro?: { tipo: RegistroTipo; href: string } | null }
 export interface IngresoForm { id?: number; concepto: string; importe: string; fecha: string; comentario: string; banco?: string }
@@ -502,6 +506,7 @@ export interface IngresoForm { id?: number; concepto: string; importe: string; f
 const hoyISO = () => new Date().toISOString().split('T')[0];
 export const gastoVacio = (): GastoForm => ({ concepto: '', importe: '', fecha: hoyISO(), categoria: '', banco: '', comentario: '' });
 export const gastoAForm = (g: MesGastoRow): GastoForm => ({ id: g.id, concepto: g.concepto, importe: String(g.importe), fecha: g.fecha?.split('T')[0] ?? '', categoria: g.categoria ?? '', banco: g.banco ?? '', comentario: g.comentario ?? '',
+  enlace: g.enlace_tipo === 'aportacion' || g.enlace_tipo === 'pagado_por_mi' ? g.enlace_tipo : '',
   registro: g.registro_tipo && g.registro_vinculado ? { tipo: g.registro_tipo, href: `/hogar/modulos/registros#sec-${g.registro_tipo}` } : null });
 export const ingresoVacio = (banco = ''): IngresoForm => ({ concepto: '', importe: '', fecha: '', comentario: '', banco });
 export const ingresoAForm = (i: MesIngresoRow): IngresoForm => ({ id: i.id, concepto: i.concepto, importe: String(i.importe), fecha: i.fecha?.split('T')[0] ?? '', comentario: i.comentario ?? '', banco: i.banco ?? '' });
@@ -510,8 +515,10 @@ function Campo({ id, label, children }: { id: string; label: string; children: R
   return <div className="mb-3.5"><label htmlFor={id} className="fm-label">{label}</label>{children}</div>;
 }
 
-export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onSave, saving }: {
+export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onSave, saving, enlaceHogar = false }: {
   form: GastoForm; setForm: (f: GastoForm) => void; categorias: Opcion[]; bancos: Opcion[]; onClose: () => void; onSave: () => void; saving: boolean;
+  /** Personal: se puede enlazar con el Hogar (miembro con permiso de editar) */
+  enlaceHogar?: boolean;
 }) {
   const set = (k: keyof GastoForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
   const valido = form.concepto.trim() && form.importe !== '';
@@ -543,6 +550,20 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
           </Campo>
         </div>
         <Campo id="g-coment" label="Comentario"><input id="g-coment" className="fm-input" value={form.comentario} onChange={set('comentario')} placeholder="Opcional" /></Campo>
+        {enlaceHogar && (
+          <Campo id="g-enlace" label="Hogar">
+            <select id="g-enlace" className="fm-input" value={form.enlace ?? ''} onChange={set('enlace')} aria-describedby="g-enlace-ayuda">
+              <option value="">No es del Hogar</option>
+              <option value="aportacion">Aportación al Hogar</option>
+              <option value="pagado_por_mi">Pagado por mí para el Hogar</option>
+            </select>
+            <p id="g-enlace-ayuda" className="text-[12px] mt-1" style={{ color: 'var(--text-muted)' }}>
+              {form.enlace === 'aportacion' ? 'Aparece en el Hogar como tu aportación. Si lo cambias o lo borras, cambia allí también.'
+                : form.enlace === 'pagado_por_mi' ? 'Aparece en el Hogar como gasto y como tu aportación, sin tocar sus cuentas.'
+                : 'Si es dinero para la casa, apúntalo aquí una vez y aparece solo en el Hogar.'}
+            </p>
+          </Campo>
+        )}
         {form.registro && (
           <p id="g-importe-registro" className="text-[13px] flex items-center gap-2 flex-wrap" style={{ color: 'var(--text-muted)' }}>
             <RegistroBadge tipo={form.registro.tipo} />

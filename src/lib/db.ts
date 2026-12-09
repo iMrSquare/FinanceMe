@@ -1160,9 +1160,20 @@ export function idAmbito(a: Ambito, db: Database.Database = getDb()): number {
   return id;
 }
 
-/** El usuario ya usa Personal (tiene su ámbito) */
+/**
+ * El usuario usa Personal: lo ha empezado (ajuste «activo») o ya tiene cuentas o movimientos.
+ * Abrir una pantalla de Personal crea el ámbito vacío, pero eso no cuenta.
+ */
 export function tienePersonal(userId: number): boolean {
-  return !!getDb().prepare('SELECT 1 FROM ambitos WHERE user_id = ?').get(userId);
+  const am = getDb().prepare('SELECT id, ajustes FROM ambitos WHERE user_id = ?').get(userId) as { id: number; ajustes: string | null } | undefined;
+  if (!am) return false;
+  try { if ((JSON.parse(am.ajustes || '{}') as { activo?: boolean }).activo) return true; } catch { /* ajustes no válidos */ }
+  return !!getDb().prepare('SELECT 1 FROM cuentas WHERE ambito_id = ? UNION ALL SELECT 1 FROM movimientos WHERE ambito_id = ? LIMIT 1').get(am.id, am.id);
+}
+
+/** «Empezar a usar Personal» */
+export function activarPersonal(userId: number): void {
+  setAjusteAmbito({ userId }, 'activo', true);
 }
 
 export interface Miembro { id: number; user_id: number; rol: 'ver' | 'editar'; nombre_visible: string }
@@ -2305,8 +2316,10 @@ export function updateUserModoInicio(id: number, modo: 'personal' | 'hogar'): vo
 }
 
 /** Ruta con la que se abre la aplicación: el modo elegido por el usuario, si tiene acceso a él */
-export function rutaInicio(u: Pick<DbUser, 'role' | 'modo_inicio'>): '/personal' | '/hogar' {
-  return u.modo_inicio === 'hogar' && (u.role === 'admin' || isHogarActivated()) ? '/hogar' : '/personal';
+/** Donde empieza al entrar: el Hogar si lo ha elegido o si aún no usa Personal (y puede ver el Hogar) */
+export function rutaInicio(u: Pick<DbUser, 'id' | 'role' | 'modo_inicio'>): '/personal' | '/hogar' {
+  const hogar = u.role === 'admin' || isHogarActivated();
+  return hogar && (u.modo_inicio === 'hogar' || !tienePersonal(u.id)) ? '/hogar' : '/personal';
 }
 
 export function isHogarActivated(): boolean {

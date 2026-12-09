@@ -4,7 +4,7 @@ import {
   getPersonalMeses, personalMesExists, getPersonalMes,
   getPersonalGastosMes, getPersonalIngresosMes,
   getPersonalCategorias, getPersonalBancos, getPersonalGastos, getPersonalIngresosFijos,
-  getHuchas, getMovimientosMes, getCuentaMeses, getCierrePendiente,
+  getHuchas, getMovimientosMes, getCuentaMeses, getCierrePendiente, miembroQueEnlaza,
 } from '@/lib/db';
 import MesPersonalClient from './MesPersonalClient';
 
@@ -48,6 +48,7 @@ export default async function MesPersonalPage({ params }: Props) {
 
   return (
     <MesPersonalClient
+      enlaceHogar={typeof miembroQueEnlaza(session.id) !== 'string'}
       anio={anio}
       mes={mes}
       mesExists={mesExists}
