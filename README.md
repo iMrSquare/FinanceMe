@@ -159,6 +159,15 @@ La comprobación solo lee la API pública de GitHub. Se desactiva con `UPDATE_CH
 
 > **Si vienes de v1.x:** desde la v0.1.4 las versiones se numeran 0.1.x (v1.2.0 pasó a ser v0.1.3). Una instalación en v1.2.0 no avisará de las nuevas: actualízala a mano una vez con los comandos de arriba.
 
+> **Si vienes de v0.2.x: el modelo único.** La primera vez que arranca, la versión nueva copia los datos de Personal y Hogar a unas tablas comunes y comprueba al céntimo que los saldos y los totales de cada mes salen iguales. Antes guarda `data/financeme-antes-modelo-unico.db`. Si algo no cuadra (por ejemplo, un gasto con una cuenta que ya no existe), no arranca: deja en `data/` el informe `informe-modelo-unico.txt` y la plantilla `decisiones-modelo-unico.json`. Rellena la plantilla y vuelve a arrancar. Puedes probarlo antes sobre una copia, sin escribir nada:
+>
+> ```bash
+> cp data/financeme.db data/financeme.prueba.db
+> npm run migrar -- --dry-run --db data/financeme.prueba.db
+> ```
+>
+> Las tablas antiguas (`personal_*`, `gastos`, `ingresos`, `huchas`…) se quedan en la base de datos, intactas y sin usar, por si hiciera falta volver atrás. Se borrarán en una versión posterior. Las copias JSON de Exportar de versiones anteriores ya no se pueden importar: para recuperar datos antiguos, restaura una copia de la base de datos.
+
 ## 8. Copias de seguridad
 
 El servicio `financeme-backup` del `docker-compose.yml` copia cada día la base de datos en `./backups`, una carpeta aparte de `./data`:

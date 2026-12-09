@@ -1,4 +1,4 @@
-import { getDb, getMes, getOrCreateMes, applyFijosToMes, getPersonalMes, getNombreMes, getCuentas, type Ambito } from './db';
+import { getDb, getMes, getOrCreateMes, applyFijosToMes, getPersonalMes, getNombreMes, getCuentas, idAmbito, type Ambito } from './db';
 import { crearMesPersonalConPrevisto } from './mesesPersonal';
 import { getCortes, getInicioMes, guardarCortes, ingresosFijos, quitarCorte, setInicioMes } from './inicioMes';
 
@@ -34,50 +34,28 @@ function mesDe(a: Ambito, m: MesYM): { id: number; bloqueado: boolean } | null {
   return x ? { id: x.id, bloqueado: !!x.bloqueado } : null;
 }
 
-/** El ingreso con fecha, si es de la cuenta principal (en Hogar, uno sin cuenta también entra en la principal) */
+/** El ingreso con fecha, si es de la cuenta principal */
 function ingreso(a: Ambito, id: number): { concepto: string; fecha: string } | { error: string } {
-  const r = (a
-    ? getDb().prepare('SELECT concepto, fecha, banco FROM personal_ingresos_mes WHERE id = ? AND user_id = ?').get(id, a.userId)
-    : getDb().prepare('SELECT inquilino AS concepto, fecha, banco FROM ingresos WHERE id = ?').get(id)
-  ) as { concepto: string; fecha: string | null; banco: string | null } | undefined;
+  const r = getDb().prepare("SELECT concepto, fecha, cuenta_id FROM movimientos WHERE id = ? AND ambito_id = ? AND tipo = 'ingreso'")
+    .get(id, idAmbito(a)) as { concepto: string; fecha: string | null; cuenta_id: number | null } | undefined;
   if (!r) return { error: 'No se encontró el ingreso' };
   if (!r.fecha) return { error: 'Ese ingreso no tiene fecha: ponle la fecha en que lo cobraste' };
   const principal = getCuentas(a).find(c => c.principal);
   if (!principal) return { error: 'Marca primero cuál es tu cuenta principal' };
-  if (r.banco ? r.banco !== principal.nombre : !!a) return { error: `Solo un ingreso de la cuenta principal (${principal.nombre}) puede iniciar el mes` };
+  if (r.cuenta_id !== principal.id) return { error: `Solo un ingreso de la cuenta principal (${principal.nombre}) puede iniciar el mes` };
   return { concepto: r.concepto, fecha: r.fecha.slice(0, 10) };
 }
 
-type FilaGasto = { id: number; concepto: string; importe: number; fecha: string; categoria: string | null; banco: string | null; registro_id?: number | null };
-type FilaIngreso = { id: number; concepto: string; importe: number; fecha: string; banco: string | null };
-type FilaHucha = { id: number; hucha_id: number; importe: number; fecha: string; cuenta_id: number | null };
+type Fila = { id: number; tipo: 'gasto' | 'ingreso' | 'traspaso'; concepto: string; importe: number; fecha: string; categoria_id: number | null;
+  cuenta_id: number | null; contracuenta_id: number | null; registro_id: number | null };
 
-/** Lo que pasaría al mes siguiente: del mes natural de la fecha, desde ese día */
-function filas(a: Ambito, origen: MesYM, fecha: string): { gastos: FilaGasto[]; ingresos: FilaIngreso[]; huchas: FilaHucha[] } {
-  const db = getDb();
-  if (a) {
-    return {
-      gastos: db.prepare(`SELECT id, concepto, importe, fecha, categoria, banco FROM personal_gastos_mes
-        WHERE user_id = ? AND anio = ? AND mes = ? AND cobrado = 1 AND fecha IS NOT NULL AND substr(fecha, 1, 10) >= ?`)
-        .all(a.userId, origen.anio, origen.mes, fecha) as FilaGasto[],
-      ingresos: db.prepare(`SELECT id, concepto, importe, fecha, banco FROM personal_ingresos_mes
-        WHERE user_id = ? AND anio = ? AND mes = ? AND fecha IS NOT NULL AND substr(fecha, 1, 10) >= ?`)
-        .all(a.userId, origen.anio, origen.mes, fecha) as FilaIngreso[],
-      huchas: db.prepare(`SELECT mv.id, mv.hucha_id, mv.importe, mv.fecha, mv.cuenta_id FROM personal_hucha_movimientos mv JOIN personal_meses m ON m.id = mv.mes_id
-        WHERE m.user_id = ? AND m.anio = ? AND m.mes = ? AND mv.hecho = 1 AND mv.fecha IS NOT NULL AND substr(mv.fecha, 1, 10) >= ?`)
-        .all(a.userId, origen.anio, origen.mes, fecha) as FilaHucha[],
-    };
-  }
+/** Lo que pasaría al mes siguiente: del mes natural de la fecha, desde ese día (gastos cobrados, ingresos y aportaciones hechas) */
+function filas(a: Ambito, origen: MesYM, fecha: string): { gastos: Fila[]; ingresos: Fila[]; huchas: Fila[] } {
   const m = mesDe(a, origen);
   if (!m) return { gastos: [], ingresos: [], huchas: [] };
-  return {
-    gastos: db.prepare(`SELECT id, gasto AS concepto, importe, fecha, categoria, banco, registro_id FROM gastos
-      WHERE mes_id = ? AND cobrado = 1 AND fecha IS NOT NULL AND substr(fecha, 1, 10) >= ?`).all(m.id, fecha) as FilaGasto[],
-    ingresos: db.prepare(`SELECT id, inquilino AS concepto, aportacion AS importe, fecha, banco FROM ingresos
-      WHERE mes_id = ? AND fecha IS NOT NULL AND substr(fecha, 1, 10) >= ?`).all(m.id, fecha) as FilaIngreso[],
-    huchas: db.prepare(`SELECT id, hucha_id, importe, fecha, cuenta_id FROM hucha_movimientos
-      WHERE mes_id = ? AND hecho = 1 AND fecha IS NOT NULL AND substr(fecha, 1, 10) >= ?`).all(m.id, fecha) as FilaHucha[],
-  };
+  const todas = getDb().prepare(`SELECT id, tipo, concepto, importe, fecha, categoria_id, cuenta_id, contracuenta_id, registro_id FROM movimientos
+    WHERE mes_id = ? AND fecha IS NOT NULL AND substr(fecha, 1, 10) >= ? AND (tipo = 'ingreso' OR realizado = 1)`).all(m.id, fecha) as Fila[];
+  return { gastos: todas.filter(f => f.tipo === 'gasto'), ingresos: todas.filter(f => f.tipo === 'ingreso'), huchas: todas.filter(f => f.tipo === 'traspaso') };
 }
 
 /** Crea el mes con su Previsto si no existe; devuelve su id */
@@ -119,52 +97,36 @@ export function marcarInicioMes(a: Ambito, ingresoId: number): { movidos: number
   db.transaction(() => {
     const destinoId = crearConPrevisto(a, d);
     const f = filas(a, origen, plan.fecha);
+    const pasar = db.prepare('UPDATE movimientos SET mes_id = ? WHERE id = ?');
+    const borrar = db.prepare('DELETE FROM movimientos WHERE id = ?');
     for (const g of f.gastos) {
-      // Una línea del Previsto pendiente con el mismo concepto se completa con el gasto real
-      const prev = (a
-        ? db.prepare('SELECT id FROM personal_gastos_mes WHERE user_id = ? AND anio = ? AND mes = ? AND cobrado = 0 AND lower(concepto) = lower(?) LIMIT 1').get(a.userId, d.anio, d.mes, g.concepto)
-        // Las líneas de luz y agua toman el importe de su Registro: no se completan aquí
-        : g.registro_id == null
-          ? db.prepare('SELECT id FROM gastos WHERE mes_id = ? AND cobrado = 0 AND registro_id IS NULL AND lower(gasto) = lower(?) LIMIT 1').get(destinoId, g.concepto)
-          : undefined
-      ) as { id: number } | undefined;
-      const t = a ? 'personal_gastos_mes' : 'gastos';
+      // Una línea del Previsto pendiente con el mismo concepto se completa con el gasto real.
+      // Las líneas de luz y agua toman el importe de su Registro: no se completan aquí
+      const prev = g.registro_id == null
+        ? db.prepare("SELECT id FROM movimientos WHERE mes_id = ? AND tipo = 'gasto' AND realizado = 0 AND registro_id IS NULL AND lower(concepto) = lower(?) LIMIT 1").get(destinoId, g.concepto) as { id: number } | undefined
+        : undefined;
       if (prev) {
-        db.prepare(`UPDATE ${t} SET importe = ?, fecha = ?, cobrado = 1, banco = COALESCE(?, banco), categoria = COALESCE(categoria, ?) WHERE id = ?`)
-          .run(g.importe, g.fecha, g.banco, g.categoria, prev.id);
-        db.prepare(`DELETE FROM ${t} WHERE id = ?`).run(g.id);
-      } else if (a) {
-        db.prepare('UPDATE personal_gastos_mes SET anio = ?, mes = ? WHERE id = ?').run(d.anio, d.mes, g.id);
-      } else {
-        db.prepare('UPDATE gastos SET mes_id = ? WHERE id = ?').run(destinoId, g.id);
-      }
+        db.prepare('UPDATE movimientos SET importe = ?, fecha = ?, realizado = 1, cuenta_id = COALESCE(?, cuenta_id), categoria_id = COALESCE(categoria_id, ?) WHERE id = ?')
+          .run(g.importe, g.fecha, g.cuenta_id, g.categoria_id, prev.id);
+        borrar.run(g.id);
+      } else pasar.run(destinoId, g.id);
       movidos++;
     }
     for (const i of f.ingresos) {
-      const prev = (a
-        ? db.prepare('SELECT id FROM personal_ingresos_mes WHERE user_id = ? AND anio = ? AND mes = ? AND fecha IS NULL AND lower(concepto) = lower(?) LIMIT 1').get(a.userId, d.anio, d.mes, i.concepto)
-        : db.prepare('SELECT id FROM ingresos WHERE mes_id = ? AND fecha IS NULL AND lower(inquilino) = lower(?) LIMIT 1').get(destinoId, i.concepto)
-      ) as { id: number } | undefined;
+      const prev = db.prepare("SELECT id FROM movimientos WHERE mes_id = ? AND tipo = 'ingreso' AND fecha IS NULL AND lower(concepto) = lower(?) LIMIT 1").get(destinoId, i.concepto) as { id: number } | undefined;
       if (prev) {
-        if (a) db.prepare('UPDATE personal_ingresos_mes SET importe = ?, fecha = ?, banco = COALESCE(?, banco) WHERE id = ?').run(i.importe, i.fecha, i.banco, prev.id);
-        else db.prepare('UPDATE ingresos SET aportacion = ?, fecha = ?, banco = COALESCE(?, banco) WHERE id = ?').run(i.importe, i.fecha, i.banco, prev.id);
-        db.prepare(`DELETE FROM ${a ? 'personal_ingresos_mes' : 'ingresos'} WHERE id = ?`).run(i.id);
-      } else if (a) {
-        db.prepare('UPDATE personal_ingresos_mes SET anio = ?, mes = ? WHERE id = ?').run(d.anio, d.mes, i.id);
-      } else {
-        db.prepare('UPDATE ingresos SET mes_id = ? WHERE id = ?').run(destinoId, i.id);
-      }
+        db.prepare('UPDATE movimientos SET importe = ?, fecha = ?, cuenta_id = COALESCE(?, cuenta_id) WHERE id = ?').run(i.importe, i.fecha, i.cuenta_id, prev.id);
+        borrar.run(i.id);
+      } else pasar.run(destinoId, i.id);
       movidos++;
     }
-    const tH = a ? 'personal_hucha_movimientos' : 'hucha_movimientos';
     for (const h of f.huchas) {
-      const prev = db.prepare(`SELECT id FROM ${tH} WHERE mes_id = ? AND hucha_id = ? AND hecho = 0 LIMIT 1`).get(destinoId, h.hucha_id) as { id: number } | undefined;
+      // La aportación prevista a la misma hucha se da por hecha con la real
+      const prev = db.prepare("SELECT id FROM movimientos WHERE mes_id = ? AND tipo = 'traspaso' AND realizado = 0 AND contracuenta_id IS ? LIMIT 1").get(destinoId, h.contracuenta_id) as { id: number } | undefined;
       if (prev) {
-        db.prepare(`UPDATE ${tH} SET importe = ?, fecha = ?, hecho = 1, cuenta_id = COALESCE(?, cuenta_id) WHERE id = ?`).run(h.importe, h.fecha, h.cuenta_id, prev.id);
-        db.prepare(`DELETE FROM ${tH} WHERE id = ?`).run(h.id);
-      } else {
-        db.prepare(`UPDATE ${tH} SET mes_id = ? WHERE id = ?`).run(destinoId, h.id);
-      }
+        db.prepare('UPDATE movimientos SET importe = ?, fecha = ?, realizado = 1, cuenta_id = COALESCE(?, cuenta_id) WHERE id = ?').run(h.importe, h.fecha, h.cuenta_id, prev.id);
+        borrar.run(h.id);
+      } else pasar.run(destinoId, h.id);
       movidos++;
     }
     // El cobro queda como inicio del mes, también para importar extractos de otras cuentas
@@ -177,10 +139,7 @@ export function marcarInicioMes(a: Ambito, ingresoId: number): { movidos: number
 
 /** Deja de usar ese ingreso como inicio del mes (no devuelve nada al mes anterior) */
 export function desmarcarInicioMes(a: Ambito, ingresoId: number): boolean {
-  const r = (a
-    ? getDb().prepare('SELECT fecha FROM personal_ingresos_mes WHERE id = ? AND user_id = ?').get(ingresoId, a.userId)
-    : getDb().prepare('SELECT fecha FROM ingresos WHERE id = ?').get(ingresoId)
-  ) as { fecha: string | null } | undefined;
+  const r = getDb().prepare("SELECT fecha FROM movimientos WHERE id = ? AND ambito_id = ? AND tipo = 'ingreso'").get(ingresoId, idAmbito(a)) as { fecha: string | null } | undefined;
   if (!r?.fecha) return false;
   const fecha = r.fecha.slice(0, 10), mes = fecha.slice(0, 7);
   if (getCortes(a)[mes] !== fecha) return false;

@@ -1,7 +1,8 @@
 import {
-  getDb, getHuchas, getMovimientosMes, getGastos, getIngresos, getPrestamos,
+  getDb, getHuchas, getMovimientosMes, getGastos, getIngresos,
   getPersonalGastosMes, getPersonalIngresosMes, getCuentas, getMes, getPersonalMes, getOrCreateMes, applyFijosToMes,
-  mesDelAmbito, isMesBloqueado, type Ambito,
+  mesDelAmbito, isMesBloqueado, idAmbito, idCategoria, createGasto, createIngreso, createPersonalGastoMes, createPersonalIngresoMes,
+  createMovimiento, getMovimiento, updateMovimiento, insertarMovimiento, actualizarMovimiento, type Ambito,
 } from './db';
 import { crearMesPersonalConPrevisto } from './mesesPersonal';
 import { asignarMeses } from './inicioMes';
@@ -56,36 +57,46 @@ const palabras = (s: string) => new Set(norm(s).replace(/[^a-z]+/g, ' ').split('
 const VACIAS = new Set(['pago', 'tarjeta', 'compra', 'comercio', 'recibo', 'transferencia', 'recibida', 'realizada', 'adeudo', 'directo', 'sepa', 'cargo', 'abono', 'traspaso']);
 const centimos = (n: number) => Math.round(n * 100);
 
+// Las reglas se guardan en la tabla `reglas` del modelo único: un paso a una hucha o una transferencia es un traspaso
+// hacia la otra cuenta (una hucha es una cuenta de ahorro). Aquí se les da la forma del asistente.
+type FilaRegla = { clave: string; accion: string; concepto: string | null; categoria: string | null; cuenta_id: number | null; cuenta_tipo: string | null; updated_at: string | null };
+const SELECT_REGLAS = `SELECT r.clave, r.accion, r.concepto, c.nombre AS categoria, r.cuenta_id, cu.tipo AS cuenta_tipo, r.updated_at
+  FROM reglas r LEFT JOIN categorias c ON c.id = r.categoria_id LEFT JOIN cuentas cu ON cu.id = r.cuenta_id WHERE r.ambito_id = ?`;
+function aRegla(f: FilaRegla): Regla & { clave: string; updated_at: string | null } {
+  const hucha = f.accion === 'traspaso' && f.cuenta_tipo === 'ahorro';
+  const accion = (f.accion === 'traspaso' ? (hucha ? 'hucha' : 'transferencia') : f.accion) as Regla['accion'];
+  return { clave: f.clave, accion, concepto: f.concepto, categoria: f.categoria, hucha_id: hucha ? f.cuenta_id : null,
+    cuenta_id: hucha ? null : f.cuenta_id, updated_at: f.updated_at };
+}
+
 function getReglas(a: Ambito): Map<string, Regla> {
-  const filas = getDb().prepare('SELECT clave, accion, concepto, categoria, hucha_id, cuenta_id FROM import_reglas WHERE COALESCE(user_id, 0) = ?')
-    .all(a ? a.userId : 0) as (Regla & { clave: string })[];
-  return new Map(filas.map(f => [f.clave, f]));
+  const filas = getDb().prepare(SELECT_REGLAS).all(idAmbito(a)) as FilaRegla[];
+  return new Map(filas.map(f => [f.clave, aRegla(f)]));
 }
 
 /** Las reglas aprendidas al importar, con su clave (el texto del banco normalizado) */
 export function listarReglas(a: Ambito): (Regla & { clave: string; updated_at: string | null })[] {
-  return getDb().prepare('SELECT clave, accion, concepto, categoria, hucha_id, cuenta_id, updated_at FROM import_reglas WHERE COALESCE(user_id, 0) = ? ORDER BY clave')
-    .all(a ? a.userId : 0) as (Regla & { clave: string; updated_at: string | null })[];
+  return (getDb().prepare(`${SELECT_REGLAS} ORDER BY r.clave`).all(idAmbito(a)) as FilaRegla[]).map(aRegla);
 }
 
 /** Olvida una regla; false si no existía */
 export function borrarRegla(a: Ambito, clave: string): boolean {
-  return getDb().prepare('DELETE FROM import_reglas WHERE COALESCE(user_id, 0) = ? AND clave = ?').run(a ? a.userId : 0, clave).changes > 0;
+  return getDb().prepare('DELETE FROM reglas WHERE ambito_id = ? AND clave = ?').run(idAmbito(a), clave).changes > 0;
 }
 
 export function guardarRegla(a: Ambito, clave: string, r: Regla): void {
-  const db = getDb();
-  db.prepare('DELETE FROM import_reglas WHERE COALESCE(user_id, 0) = ? AND clave = ?').run(a ? a.userId : 0, clave);
-  db.prepare('INSERT INTO import_reglas (user_id, clave, accion, concepto, categoria, hucha_id, cuenta_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(a ? a.userId : null, clave, r.accion, r.concepto, r.categoria, r.hucha_id, r.cuenta_id);
+  const traspaso = r.accion === 'hucha' || r.accion === 'transferencia';
+  getDb().prepare(`INSERT INTO reglas (ambito_id, clave, accion, concepto, categoria_id, cuenta_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(ambito_id, clave) DO UPDATE SET accion = excluded.accion, concepto = excluded.concepto, categoria_id = excluded.categoria_id,
+      cuenta_id = excluded.cuenta_id, updated_at = excluded.updated_at`)
+    .run(idAmbito(a), clave, traspaso ? 'traspaso' : r.accion, r.concepto, idCategoria(a, r.categoria),
+      r.accion === 'hucha' ? r.hucha_id : r.accion === 'transferencia' ? r.cuenta_id : null);
 }
 
 /** Categoría con la que se apuntó por última vez un gasto con el mismo concepto */
 function categoriaAnterior(a: Ambito, concepto: string): string | null {
-  const sql = a
-    ? 'SELECT categoria FROM personal_gastos_mes WHERE user_id = ? AND lower(concepto) = lower(?) AND categoria IS NOT NULL ORDER BY anio DESC, mes DESC, id DESC LIMIT 1'
-    : 'SELECT categoria FROM gastos WHERE lower(gasto) = lower(?) AND categoria IS NOT NULL ORDER BY id DESC LIMIT 1';
-  const fila = (a ? getDb().prepare(sql).get(a.userId, concepto) : getDb().prepare(sql).get(concepto)) as { categoria: string } | undefined;
+  const fila = getDb().prepare(`SELECT c.nombre AS categoria FROM movimientos mv JOIN categorias c ON c.id = mv.categoria_id
+    WHERE mv.ambito_id = ? AND mv.tipo = 'gasto' AND lower(mv.concepto) = lower(?) ORDER BY mv.mes_id DESC, mv.id DESC LIMIT 1`).get(idAmbito(a), concepto) as { categoria: string } | undefined;
   return fila?.categoria ?? null;
 }
 
@@ -95,9 +106,6 @@ function cuentasDe(a: Ambito, banco: string | null) {
   const origen = banco ? cuentas.find(c => c.nombre.toLowerCase() === banco.toLowerCase()) ?? null : null;
   return { cuentas, origen };
 }
-
-/** Tablas de transferencias y de cuentas de cada ámbito */
-const tablasTransf = (a: Ambito) => (a ? { t: 'personal_transferencias', c: 'personal_bancos' } : { t: 'transferencias', c: 'categorias' });
 
 /** Todo lo que ya hay apuntado en el Mes, con el signo con el que aparecería en el banco */
 function lineasDelMes(mesId: number | null, a: Ambito, origenId: number | null = null): LineaExistente[] {
@@ -109,7 +117,6 @@ function lineasDelMes(mesId: number | null, a: Ambito, origenId: number | null =
     for (const i of getPersonalIngresosMes(a.userId, m.anio, m.mes)) out.push({ tipo: 'ingreso', id: i.id, concepto: i.concepto, importe: i.importe, fecha: i.fecha, hecho: true });
   } else {
     for (const g of getGastos(mesId)) out.push({ tipo: 'gasto', id: g.id, concepto: g.gasto, importe: -g.importe, fecha: g.fecha, hecho: !!g.cobrado });
-    for (const p of getPrestamos(mesId)) out.push({ tipo: 'prestamo', id: p.id, concepto: p.gasto, importe: -p.importe, fecha: p.fecha, hecho: true });
     for (const i of getIngresos(mesId)) out.push({ tipo: 'ingreso', id: i.id, concepto: i.inquilino, importe: i.aportacion, fecha: null, hecho: true });
   }
   for (const mv of getMovimientosMes(mesId, a)) {
@@ -119,12 +126,12 @@ function lineasDelMes(mesId: number | null, a: Ambito, origenId: number | null =
   // con unos días de margen a cada lado del mes
   if (origenId != null) {
     const desde = `${m.anio}-${String(m.mes).padStart(2, '0')}-01`;
-    const t_ = tablasTransf(a);
-    const filas = getDb().prepare(`SELECT t.id, t.fecha, t.importe, t.origen_id, t.concepto, o.nombre AS origen, d.nombre AS destino
-      FROM ${t_.t} t JOIN ${t_.c} o ON o.id = t.origen_id JOIN ${t_.c} d ON d.id = t.destino_id
-      WHERE ${a ? 't.user_id = ? AND ' : ''}(t.origen_id = ? OR t.destino_id = ?)
+    // Traspasos entre cuentas corrientes (los de huchas ya salen arriba como movimientos)
+    const filas = getDb().prepare(`SELECT t.id, t.fecha, t.importe, t.cuenta_id AS origen_id, NULLIF(t.concepto, '') AS concepto, o.nombre AS origen, d.nombre AS destino
+      FROM movimientos t JOIN cuentas o ON o.id = t.cuenta_id JOIN cuentas d ON d.id = t.contracuenta_id
+      WHERE t.ambito_id = ? AND t.tipo = 'traspaso' AND o.tipo != 'ahorro' AND d.tipo != 'ahorro' AND (t.cuenta_id = ? OR t.contracuenta_id = ?)
         AND t.fecha >= date(?, '-12 days') AND t.fecha < date(?, '+1 month', '+3 days')`)
-      .all(...(a ? [a.userId] : []), origenId, origenId, desde, desde) as { id: number; fecha: string; importe: number; origen_id: number; concepto: string | null; origen: string; destino: string }[];
+      .all(idAmbito(a), origenId, origenId, desde, desde) as { id: number; fecha: string; importe: number; origen_id: number; concepto: string | null; origen: string; destino: string }[];
     for (const t of filas) {
       const sale = t.origen_id === origenId;
       out.push({ tipo: 'transferencia', id: t.id, concepto: t.concepto || (sale ? `Transferencia a ${t.destino}` : `Transferencia desde ${t.origen}`), importe: sale ? -t.importe : t.importe, fecha: t.fecha, hecho: true });
@@ -295,6 +302,7 @@ export function aplicarImportacion(mesId: number, a: Ambito, banco: string | nul
   const { cuentas, origen } = cuentasDe(a, banco);
   const existentes = new Map(lineasDelMes(mesId, a, origen?.id ?? null).map(l => [`${l.tipo}:${l.id}`, l]));
   const db = getDb();
+  const amb = idAmbito(a);
   const r: ResultadoImport = { creados: 0, actualizados: 0, ignorados: 0 };
   // Del mes o de los últimos días del anterior, si el mes empieza al cobrar la nómina
   const anterior = m.mes === 1 ? `${m.anio - 1}-12` : `${m.anio}-${String(m.mes - 1).padStart(2, '0')}`;
@@ -317,26 +325,21 @@ export function aplicarImportacion(mesId: number, a: Ambito, banco: string | nul
         switch (l.accion) {
           case 'ignorar': r.ignorados++; break;
           case 'gasto':
-            if (a) db.prepare('INSERT INTO personal_gastos_mes (user_id, anio, mes, concepto, importe, categoria, banco, fecha, comentario, cobrado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 1)')
-              .run(a.userId, m.anio, m.mes, concepto, -imp, l.categoria, banco, l.fecha);
-            else db.prepare('INSERT INTO gastos (mes_id, gasto, fecha, categoria, banco, importe, comentario, cobrado) VALUES (?, ?, ?, ?, ?, ?, NULL, 1)')
-              .run(mesId, concepto, l.fecha, l.categoria, banco, -imp);
+            if (a) createPersonalGastoMes(a.userId, m.anio, m.mes, { concepto, importe: -imp, categoria: l.categoria, banco, fecha: l.fecha, comentario: null, cobrado: true, origen: 'importado' });
+            else createGasto(mesId, { gasto: concepto, fecha: l.fecha, categoria: l.categoria, banco, importe: -imp, comentario: null, cobrado: true, origen: 'importado' });
             r.creados++; break;
           case 'ingreso':
-            if (a) db.prepare('INSERT INTO personal_ingresos_mes (user_id, anio, mes, concepto, importe, fecha, comentario, banco) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)')
-              .run(a.userId, m.anio, m.mes, concepto, imp, l.fecha, banco);
-            else db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario, fecha, banco) VALUES (?, ?, ?, NULL, ?, ?)').run(mesId, concepto, imp, l.fecha, banco);
+            if (a) createPersonalIngresoMes(a.userId, m.anio, m.mes, { concepto, importe: imp, fecha: l.fecha, comentario: null, banco, origen: 'importado' });
+            else createIngreso(mesId, { inquilino: concepto, aportacion: imp, comentario: null, fecha: l.fecha, banco, origen: 'importado' });
             r.creados++; break;
           case 'hucha':
             // El dinero sale de (o vuelve a) la cuenta del extracto
-            db.prepare(`INSERT INTO ${a ? 'personal_hucha_movimientos' : 'hucha_movimientos'} (hucha_id, mes_id, fecha, importe, comentario, hecho, cuenta_id) VALUES (?, ?, ?, ?, ?, 1, ?)`)
-              .run(l.hucha_id, mesId, l.fecha, -imp, concepto, origen?.id ?? null);
+            createMovimiento(mesId, { hucha_id: l.hucha_id!, fecha: l.fecha, importe: -imp, comentario: concepto, hecho: true, cuenta_id: origen?.id ?? null }, a);
             r.creados++; break;
           case 'transferencia': {
             const sale = imp < 0;
-            const datos = [l.fecha, sale ? origen!.id : l.cuenta_id, sale ? l.cuenta_id : origen!.id, Math.abs(imp), concepto];
-            if (a) db.prepare('INSERT INTO personal_transferencias (user_id, fecha, origen_id, destino_id, importe, concepto, comentario) VALUES (?, ?, ?, ?, ?, ?, NULL)').run(a.userId, ...datos);
-            else db.prepare('INSERT INTO transferencias (fecha, origen_id, destino_id, importe, concepto, comentario) VALUES (?, ?, ?, ?, ?, NULL)').run(...datos);
+            insertarMovimiento(amb, { mes_id: mesId, tipo: 'traspaso', fecha: l.fecha, cuenta_id: sale ? origen!.id : l.cuenta_id, contracuenta_id: sale ? l.cuenta_id : origen!.id,
+              importe: Math.abs(imp), concepto, realizado: true, origen: 'importado' });
             r.creados++; break;
           }
           case 'existente': {
@@ -344,21 +347,22 @@ export function aplicarImportacion(mesId: number, a: Ambito, banco: string | nul
             if (!e) throw new Error(`La línea de «${concepto}» ya no está en el Mes`);
             existentes.delete(`${e.tipo}:${e.id}`);
             if (e.tipo === 'gasto') {
-              if (a) db.prepare('UPDATE personal_gastos_mes SET importe = ?, fecha = ?, cobrado = 1, banco = COALESCE(banco, ?) WHERE id = ? AND user_id = ?').run(-imp, l.fecha, banco, e.id, a.userId);
               // Las líneas de luz y agua toman el importe de su Registro
-              else db.prepare('UPDATE gastos SET importe = CASE WHEN registro_tipo IS NULL THEN ? ELSE importe END, fecha = ?, cobrado = 1 WHERE id = ?').run(-imp, l.fecha, e.id);
-            } else if (e.tipo === 'prestamo') {
-              db.prepare('UPDATE prestamos SET importe = ?, fecha = ? WHERE id = ?').run(-imp, l.fecha, e.id);
+              db.prepare(`UPDATE movimientos SET importe = CASE WHEN registro_tipo IS NULL THEN ? ELSE importe END, fecha = ?, realizado = 1,
+                cuenta_id = COALESCE(cuenta_id, ?) WHERE id = ? AND ambito_id = ?`).run(-imp, l.fecha, origen?.id ?? null, e.id, amb);
             } else if (e.tipo === 'transferencia') {
               // Ya estaba (vino del extracto de la otra cuenta): no se toca
               base = 'transferencia';
             } else if (e.tipo === 'ingreso') {
               base = 'ingreso';
-              if (a) db.prepare('UPDATE personal_ingresos_mes SET importe = ?, fecha = ?, banco = COALESCE(banco, ?) WHERE id = ? AND user_id = ?').run(imp, l.fecha, banco, e.id, a.userId);
-              else db.prepare('UPDATE ingresos SET aportacion = ?, fecha = ?, banco = COALESCE(banco, ?) WHERE id = ?').run(imp, l.fecha, banco, e.id);
+              db.prepare('UPDATE movimientos SET importe = ?, fecha = ?, cuenta_id = COALESCE(cuenta_id, ?) WHERE id = ? AND ambito_id = ?').run(imp, l.fecha, origen?.id ?? null, e.id, amb);
             } else {
               base = 'hucha';
-              db.prepare(`UPDATE ${a ? 'personal_hucha_movimientos' : 'hucha_movimientos'} SET importe = ?, fecha = ?, hecho = 1 WHERE id = ?`).run(-imp, l.fecha, e.id);
+              const mv = getMovimiento(e.id, a);
+              if (mv) {
+                updateMovimiento(e.id, { hucha_id: mv.hucha_id, fecha: l.fecha, importe: -imp, comentario: mv.comentario }, a);
+                actualizarMovimiento(amb, e.id, { realizado: true });
+              }
             }
             r.actualizados++; break;
           }

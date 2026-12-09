@@ -1,10 +1,13 @@
 import {
-  getDb, getMes, getMeses, getGastos, getIngresos, getPrestamos, getMovimientosMes, getHuchas,
+  getDb, getMes, getMeses, getMovimientosMes, getHuchas,
   getCategorias, getPersonalCategorias, getPersonalMes, getPersonalMeses,
-  getPersonalGastosMes, getPersonalIngresosMes, getEstadisticasGastos, getPersonalEstadisticas,
-  createMovimiento, updateMovimiento, deleteMovimiento, getMovimiento, getMovimientosHucha, setMovimientoHecho, getHucha, isMesBloqueado, isPersonalMesBloqueado,
+  getEstadisticasGastos, getPersonalEstadisticas,
+  createMovimiento, updateMovimiento, deleteMovimiento, getMovimiento, getMovimientosHucha, setMovimientoHecho, getHucha, isMesBloqueado,
   isHogarActivated, getNombreMes, getHogarRecurrentes, getPersonalSuscripciones, type Ambito, type DbUser,
+  idAmbito, idCategoria, idCuenta, insertarMovimiento, actualizarMovimiento, borrarMovimiento, miembroDeConcepto,
+  enlazarConHogar, desenlazarDeHogar, miembroQueEnlaza, bloqueoEnlace,
 } from './db';
+import { leerEnlace, TEXTO_ENLACE } from './enlaces';
 import { getResumenCuentas, getCuentaDetalle, validarTransferencia, createTransferencia } from './cuentas';
 import { getPresupuestoMes, setPresupuestoCategoria } from './presupuestoCategorias';
 import { terminado } from './recurrentes';
@@ -51,6 +54,10 @@ interface Herramienta {
 
 interface Contexto { user: DbUser; permiso: Permiso }
 
+const ENLACE = {
+  type: 'string', enum: ['aportacion', 'pagado_por_mi'],
+  description: 'Solo en Personal. «aportacion»: es dinero que aportas al Hogar (crea allí tu ingreso). «pagado_por_mi»: pagas un gasto del Hogar desde tu cuenta (crea allí el gasto y tu aportación). Cambiar o borrar el gasto cambia también lo del Hogar.',
+};
 const ID = { type: 'integer', description: 'Id de la línea (lo devuelven resumen_mes y buscar_gastos)' };
 const MES_DESTINO = {
   type: 'string', description: 'YYYY-MM: mes donde se apunta, si no es el de la fecha (p. ej. la nómina de finales de noviembre que empieza diciembre)',
@@ -218,6 +225,7 @@ const HERRAMIENTAS: Herramienta[] = [
         cuenta: { ...CUENTA, description: 'Id o nombre de la cuenta de la que sale (de listar_cuentas). Por defecto, la principal.' },
         comentario: { type: 'string' },
         cobrado: { type: 'boolean', description: 'Si el cargo ya ha llegado al banco. Por defecto, sí.' },
+        enlace: ENLACE,
       },
     },
     run: anadirGasto,
@@ -288,6 +296,7 @@ const HERRAMIENTAS: Herramienta[] = [
         cuenta: { ...CUENTA, description: 'Id o nombre de la cuenta de la que sale (de listar_cuentas)' },
         comentario: { type: 'string' },
         cobrado: { type: 'boolean', description: 'Si el cargo ya ha llegado al banco' },
+        enlace: { ...ENLACE, type: ['string', 'null'], enum: ['aportacion', 'pagado_por_mi', null], description: `${ENLACE.description} null quita el enlace (y borra lo del Hogar).` },
       },
     },
     run: editarGasto,
@@ -640,86 +649,60 @@ function resumenMes(args: Args, ctx: Contexto) {
   }));
   const ahorro = huchas.reduce((s, h) => s + h.importe, 0);
 
-  if (lugar === 'hogar') {
-    const ingresos = getIngresos(m.id).map(i => ({ id: i.id, concepto: i.inquilino, fecha: i.fecha, cuenta: i.banco ?? principal, importe: i.aportacion, comentario: i.comentario }));
-    const gastos = getGastos(m.id).map(g => ({ id: g.id, concepto: g.gasto, fecha: g.fecha, categoria: g.categoria, cuenta: g.banco, importe: g.importe, comentario: g.comentario, cobrado: !!g.cobrado }));
-    const prestamos = getPrestamos(m.id).map(p => ({ id: p.id, concepto: p.gasto, fecha: p.fecha, categoria: p.categoria, banco: p.banco, importe: p.importe, comentario: p.comentario }));
-    const tIng = ingresos.reduce((s, x) => s + x.importe, 0);
-    const tGas = gastos.reduce((s, x) => s + x.importe, 0);
-    const tPre = prestamos.reduce((s, x) => s + x.importe, 0);
-    return {
-      mes: nombre, ambito: 'hogar', bloqueado: !!m.bloqueado,
-      totales: { ingresos: redondea(tIng), gastos: redondea(tGas), prestamos: redondea(tPre), ahorro_huchas: redondea(ahorro), queda: redondea(tIng - tGas - tPre - ahorro) },
-      ingresos, gastos, prestamos, huchas,
-    };
-  }
-  const ingresos = getPersonalIngresosMes(ctx.user.id, anio, mes).map(i => ({ id: i.id, concepto: i.concepto, fecha: i.fecha, cuenta: i.banco ?? null, importe: i.importe, comentario: i.comentario }));
-  const gastos = getPersonalGastosMes(ctx.user.id, anio, mes).map(g => ({ id: g.id, concepto: g.concepto, fecha: g.fecha, categoria: g.categoria, cuenta: g.banco, importe: g.importe, comentario: g.comentario, cobrado: !!g.cobrado }));
+  const lineas = (tipo: 'gasto' | 'ingreso') => getDb().prepare(`${SELECT_LINEA} AND mv.mes_id = ? ORDER BY mv.fecha, mv.id`).all(idAmbito(a), tipo, m.id) as Linea[];
+  const ingresos = lineas('ingreso').map(i => ({ id: i.id, concepto: i.concepto, fecha: i.fecha, cuenta: i.banco, importe: i.importe, comentario: i.comentario }));
+  const gastos = lineas('gasto').map(g => ({ id: g.id, concepto: g.concepto, fecha: g.fecha, categoria: g.categoria, cuenta: g.banco, importe: g.importe, comentario: g.comentario, cobrado: !!g.cobrado }));
   const tIng = ingresos.reduce((s, x) => s + x.importe, 0);
   const tGas = gastos.reduce((s, x) => s + x.importe, 0);
   return {
-    mes: nombre, ambito: 'personal', bloqueado: !!m.bloqueado,
+    mes: nombre, ambito: lugar, bloqueado: !!m.bloqueado,
     totales: { ingresos: redondea(tIng), gastos: redondea(tGas), ahorro_huchas: redondea(ahorro), queda: redondea(tIng - tGas - ahorro) },
     ingresos, gastos, huchas,
   };
 }
 
-function buscarGastos(args: Args, ctx: Contexto) {
-  const { lugar } = ambitoDe(args, ctx, false);
-  const desde = ym(args.desde), hasta = ym(args.hasta);
-  const t = texto(args.texto), cat = texto(args.categoria);
-  const conds: string[] = [];
-  const params: unknown[] = [];
-  const clave = lugar === 'hogar' ? 'm.anio * 100 + m.mes' : 'g.anio * 100 + g.mes';
-  if (desde) { conds.push(`${clave} >= ?`); params.push(Number(desde.replace('-', ''))); }
-  if (hasta) { conds.push(`${clave} <= ?`); params.push(Number(hasta.replace('-', ''))); }
-  if (t) { conds.push(`lower(${lugar === 'hogar' ? 'g.gasto' : 'g.concepto'}) LIKE ?`); params.push(`%${t.toLowerCase()}%`); }
-  if (cat) { conds.push('lower(g.categoria) = lower(?)'); params.push(cat); }
+// Gastos e ingresos de cualquier ámbito: una fila de `movimientos` con los nombres de su cuenta y su categoría
+type Linea = { id: number; mes_id: number; anio: number; mes: number; bloqueado: number; fecha: string | null; concepto: string; categoria: string | null;
+  banco: string | null; importe: number; comentario: string | null; cobrado: number; registro_id: number | null };
+const SELECT_LINEA = `SELECT mv.id, mv.mes_id, m.anio, m.mes, m.bloqueado, mv.fecha, mv.concepto, c.nombre AS categoria, cu.nombre AS banco,
+    mv.importe, mv.comentario, mv.realizado AS cobrado, mv.registro_id
+  FROM movimientos mv JOIN meses m ON m.id = mv.mes_id LEFT JOIN categorias c ON c.id = mv.categoria_id LEFT JOIN cuentas cu ON cu.id = mv.cuenta_id
+  WHERE mv.ambito_id = ? AND mv.tipo = ?`;
+const nombreTipo = (tipo: 'gasto' | 'ingreso') => (tipo === 'gasto' ? 'gasto' : 'ingreso');
 
-  const sql = lugar === 'hogar'
-    ? `SELECT g.id, m.anio, m.mes, g.fecha, g.gasto AS concepto, g.categoria, g.banco, g.importe, g.comentario, g.cobrado
-       FROM gastos g JOIN meses m ON m.id = g.mes_id WHERE 1 = 1 ${conds.map(c => 'AND ' + c).join(' ')}
-       ORDER BY m.anio DESC, m.mes DESC, g.fecha DESC, g.id DESC LIMIT 200`
-    : `SELECT g.id, g.anio, g.mes, g.fecha, g.concepto, g.categoria, g.banco, g.importe, g.comentario, g.cobrado
-       FROM personal_gastos_mes g WHERE g.user_id = ? ${conds.map(c => 'AND ' + c).join(' ')}
-       ORDER BY g.anio DESC, g.mes DESC, g.fecha DESC, g.id DESC LIMIT 200`;
-  const filas = getDb().prepare(sql).all(...(lugar === 'hogar' ? params : [ctx.user.id, ...params])) as
-    { id: number; anio: number; mes: number; fecha: string | null; concepto: string; categoria: string | null; banco: string | null; importe: number; comentario: string | null; cobrado: number }[];
+/** Gastos o ingresos filtrados por meses (YYYY-MM), texto del concepto y otras condiciones; los 200 más recientes */
+function buscarLineas(a: Ambito, tipo: 'gasto' | 'ingreso', args: Args, extra: { conds: string[]; params: unknown[] } = { conds: [], params: [] }): Linea[] {
+  const desde = ym(args.desde), hasta = ym(args.hasta);
+  const t = texto(args.texto);
+  const conds = [...extra.conds];
+  const params = [...extra.params];
+  if (desde) { conds.push('m.anio * 100 + m.mes >= ?'); params.push(Number(desde.replace('-', ''))); }
+  if (hasta) { conds.push('m.anio * 100 + m.mes <= ?'); params.push(Number(hasta.replace('-', ''))); }
+  if (t) { conds.push('lower(mv.concepto) LIKE ?'); params.push(`%${t.toLowerCase()}%`); }
+  return getDb().prepare(`${SELECT_LINEA} ${conds.map(c => 'AND ' + c).join(' ')} ORDER BY m.anio DESC, m.mes DESC, mv.fecha DESC, mv.id DESC LIMIT 200`)
+    .all(idAmbito(a), tipo, ...params) as Linea[];
+}
+
+function buscarGastos(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, false);
+  const cat = texto(args.categoria);
+  const filas = buscarLineas(a, 'gasto', args, cat ? { conds: ['lower(c.nombre) = lower(?)'], params: [cat] } : undefined);
   return {
     encontrados: filas.length,
     total: redondea(filas.reduce((s, f) => s + f.importe, 0)),
-    gastos: filas.map(({ banco, ...f }) => ({ ...f, cuenta: banco, cobrado: !!f.cobrado })),
+    gastos: filas.map(f => ({ id: f.id, anio: f.anio, mes: f.mes, fecha: f.fecha, concepto: f.concepto, categoria: f.categoria, cuenta: f.banco,
+      importe: f.importe, comentario: f.comentario, cobrado: !!f.cobrado })),
   };
 }
 
 function buscarIngresos(args: Args, ctx: Contexto) {
-  const { lugar, a } = ambitoDe(args, ctx, false);
-  const desde = ym(args.desde), hasta = ym(args.hasta);
-  const t = texto(args.texto);
-  const hogar = lugar === 'hogar';
-  const principal = getResumenCuentas(a).find(c => c.principal)?.nombre ?? null;
-  const cuenta = args.cuenta == null || args.cuenta === '' ? null : cuentaDe(a, args.cuenta).nombre;
-  const conds: string[] = [];
-  const params: unknown[] = [];
-  const clave = hogar ? 'm.anio * 100 + m.mes' : 'i.anio * 100 + i.mes';
-  if (desde) { conds.push(`${clave} >= ?`); params.push(Number(desde.replace('-', ''))); }
-  if (hasta) { conds.push(`${clave} <= ?`); params.push(Number(hasta.replace('-', ''))); }
-  if (t) { conds.push(`lower(${hogar ? 'i.inquilino' : 'i.concepto'}) LIKE ?`); params.push(`%${t.toLowerCase()}%`); }
-  // En Hogar, un ingreso sin cuenta entra en la principal
-  if (cuenta) { conds.push(hogar ? 'COALESCE(i.banco, ?) = ?' : 'i.banco = ?'); params.push(...(hogar ? [principal, cuenta] : [cuenta])); }
-  const sql = hogar
-    ? `SELECT i.id, m.anio, m.mes, i.fecha, i.inquilino AS concepto, i.banco, i.aportacion AS importe, i.comentario
-       FROM ingresos i JOIN meses m ON m.id = i.mes_id WHERE 1 = 1 ${conds.map(c => 'AND ' + c).join(' ')}
-       ORDER BY m.anio DESC, m.mes DESC, i.fecha DESC, i.id DESC LIMIT 200`
-    : `SELECT i.id, i.anio, i.mes, i.fecha, i.concepto, i.banco, i.importe, i.comentario
-       FROM personal_ingresos_mes i WHERE i.user_id = ? ${conds.map(c => 'AND ' + c).join(' ')}
-       ORDER BY i.anio DESC, i.mes DESC, i.fecha DESC, i.id DESC LIMIT 200`;
-  const filas = getDb().prepare(sql).all(...(hogar ? params : [ctx.user.id, ...params])) as
-    { id: number; anio: number; mes: number; fecha: string | null; concepto: string; banco: string | null; importe: number; comentario: string | null }[];
+  const { a } = ambitoDe(args, ctx, false);
+  const cuenta = args.cuenta == null || args.cuenta === '' ? null : cuentaDe(a, args.cuenta).id;
+  const filas = buscarLineas(a, 'ingreso', args, cuenta ? { conds: ['mv.cuenta_id = ?'], params: [cuenta] } : undefined);
   return {
     encontrados: filas.length,
     total: redondea(filas.reduce((s, f) => s + f.importe, 0)),
-    ingresos: filas.map(({ banco, ...f }) => ({ ...f, cuenta: banco ?? (hogar ? principal : null) })),
+    ingresos: filas.map(f => ({ id: f.id, anio: f.anio, mes: f.mes, fecha: f.fecha, concepto: f.concepto, cuenta: f.banco, importe: f.importe, comentario: f.comentario })),
   };
 }
 
@@ -750,6 +733,16 @@ function movimientosHuchaMcp(args: Args, ctx: Contexto) {
 
 // ── Altas ─────────────────────────────────────────────────────────────────
 
+/** Apunta un gasto o un ingreso en un mes abierto del ámbito. Un ingreso del Hogar queda a nombre del miembro que nombre */
+function apuntar(a: Ambito, tipo: 'gasto' | 'ingreso', d: { mesId: number; concepto: string; importe: number; fecha: string | null; categoria?: string | null;
+  cuenta: string | null; comentario: string | null; cobrado?: boolean }): number {
+  const amb = idAmbito(a);
+  return insertarMovimiento(amb, {
+    mes_id: d.mesId, tipo, concepto: d.concepto, importe: d.importe, fecha: d.fecha, categoria_id: idCategoria(a, d.categoria), cuenta_id: idCuenta(a, d.cuenta),
+    comentario: d.comentario, realizado: d.cobrado ?? true, miembro_id: tipo === 'ingreso' && !a ? miembroDeConcepto(amb, d.concepto) : null, origen: 'ia',
+  });
+}
+
 function anadirGasto(args: Args, ctx: Contexto) {
   const { lugar, a } = ambitoDe(args, ctx, true);
   const concepto = texto(args.concepto) ?? fallo('Falta el concepto');
@@ -758,17 +751,21 @@ function anadirGasto(args: Args, ctx: Contexto) {
   const mesId = mesAbierto(lugar, ctx.user.id, anio, mes);
   const categoria = categoriaValida(lugar, ctx.user.id, texto(args.categoria));
   const banco = cuentaIngreso(a, args.cuenta ?? args.banco), comentario = texto(args.comentario);
-  const cobrado = args.cobrado === false ? 0 : 1;
-  const db = getDb();
-  const id = lugar === 'hogar'
-    ? db.prepare('INSERT INTO gastos (mes_id, gasto, fecha, categoria, banco, importe, comentario, cobrado) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(mesId, concepto, fecha, categoria, banco, importe, comentario, cobrado).lastInsertRowid
-    : db.prepare('INSERT INTO personal_gastos_mes (user_id, anio, mes, concepto, importe, categoria, banco, fecha, comentario, cobrado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(ctx.user.id, anio, mes, concepto, importe, categoria, banco, fecha, comentario, cobrado).lastInsertRowid;
-  return { ok: true, id: Number(id), mensaje: `Gasto «${concepto}» de ${importe} € apuntado en ${getNombreMes(mes, anio)}${banco ? ` desde ${banco}` : ''} (${lugar})` };
+  const enlace = leerEnlace(args.enlace);
+  if (enlace === false) fallo('enlace debe ser «aportacion» o «pagado_por_mi»');
+  if (enlace && a == null) fallo('El enlace se pone en un gasto de Personal');
+  if (enlace) { const m = miembroQueEnlaza(ctx.user.id); if (typeof m === 'string') fallo(m); }
+  const id = getDb().transaction(() => {
+    const nuevo = apuntar(a, 'gasto', { mesId, concepto, importe, fecha, categoria, cuenta: banco, comentario, cobrado: args.cobrado !== false });
+    const error = enlace ? enlazarConHogar(ctx.user.id, nuevo, enlace) : null;
+    if (error) fallo(error);
+    return nuevo;
+  })();
+  return { ok: true, id, mensaje: `Gasto «${concepto}» de ${importe} € apuntado en ${getNombreMes(mes, anio)}${banco ? ` desde ${banco}` : ''} (${lugar})`
+    + (enlace ? `, enlazado con el Hogar (${TEXTO_ENLACE[enlace].toLowerCase()})` : '') };
 }
 
-/** Cuenta de un gasto o un ingreso (se guarda por nombre). Sin cuenta: la principal, si la hay */
+/** Cuenta de un gasto o un ingreso. Sin cuenta: la principal, si la hay */
 function cuentaIngreso(a: Ambito, v: unknown): string | null {
   if (v == null || v === '') return getResumenCuentas(a).find(c => c.principal)?.nombre ?? null;
   return cuentaDe(a, v).nombre;
@@ -780,14 +777,9 @@ function anadirIngreso(args: Args, ctx: Contexto) {
   const importe = importeDe(args.importe);
   const { fecha, anio, mes } = fechaYMes(args);
   const mesId = mesAbierto(lugar, ctx.user.id, anio, mes);
-  const comentario = texto(args.comentario);
   const banco = cuentaIngreso(a, args.cuenta);
-  const db = getDb();
-  const id = lugar === 'hogar'
-    ? db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario, fecha, banco) VALUES (?, ?, ?, ?, ?, ?)').run(mesId, concepto, importe, comentario, fecha, banco).lastInsertRowid
-    : db.prepare('INSERT INTO personal_ingresos_mes (user_id, anio, mes, concepto, importe, fecha, comentario, banco) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(ctx.user.id, anio, mes, concepto, importe, fecha, comentario, banco).lastInsertRowid;
-  return { ok: true, id: Number(id), mensaje: `Ingreso «${concepto}» de ${importe} € apuntado en ${getNombreMes(mes, anio)}${banco ? ` en ${banco}` : ''} (${lugar})` };
+  const id = apuntar(a, 'ingreso', { mesId, concepto, importe, fecha, cuenta: banco, comentario: texto(args.comentario) });
+  return { ok: true, id, mensaje: `Ingreso «${concepto}» de ${importe} € apuntado en ${getNombreMes(mes, anio)}${banco ? ` en ${banco}` : ''} (${lugar})` };
 }
 
 /** Hucha por id o nombre (sin distinguir mayúsculas ni tildes) */
@@ -818,19 +810,13 @@ function moverHucha(args: Args, ctx: Contexto) {
 /** Valor nuevo de un campo de texto: undefined si no se pasa (no cambia), null si se vacía */
 const campo = (args: Args, k: string): string | null | undefined => (k in args ? texto(args[k]) : undefined);
 
-interface LineaHogar { id: number; mes_id: number; anio: number; mes: number; bloqueado: number }
 /** La línea a cambiar; con aunqueBloqueado, también de un mes bloqueado (solo para cambios que no tocan importes) */
-function lineaHogar(tabla: 'gastos' | 'ingresos', id: number, aunqueBloqueado = false): LineaHogar & Record<string, unknown> {
-  const fila = getDb().prepare(`SELECT t.*, m.anio, m.mes FROM ${tabla} t JOIN meses m ON m.id = t.mes_id WHERE t.id = ?`).get(id) as (LineaHogar & Record<string, unknown>) | undefined;
-  if (!fila) fallo(`No existe ningún ${tabla === 'gastos' ? 'gasto' : 'ingreso'} con id ${id} en el Hogar`);
-  if (!aunqueBloqueado && isMesBloqueado(fila!.mes_id)) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Pide permiso al usuario para desbloquearlo con desbloquear_meses.`);
-  return fila!;
-}
-interface LineaPersonal { id: number; anio: number; mes: number }
-function lineaPersonal(tabla: 'personal_gastos_mes' | 'personal_ingresos_mes', id: number, userId: number, aunqueBloqueado = false): LineaPersonal & Record<string, unknown> {
-  const fila = getDb().prepare(`SELECT * FROM ${tabla} WHERE id = ? AND user_id = ?`).get(id, userId) as (LineaPersonal & Record<string, unknown>) | undefined;
-  if (!fila) fallo(`No existe ningún ${tabla === 'personal_gastos_mes' ? 'gasto' : 'ingreso'} con id ${id} en Personal`);
-  if (!aunqueBloqueado && isPersonalMesBloqueado(userId, fila!.anio, fila!.mes)) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Pide permiso al usuario para desbloquearlo con desbloquear_meses.`);
+function linea(a: Ambito, tipo: 'gasto' | 'ingreso', id: number, aunqueBloqueado = false): Linea {
+  const fila = getDb().prepare(`${SELECT_LINEA} AND mv.id = ?`).get(idAmbito(a), tipo, id) as Linea | undefined;
+  if (!fila) fallo(`No existe ningún ${nombreTipo(tipo)} con id ${id} en ${a ? 'Personal' : 'el Hogar'}`);
+  if (!aunqueBloqueado && fila!.bloqueado) fallo(`${getNombreMes(fila!.mes, fila!.anio)} está bloqueado. Pide permiso al usuario para desbloquearlo con desbloquear_meses.`);
+  const enlace = aunqueBloqueado ? null : bloqueoEnlace(id);
+  if (enlace) fallo(`${enlace}. Pide permiso al usuario para desbloquearlo con desbloquear_meses.`);
   return fila!;
 }
 
@@ -862,7 +848,6 @@ function fijarPresupuesto(args: Args, ctx: Contexto) {
 function editarGasto(args: Args, ctx: Contexto) {
   const { lugar, a } = ambitoDe(args, ctx, true);
   const id = entero(args.id) ?? fallo('Falta el id del gasto');
-  const db = getDb();
   const importe = 'importe' in args ? importeDe(args.importe) : undefined;
   const cobrado = typeof args.cobrado === 'boolean' ? (args.cobrado ? 1 : 0) : undefined;
   // Cambiar solo la categoría no toca importes ni saldos: se puede también en un mes bloqueado
@@ -872,87 +857,73 @@ function editarGasto(args: Args, ctx: Contexto) {
   const fecha = fechaNueva(args);
   const categoria = 'categoria' in args ? categoriaValida(lugar, ctx.user.id, texto(args.categoria)) : undefined;
   const comentario = campo(args, 'comentario');
-  if (lugar === 'hogar') {
-    const g = lineaHogar('gastos', id!, soloCategoria);
-    if (importe !== undefined && g.registro_id != null) fallo('Este gasto toma el importe de su Registro de luz o agua: cámbialo en el Registro.');
-    const f = mesNuevo(args, lugar, ctx.user.id);
-    const nuevo = {
-      concepto: campo(args, 'concepto') ?? g.gasto as string, fecha: fecha !== undefined ? fecha : g.fecha,
-      categoria: categoria !== undefined ? categoria : g.categoria, cuenta: banco !== undefined ? banco : g.banco,
-      importe: importe ?? g.importe, comentario: comentario !== undefined ? comentario : g.comentario, cobrado: cobrado ?? g.cobrado,
-    };
-    db.prepare('UPDATE gastos SET gasto = ?, fecha = ?, categoria = ?, banco = ?, importe = ?, comentario = ?, cobrado = ?, mes_id = ? WHERE id = ?')
-      .run(nuevo.concepto, nuevo.fecha, nuevo.categoria, nuevo.cuenta, nuevo.importe, nuevo.comentario, nuevo.cobrado, f?.mesId ?? g.mes_id, id);
-    const donde = f ? getNombreMes(f.mes, f.anio) : getNombreMes(g.mes, g.anio);
-    return { ok: true, gasto: { id, ...nuevo, cobrado: !!nuevo.cobrado }, mensaje: `Gasto «${nuevo.concepto}» cambiado en ${donde} (hogar)` };
-  }
-  const g = lineaPersonal('personal_gastos_mes', id!, ctx.user.id, soloCategoria);
+  const g = linea(a, 'gasto', id!, soloCategoria);
+  if (importe !== undefined && g.registro_id != null) fallo('Este gasto toma el importe de su Registro de luz o agua: cámbialo en el Registro.');
   const f = mesNuevo(args, lugar, ctx.user.id);
   const nuevo = {
-    concepto: campo(args, 'concepto') ?? g.concepto as string, fecha: fecha !== undefined ? fecha : g.fecha,
+    concepto: campo(args, 'concepto') ?? g.concepto, fecha: fecha !== undefined ? fecha : g.fecha,
     categoria: categoria !== undefined ? categoria : g.categoria, cuenta: banco !== undefined ? banco : g.banco,
     importe: importe ?? g.importe, comentario: comentario !== undefined ? comentario : g.comentario, cobrado: cobrado ?? g.cobrado,
   };
-  const anio = f?.anio ?? g.anio, mes = f?.mes ?? g.mes;
-  db.prepare('UPDATE personal_gastos_mes SET concepto = ?, fecha = ?, categoria = ?, banco = ?, importe = ?, comentario = ?, cobrado = ?, anio = ?, mes = ? WHERE id = ? AND user_id = ?')
-    .run(nuevo.concepto, nuevo.fecha, nuevo.categoria, nuevo.cuenta, nuevo.importe, nuevo.comentario, nuevo.cobrado, anio, mes, id, ctx.user.id);
-  return { ok: true, gasto: { id, ...nuevo, cobrado: !!nuevo.cobrado }, mensaje: `Gasto «${nuevo.concepto}» cambiado en ${getNombreMes(mes, anio)} (personal)` };
+  actualizarMovimiento(idAmbito(a), id!, {
+    concepto: nuevo.concepto, fecha: nuevo.fecha, categoria_id: idCategoria(a, nuevo.categoria), cuenta_id: idCuenta(a, nuevo.cuenta),
+    importe: nuevo.importe, comentario: nuevo.comentario, realizado: nuevo.cobrado, mes_id: f?.mesId ?? g.mes_id,
+  });
+  if ('enlace' in args) {
+    const enlace = leerEnlace(args.enlace);
+    if (enlace === false) fallo('enlace debe ser «aportacion», «pagado_por_mi» o null');
+    if (a == null) fallo('El enlace se pone en un gasto de Personal');
+    if (enlace === null) desenlazarDeHogar(ctx.user.id, id!);
+    else if (enlace) { const error = enlazarConHogar(ctx.user.id, id!, enlace); if (error) fallo(error); }
+  }
+  const donde = f ? getNombreMes(f.mes, f.anio) : getNombreMes(g.mes, g.anio);
+  return { ok: true, gasto: { id, ...nuevo, cobrado: !!nuevo.cobrado }, mensaje: `Gasto «${nuevo.concepto}» cambiado en ${donde} (${lugar})` };
 }
 
 /** Otra categoría para gastos ya apuntados (por ids o por concepto), en cualquier mes, bloqueado o no */
 function cambiarCategoria(args: Args, ctx: Contexto) {
-  const { lugar } = ambitoDe(args, ctx, true);
+  const { lugar, a } = ambitoDe(args, ctx, true);
   const categoria = categoriaValida(lugar, ctx.user.id, texto(args.categoria));
   const ids = Array.isArray(args.ids) ? [...new Set(args.ids.map(entero).filter((x): x is number => x != null))].slice(0, 2000) : [];
   const concepto = texto(args.concepto);
   if (!ids.length && !concepto) fallo('Pasa los ids de los gastos o su concepto');
   const desde = ym(args.desde), hasta = ym(args.hasta);
   const db = getDb();
-  const hogar = lugar === 'hogar';
+  const amb = idAmbito(a);
   type Fila = { id: number; concepto: string; anio: number; mes: number };
-  const base = hogar
-    ? 'SELECT g.id, g.gasto AS concepto, m.anio, m.mes FROM gastos g JOIN meses m ON m.id = g.mes_id WHERE 1 = 1'
-    : 'SELECT g.id, g.concepto, g.anio, g.mes FROM personal_gastos_mes g WHERE g.user_id = ?';
-  const pre = hogar ? [] : [ctx.user.id];
+  const base = "SELECT mv.id, mv.concepto, m.anio, m.mes FROM movimientos mv JOIN meses m ON m.id = mv.mes_id WHERE mv.ambito_id = ? AND mv.tipo = 'gasto'";
   let filas: Fila[];
   if (ids.length) {
-    filas = db.prepare(`${base} AND g.id IN (${ids.map(() => '?').join(',')})`).all(...pre, ...ids) as Fila[];
+    filas = db.prepare(`${base} AND mv.id IN (${ids.map(() => '?').join(',')})`).all(amb, ...ids) as Fila[];
     const faltan = ids.filter(i => !filas.some(f => f.id === i));
-    if (faltan.length) fallo(`No existen estos gastos en ${hogar ? 'el Hogar' : 'Personal'}: ${faltan.join(', ')}`);
+    if (faltan.length) fallo(`No existen estos gastos en ${a ? 'Personal' : 'el Hogar'}: ${faltan.join(', ')}`);
   } else {
-    const clave = hogar ? 'm.anio * 100 + m.mes' : 'g.anio * 100 + g.mes';
     const conds: string[] = [];
     const params: unknown[] = [];
-    if (desde) { conds.push(`${clave} >= ?`); params.push(Number(desde.replace('-', ''))); }
-    if (hasta) { conds.push(`${clave} <= ?`); params.push(Number(hasta.replace('-', ''))); }
+    if (desde) { conds.push('m.anio * 100 + m.mes >= ?'); params.push(Number(desde.replace('-', ''))); }
+    if (hasta) { conds.push('m.anio * 100 + m.mes <= ?'); params.push(Number(hasta.replace('-', ''))); }
     // El concepto, sin distinguir mayúsculas ni tildes
-    filas = (db.prepare(`${base} ${conds.map(c => 'AND ' + c).join(' ')}`).all(...pre, ...params) as Fila[])
+    filas = (db.prepare(`${base} ${conds.map(c => 'AND ' + c).join(' ')}`).all(amb, ...params) as Fila[])
       .filter(f => norm(f.concepto) === norm(concepto!));
     if (!filas.length) fallo(`No hay gastos con el concepto «${concepto}»${desde || hasta ? ' en esas fechas' : ''}. Búscalos con buscar_gastos.`);
   }
-  const upd = hogar
-    ? db.prepare('UPDATE gastos SET categoria = ? WHERE id = ?')
-    : db.prepare('UPDATE personal_gastos_mes SET categoria = ? WHERE id = ? AND user_id = ?');
-  db.transaction(() => { for (const f of filas) (hogar ? upd.run(categoria, f.id) : upd.run(categoria, f.id, ctx.user.id)); })();
-  const meses = [...new Set(filas.sort((a, b) => a.anio * 100 + a.mes - (b.anio * 100 + b.mes)).map(f => getNombreMes(f.mes, f.anio)))];
+  const categoriaId = idCategoria(a, categoria);
+  db.transaction(() => { for (const f of filas) actualizarMovimiento(amb, f.id, { categoria_id: categoriaId }); })();
+  const meses = [...new Set(filas.sort((x, y) => x.anio * 100 + x.mes - (y.anio * 100 + y.mes)).map(f => getNombreMes(f.mes, f.anio)))];
   return {
     ok: true, cambiados: filas.length, categoria, meses,
     mensaje: `${filas.length} gasto${filas.length !== 1 ? 's' : ''} ${categoria ? `pasan a «${categoria}»` : 'quedan sin categoría'} (${lugar}): ${meses.join(', ')}`,
   };
 }
 
-function eliminarGasto(args: Args, ctx: Contexto) {
-  const { lugar } = ambitoDe(args, ctx, true);
-  const id = entero(args.id) ?? fallo('Falta el id del gasto');
-  if (lugar === 'hogar') {
-    const g = lineaHogar('gastos', id!);
-    getDb().prepare('DELETE FROM gastos WHERE id = ?').run(id);
-    return { ok: true, mensaje: `Gasto «${g.gasto}» de ${g.importe} € borrado de ${getNombreMes(g.mes, g.anio)} (hogar)` };
-  }
-  const g = lineaPersonal('personal_gastos_mes', id!, ctx.user.id);
-  getDb().prepare('DELETE FROM personal_gastos_mes WHERE id = ? AND user_id = ?').run(id, ctx.user.id);
-  return { ok: true, mensaje: `Gasto «${g.concepto}» de ${g.importe} € borrado de ${getNombreMes(g.mes, g.anio)} (personal)` };
+function eliminarLinea(args: Args, ctx: Contexto, tipo: 'gasto' | 'ingreso') {
+  const { lugar, a } = ambitoDe(args, ctx, true);
+  const id = entero(args.id) ?? fallo(`Falta el id del ${nombreTipo(tipo)}`);
+  const l = linea(a, tipo, id!);
+  borrarMovimiento(idAmbito(a), id!);
+  return { ok: true, mensaje: `${tipo === 'gasto' ? 'Gasto' : 'Ingreso'} «${l.concepto}» de ${l.importe} € borrado de ${getNombreMes(l.mes, l.anio)} (${lugar})` };
 }
+function eliminarGasto(args: Args, ctx: Contexto) { return eliminarLinea(args, ctx, 'gasto'); }
 
 /** Fecha nueva de una línea: undefined si no se pasa (no cambia), null si se vacía */
 function fechaNueva(args: Args): string | null | undefined {
@@ -974,64 +945,38 @@ function editarIngreso(args: Args, ctx: Contexto) {
   const id = entero(args.id) ?? fallo('Falta el id del ingreso');
   const importe = 'importe' in args ? importeDe(args.importe) : undefined;
   const banco = 'cuenta' in args ? cuentaIngreso(a, args.cuenta) : undefined;
-  const db = getDb();
-  if (lugar === 'hogar') {
-    const i = lineaHogar('ingresos', id!);
-    const f = mesNuevo(args, lugar, ctx.user.id);
-    const fecha = fechaNueva(args);
-    const nuevo = {
-      concepto: campo(args, 'concepto') ?? i.inquilino, importe: importe ?? i.aportacion,
-      fecha: fecha !== undefined ? fecha : i.fecha, cuenta: banco !== undefined ? banco : i.banco,
-      comentario: campo(args, 'comentario') !== undefined ? campo(args, 'comentario') : i.comentario,
-    };
-    const mesId = f?.mesId ?? i.mes_id;
-    db.prepare('UPDATE ingresos SET inquilino = ?, aportacion = ?, fecha = ?, banco = ?, comentario = ?, mes_id = ? WHERE id = ?')
-      .run(nuevo.concepto, nuevo.importe, nuevo.fecha, nuevo.cuenta, nuevo.comentario, mesId, id);
-    const donde = f ? getNombreMes(f.mes, f.anio) : getNombreMes(i.mes, i.anio);
-    return { ok: true, ingreso: { id, ...nuevo }, mensaje: `Ingreso «${nuevo.concepto}» cambiado en ${donde} (hogar)` };
-  }
-  const i = lineaPersonal('personal_ingresos_mes', id!, ctx.user.id);
+  const i = linea(a, 'ingreso', id!);
   const f = mesNuevo(args, lugar, ctx.user.id);
   const fecha = fechaNueva(args);
+  const comentario = campo(args, 'comentario');
   const nuevo = {
     concepto: campo(args, 'concepto') ?? i.concepto, importe: importe ?? i.importe,
     fecha: fecha !== undefined ? fecha : i.fecha, cuenta: banco !== undefined ? banco : i.banco,
-    comentario: campo(args, 'comentario') !== undefined ? campo(args, 'comentario') : i.comentario,
+    comentario: comentario !== undefined ? comentario : i.comentario,
   };
-  const anio = f?.anio ?? i.anio, mes = f?.mes ?? i.mes;
-  db.prepare('UPDATE personal_ingresos_mes SET concepto = ?, importe = ?, fecha = ?, banco = ?, comentario = ?, anio = ?, mes = ? WHERE id = ? AND user_id = ?')
-    .run(nuevo.concepto, nuevo.importe, nuevo.fecha, nuevo.cuenta, nuevo.comentario, anio, mes, id, ctx.user.id);
-  return { ok: true, ingreso: { id, ...nuevo }, mensaje: `Ingreso «${nuevo.concepto}» cambiado en ${getNombreMes(mes, anio)} (personal)` };
+  actualizarMovimiento(idAmbito(a), id!, {
+    concepto: nuevo.concepto, importe: nuevo.importe, fecha: nuevo.fecha, cuenta_id: idCuenta(a, nuevo.cuenta), comentario: nuevo.comentario, mes_id: f?.mesId ?? i.mes_id,
+  });
+  const donde = f ? getNombreMes(f.mes, f.anio) : getNombreMes(i.mes, i.anio);
+  return { ok: true, ingreso: { id, ...nuevo }, mensaje: `Ingreso «${nuevo.concepto}» cambiado en ${donde} (${lugar})` };
 }
 
-function eliminarIngreso(args: Args, ctx: Contexto) {
-  const { lugar } = ambitoDe(args, ctx, true);
-  const id = entero(args.id) ?? fallo('Falta el id del ingreso');
-  if (lugar === 'hogar') {
-    const i = lineaHogar('ingresos', id!);
-    getDb().prepare('DELETE FROM ingresos WHERE id = ?').run(id);
-    return { ok: true, mensaje: `Ingreso «${i.inquilino}» de ${i.aportacion} € borrado de ${getNombreMes(i.mes, i.anio)} (hogar)` };
-  }
-  const i = lineaPersonal('personal_ingresos_mes', id!, ctx.user.id);
-  getDb().prepare('DELETE FROM personal_ingresos_mes WHERE id = ? AND user_id = ?').run(id, ctx.user.id);
-  return { ok: true, mensaje: `Ingreso «${i.concepto}» de ${i.importe} € borrado de ${getNombreMes(i.mes, i.anio)} (personal)` };
-}
+function eliminarIngreso(args: Args, ctx: Contexto) { return eliminarLinea(args, ctx, 'ingreso'); }
 
 function dividirIngreso(args: Args, ctx: Contexto) {
-  const { lugar, a } = ambitoDe(args, ctx, true);
+  const { a } = ambitoDe(args, ctx, true);
   const id = entero(args.id) ?? fallo('Falta el id del ingreso');
   const lista = Array.isArray(args.partes) ? args.partes as Args[] : [];
   if (lista.length < 2 || lista.length > 20) fallo('Pasa entre 2 y 20 partes');
-  const hogar = lugar === 'hogar';
-  const orig = hogar ? lineaHogar('ingresos', id!) : lineaPersonal('personal_ingresos_mes', id!, ctx.user.id);
-  const total = Number(hogar ? orig.aportacion : orig.importe);
-  const concepto0 = String(hogar ? orig.inquilino : orig.concepto);
+  const orig = linea(a, 'ingreso', id!);
+  const total = orig.importe;
+  const concepto0 = orig.concepto;
   const partes = lista.map((x, n) => {
     if (!x || typeof x !== 'object') fallo(`Parte ${n + 1}: no válida`);
-    const fecha = x.fecha == null || x.fecha === '' ? (orig.fecha as string | null) : fechaDe({ fecha: x.fecha }).fecha;
+    const fecha = x.fecha == null || x.fecha === '' ? orig.fecha : fechaDe({ fecha: x.fecha }).fecha;
     return {
       importe: importeDe(x.importe), banco: cuentaDe(a, x.cuenta ?? fallo(`Parte ${n + 1}: falta la cuenta`)).nombre,
-      concepto: texto(x.concepto) ?? concepto0, fecha, comentario: x.comentario === undefined ? (orig.comentario as string | null) : texto(x.comentario),
+      concepto: texto(x.concepto) ?? concepto0, fecha, comentario: x.comentario === undefined ? orig.comentario : texto(x.comentario),
     };
   });
   const suma = redondea(partes.reduce((t, x) => t + x.importe, 0));
@@ -1040,15 +985,8 @@ function dividirIngreso(args: Args, ctx: Contexto) {
   const ids: number[] = [id!];
   db.transaction(() => {
     const [p0, ...resto] = partes;
-    if (hogar) {
-      db.prepare('UPDATE ingresos SET inquilino = ?, aportacion = ?, banco = ?, fecha = ?, comentario = ? WHERE id = ?').run(p0.concepto, p0.importe, p0.banco, p0.fecha, p0.comentario, id);
-      const ins = db.prepare('INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario, fecha, banco) VALUES (?, ?, ?, ?, ?, ?)');
-      for (const x of resto) ids.push(Number(ins.run(orig.mes_id, x.concepto, x.importe, x.comentario, x.fecha, x.banco).lastInsertRowid));
-    } else {
-      db.prepare('UPDATE personal_ingresos_mes SET concepto = ?, importe = ?, banco = ?, fecha = ?, comentario = ? WHERE id = ? AND user_id = ?').run(p0.concepto, p0.importe, p0.banco, p0.fecha, p0.comentario, id, ctx.user.id);
-      const ins = db.prepare('INSERT INTO personal_ingresos_mes (user_id, anio, mes, concepto, importe, fecha, comentario, banco) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-      for (const x of resto) ids.push(Number(ins.run(ctx.user.id, orig.anio, orig.mes, x.concepto, x.importe, x.fecha, x.comentario, x.banco).lastInsertRowid));
-    }
+    actualizarMovimiento(idAmbito(a), id!, { concepto: p0.concepto, importe: p0.importe, cuenta_id: idCuenta(a, p0.banco), fecha: p0.fecha, comentario: p0.comentario });
+    for (const x of resto) ids.push(apuntar(a, 'ingreso', { mesId: orig.mes_id, concepto: x.concepto, importe: x.importe, fecha: x.fecha, cuenta: x.banco, comentario: x.comentario }));
   })();
   return {
     ok: true, mes: getNombreMes(orig.mes, orig.anio),
@@ -1059,7 +997,7 @@ function dividirIngreso(args: Args, ctx: Contexto) {
 
 /** Bloquea o desbloquea meses; solo con la aprobación del usuario (confirmado) */
 function bloquearMeses(args: Args, ctx: Contexto, bloquear: boolean) {
-  const { lugar } = ambitoDe(args, ctx, true);
+  const { lugar, a } = ambitoDe(args, ctx, true);
   if (args.confirmado !== true) {
     fallo(`Pide antes permiso al usuario para ${bloquear ? 'bloquear' : 'desbloquear'} estos meses y vuelve a llamar con confirmado=true cuando lo apruebe.`);
   }
@@ -1075,12 +1013,9 @@ function bloquearMeses(args: Args, ctx: Contexto, bloquear: boolean) {
   const cambian = meses.filter(m => m.bloqueado !== bloquear);
   // A diferencia del botón de la aplicación, no reabre el cierre: lo decidido al cerrar se mantiene
   // y lo que se arrastra al mes siguiente se recalcula con los cambios
-  const upd = getDb().prepare(lugar === 'hogar'
-    ? 'UPDATE meses SET bloqueado = ?, autobloqueado = 1 WHERE id = ?'
-    : 'UPDATE personal_meses SET bloqueado = ?, autobloqueado = 1 WHERE id = ? AND user_id = ?');
-  getDb().transaction(() => {
-    for (const m of cambian) (lugar === 'hogar' ? upd.run(bloquear ? 1 : 0, m.id) : upd.run(bloquear ? 1 : 0, m.id, ctx.user.id));
-  })();
+  const upd = getDb().prepare('UPDATE meses SET bloqueado = ?, autobloqueado = 1 WHERE id = ? AND ambito_id = ?');
+  const amb = idAmbito(a);
+  getDb().transaction(() => { for (const m of cambian) upd.run(bloquear ? 1 : 0, m.id, amb); })();
   const nombres = (l: typeof meses) => l.map(m => getNombreMes(m.mes, m.anio)).join(', ');
   const iguales = meses.filter(m => m.bloqueado === bloquear);
   return {

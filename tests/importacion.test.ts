@@ -27,8 +27,9 @@ function importar(a: { userId: number }, banco: string, movs: MovimientoExtracto
 
 const contar = (a: { userId: number }) => {
   const db = getDb();
-  const n = (t: string) => (db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE user_id = ?`).get(a.userId) as { n: number }).n;
-  return { gastos: n('personal_gastos_mes'), ingresos: n('personal_ingresos_mes') };
+  const n = (tipo: string) => (db.prepare(`SELECT COUNT(*) AS n FROM movimientos mv JOIN ambitos am ON am.id = mv.ambito_id
+    WHERE am.user_id = ? AND mv.tipo = ?`).get(a.userId, tipo) as { n: number }).n;
+  return { gastos: n('gasto'), ingresos: n('ingreso') };
 };
 
 describe('importación de un extracto en una cuenta de Personal', () => {

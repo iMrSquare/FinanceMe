@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getDb, getIngresos, getMes, isMesBloqueado } from '@/lib/db';
+import { createIngreso, getIngresos, getMes, isMesBloqueado, mesDelAmbito, HOGAR } from '@/lib/db';
 import { requireEditor, requireHogar } from '@/lib/auth';
 
 export async function GET(req: Request) {
@@ -18,10 +18,9 @@ export async function POST(req: Request) {
   if (auth instanceof NextResponse) return auth;
   const { mes_id, inquilino, aportacion, comentario, fecha, banco } = await req.json();
   if (!mes_id || !inquilino) return NextResponse.json({ error: 'mes_id e inquilino requeridos' }, { status: 400 });
+  if (!mesDelAmbito(Number(mes_id), HOGAR)) return NextResponse.json({ error: 'El mes no existe' }, { status: 404 });
   if (isMesBloqueado(mes_id)) return NextResponse.json({ error: 'Este mes está bloqueado' }, { status: 403 });
-  const db = getDb();
-  const result = db.prepare(
-    'INSERT INTO ingresos (mes_id, inquilino, aportacion, comentario, fecha, banco) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(mes_id, inquilino, aportacion ?? 0, comentario ?? null, fecha || null, typeof banco === 'string' && banco ? banco : null);
-  return NextResponse.json({ id: result.lastInsertRowid }, { status: 201 });
+  const id = createIngreso(Number(mes_id), { inquilino, aportacion: aportacion ?? 0, comentario: comentario ?? null, fecha: fecha || null,
+    banco: typeof banco === 'string' && banco ? banco : null });
+  return NextResponse.json({ id }, { status: 201 });
 }

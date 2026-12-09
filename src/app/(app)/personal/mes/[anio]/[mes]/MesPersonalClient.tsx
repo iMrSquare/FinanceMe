@@ -37,6 +37,8 @@ interface Props {
   cierreAplica: boolean;
   /** Mes anterior bloqueado sin decidir qué hacer con lo que quedó */
   cierrePendiente: CierreInfo | null;
+  /** Puede enlazar gastos con el Hogar (miembro con permiso de editar) */
+  enlaceHogar: boolean;
 }
 
 const plural = (n: number, s: string) => `${n} ${s}${n !== 1 ? 's' : ''}`;
@@ -44,7 +46,7 @@ const plural = (n: number, s: string) => `${n} ${s}${n !== 1 ? 's' : ''}`;
 export default function MesPersonalClient({
   anio, mes, mesExists, bloqueado: initBloqueado, meses, gastos: initGastos, ingresos: initIngresos,
   categorias, bancos, gastosFijos, ingresosFijos,
-  mesId, movimientos: initMovs, huchas: initHuchas, saldoAnterior, cierreAplica, cierrePendiente,
+  mesId, movimientos: initMovs, huchas: initHuchas, saldoAnterior, cierreAplica, cierrePendiente, enlaceHogar,
 }: Props) {
   const router = useRouter();
   const toast = useToast();
@@ -123,12 +125,13 @@ export default function MesPersonalClient({
     const body = {
       anio, mes, concepto: gastoForm.concepto.trim(), fecha: gastoForm.fecha || null, categoria: gastoForm.categoria || null,
       banco: gastoForm.banco || null, importe: parseFloat(gastoForm.importe) || 0, comentario: gastoForm.comentario || null,
+      ...(enlaceHogar ? { enlace: gastoForm.enlace || null } : {}),
     };
     const res = await fetch(gastoForm.id ? `/api/personal/mes/gastos/${gastoForm.id}` : '/api/personal/mes/gastos', {
       method: gastoForm.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     setSaving(false);
-    if (!res.ok) { toast('No se pudo guardar el gasto', 'error'); return; }
+    if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? 'No se pudo guardar el gasto', 'error'); return; }
     setGastoForm(null);
     toast('Gasto guardado');
     router.refresh();
@@ -169,8 +172,9 @@ export default function MesPersonalClient({
     return null;
   }
 
-  const borrarGasto = (g: MesGastoRow) => setConfirm({ msg: `¿Eliminar «${g.concepto}»?`, fn: async () => {
-    await fetch(`/api/personal/mes/gastos/${g.id}`, { method: 'DELETE' });
+  const borrarGasto = (g: MesGastoRow) => setConfirm({ msg: `¿Eliminar «${g.concepto}»?${g.enlace_tipo ? ' También se borra lo que creó en el Hogar.' : ''}`, fn: async () => {
+    const res = await fetch(`/api/personal/mes/gastos/${g.id}`, { method: 'DELETE' }).catch(() => null);
+    if (!res?.ok) { toast((await res?.json().catch(() => ({})))?.error ?? 'No se pudo eliminar el gasto', 'error'); return; }
     setGastos(prev => prev.filter(x => x.id !== g.id));
     toast('Gasto eliminado');
   }});
@@ -277,7 +281,7 @@ export default function MesPersonalClient({
         onDone={msg => { setCierre(null); if (cierre.mes_id === mesId) setBloqueado(true); toast(msg); recargarHuchas(); router.refresh(); }} />}
       {movForm && <MovimientoFormModal form={movForm} setForm={setMovForm} huchas={huchas} cuentas={bancos} onClose={() => setMovForm(null)} onSave={guardarMovimiento} saving={saving}
         onDelete={movForm.id ? () => { const m = movimientos.find(x => x.id === movForm.id); if (m) { setMovForm(null); borrarMovimiento(m); } } : undefined} />}
-      {gastoForm && <GastoFormModal form={gastoForm} setForm={setGastoForm} categorias={categorias} bancos={bancos} onClose={() => setGastoForm(null)} onSave={guardarGasto} saving={saving} />}
+      {gastoForm && <GastoFormModal form={gastoForm} setForm={setGastoForm} categorias={categorias} bancos={bancos} onClose={() => setGastoForm(null)} onSave={guardarGasto} saving={saving} enlaceHogar={enlaceHogar} />}
       {ingresoForm && <IngresoFormModal form={ingresoForm} setForm={setIngresoForm} conFecha cuentas={bancos} onClose={() => setIngresoForm(null)} onSave={guardarIngreso} saving={saving} />}
       {modalNuevoMes}
       {confirm && <ConfirmDialog message={confirm.msg} onConfirm={async () => { await confirm.fn(); setConfirm(null); }} onCancel={() => setConfirm(null)} />}

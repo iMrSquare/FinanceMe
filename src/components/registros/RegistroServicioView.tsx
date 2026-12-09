@@ -238,7 +238,7 @@ function CompaniasModal({ tipo, companias: init, onClose, onChanged }: { tipo: T
   }
 
   async function eliminar(c: Categoria) {
-    await fetch(`/api/categorias/${c.id}`, { method: 'DELETE' });
+    await fetch(`/api/categorias/${c.id}?tipo=${tipo}`, { method: 'DELETE' });
     actualizar(cats.filter(x => x.id !== c.id));
     setBorrar(null);
     toast('Compañía eliminada');
