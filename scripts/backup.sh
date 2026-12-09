@@ -46,6 +46,8 @@ copiar() {
   rm -f "$tmp"
 
   sqlite3 "$DB_FILE" ".backup '$tmp'"
+  # La copia hereda el modo WAL; en modo normal es un único archivo, sin -wal ni -shm al lado
+  sqlite3 "$tmp" 'PRAGMA journal_mode=DELETE;' >/dev/null
   if [ "$(sqlite3 "$tmp" 'PRAGMA integrity_check;')" != "ok" ]; then
     rm -f "$tmp"
     log "la copia no pasa integrity_check; no se guarda"
