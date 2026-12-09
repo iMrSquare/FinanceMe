@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "migrar": "tsx scripts/migrar.ts"
   },
   "dependencies": {
     "@types/better-sqlite3": "^7.6.13",
@@ -35,6 +36,7 @@
     "eslint-config-next": "16.5.0",
     "playwright": "^1.64.1",
     "tailwindcss": "^4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.2"
   },

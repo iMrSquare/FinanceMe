@@ -6,6 +6,8 @@ import { type ModoAhorro } from './ahorro';
 import { lineasRecurrentesMes, REGISTRO_LABEL, type RegistroTipo } from './recurrentes';
 import { sugerirIcono } from './categoryIcons';
 import type { SessionUser } from './auth-edge';
+import { modeloUnicoMigrado } from './modelo/esquema';
+import { migrarAlArrancar, migracionesModeloUnico } from './migraciones/arranque';
 
 // FINANCEME_DB_PATH permite usar otra base de datos (los tests usan una temporal)
 const DB_PATH = process.env.FINANCEME_DB_PATH || path.join(process.cwd(), 'data', 'financeme.db');
@@ -20,13 +22,31 @@ let db: Database.Database;
 export function getDb(): Database.Database {
   if (!db) {
     fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-    db = new Database(DB_PATH);
-    db.pragma('journal_mode = WAL');
-    db.pragma('foreign_keys = ON');
-    initSchema(db);
-    runMigrations(db);
+    const nueva = new Database(DB_PATH);
+    nueva.pragma('journal_mode = WAL');
+    nueva.pragma('foreign_keys = ON');
+    abrirModeloUnico(nueva, DB_PATH);
+    db = nueva;
   }
   return db;
+}
+
+/** Esquema y migraciones de las versiones anteriores al modelo único (solo se ejecutan antes de migrar) */
+export function prepararEsquemaLegado(d: Database.Database): void {
+  initSchema(d);
+  runMigrations(d);
+}
+
+/**
+ * Deja la base de datos en el modelo único: si aún no lo está, la pone al día con las migraciones antiguas
+ * y la migra (con copia previa y verificación). Si la migración no cuadra, la app no arranca.
+ */
+export function abrirModeloUnico(d: Database.Database, ruta: string): void {
+  if (!modeloUnicoMigrado(d)) {
+    prepararEsquemaLegado(d);
+    migrarAlArrancar(d, ruta);
+  }
+  migracionesModeloUnico(d);
 }
 
 function initSchema(db: Database.Database) {
