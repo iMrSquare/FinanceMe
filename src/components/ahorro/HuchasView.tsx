@@ -181,42 +181,37 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, cuentas, onClose, onCam
     .then(d => setDatos(d?.movimientos ? d : { movimientos: [], meses: [] })).catch(() => setDatos({ movimientos: [], meses: [] })), [api, hucha.id]);
   useEffect(() => { cargar(); }, [cargar]);
 
-  const meses = datos?.meses ?? [];
-  const abiertos = meses.filter(m => !m.bloqueado);
   const hoy = new Date();
-  const mesPorDefecto = abiertos.find(m => m.anio === hoy.getFullYear() && m.mes === hoy.getMonth() + 1) ?? abiertos[0] ?? meses[0];
-  const mesPorId = (id: number | string | undefined) => meses.find(m => m.id === Number(id));
-  /** Meses bloqueados que toca un cambio (el de origen y el de destino) */
-  const bloqueadosDe = (ids: (number | string | undefined)[]) => [...new Set(ids.map(mesPorId).filter((m): m is MesOpcion => !!m?.bloqueado).map(nombreMes))];
-  const textoAviso = (nombres: string[]) => `${nombres.join(' y ')} ${nombres.length > 1 ? 'están bloqueados' : 'está bloqueado'}. El cambio altera su balance y, si ya estaba cerrado, lo que queda en cuenta en los meses siguientes. El mes sigue bloqueado.`;
+  const hoyIso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+  const CONSECUENCIA = 'El cambio altera su balance y, si ya estaba cerrado, lo que queda en cuenta en los meses siguientes. El mes sigue bloqueado.';
+  const textoAviso = (nombres: string[]) => `${nombres.join(' y ')} ${nombres.length > 1 ? 'están bloqueados' : 'está bloqueado'}. ${CONSECUENCIA}`;
   // Saldo que ve el formulario: el de la hucha, ya con los cambios recargados por el padre
   const opcionesHucha = huchas.map(h => ({ id: h.id, nombre: h.nombre, icono: h.icono, saldo: h.saldo, cuenta_id: h.cuenta_id ?? null }));
 
-  const nuevo = (tipo: TipoMovimiento) => setForm({ tipo, hucha_id: String(hucha.id), importe: '', fecha: '', comentario: '', mes_id: mesPorDefecto ? String(mesPorDefecto.id) : '' });
+  // El mes sale de la fecha (y del inicio de mes configurado)
+  const nuevo = (tipo: TipoMovimiento) => setForm({ tipo, hucha_id: String(hucha.id), importe: '', fecha: hoyIso, comentario: '' });
   const editar = (m: MovHucha) => setForm({
     id: m.id, tipo: m.importe < 0 ? 'retirar' : 'aportar', hucha_id: String(m.hucha_id), importe: String(Math.abs(m.importe)),
-    fecha: m.fecha?.split('T')[0] ?? '', comentario: m.comentario ?? '', mes_id: String(m.mes_id),
+    fecha: m.fecha?.split('T')[0] ?? '', comentario: m.comentario ?? '',
     original: m.hecho ? { hucha_id: m.hucha_id, importe: m.importe } : undefined,
     ...(cuentas ? { cuenta_id: m.cuenta_id ? String(m.cuenta_id) : '' } : {}),
   });
 
-  /** Antes de guardar: si toca un mes bloqueado, avisa primero */
-  function pedirGuardar() {
-    if (!form) return;
-    const original = form.id ? movs.find(x => x.id === form.id)?.mes_id : undefined;
-    const nombres = bloqueadosDe([form.mes_id, original]);
-    if (nombres.length) setAvisoGuardar(textoAviso(nombres)); else guardar(false);
-  }
+  /** Guarda; si toca un mes bloqueado, el servidor lo dice y se pide confirmación antes de repetir con forzar */
   async function guardar(forzar: boolean) {
     if (!form) return;
     setAvisoGuardar(null);
     setSaving(true);
-    const body = { mes_id: Number(form.mes_id), hucha_id: Number(form.hucha_id), tipo: form.tipo, importe: Number(form.importe), fecha: form.fecha || null, comentario: form.comentario || null, forzar, ...cuentaDelMovimiento(form) };
+    const body = { hucha_id: Number(form.hucha_id), tipo: form.tipo, importe: Number(form.importe), fecha: form.fecha || null, comentario: form.comentario || null, forzar, ...cuentaDelMovimiento(form) };
     const res = await fetch(form.id ? `${api}/movimientos/${form.id}` : `${api}/movimientos`, {
       method: form.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     setSaving(false);
-    if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? 'No se pudo guardar', 'error'); return; }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data.bloqueado && !forzar) { setAvisoGuardar(`${data.error.split(':')[0]}. ${CONSECUENCIA}`); return; }
+      toast(data.error ?? 'No se pudo guardar', 'error'); return;
+    }
     toast(form.tipo === 'retirar' ? 'Retirada guardada' : 'Aportación guardada');
     setForm(null); cargar(); onCambio();
   }
@@ -248,14 +243,11 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, cuentas, onClose, onCam
           </p>
           {canEdit && (
             <div className="flex gap-2">
-              <Button size="sm" variant="ghost" onClick={() => nuevo('retirar')} disabled={!meses.length || hucha.saldo <= 0}>Retirar</Button>
-              <Button size="sm" variant="add" icon={<PlusIcon />} onClick={() => nuevo('aportar')} disabled={!meses.length}>Aportar</Button>
+              <Button size="sm" variant="ghost" onClick={() => nuevo('retirar')} disabled={hucha.saldo <= 0}>Retirar</Button>
+              <Button size="sm" variant="add" icon={<PlusIcon />} onClick={() => nuevo('aportar')}>Aportar</Button>
             </div>
           )}
         </div>
-        {canEdit && datos && !meses.length && (
-          <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>Aún no hay ningún mes creado. Crea uno en el Mes para apuntar movimientos.</p>
-        )}
         {datos === null ? <SkeletonRows rows={3} /> : movs.length === 0 ? (
           <EmptyState icon={<PiggyIcon />} title="Esta hucha aún no tiene movimientos" text={canEdit ? 'Aporta o retira dinero en el mes que quieras.' : undefined} />
         ) : (
@@ -305,9 +297,9 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, cuentas, onClose, onCam
           </div>
         )}
       </Modal>
-      {form && <MovimientoFormModal form={form} setForm={setForm} huchas={opcionesHucha} cuentas={cuentas} onClose={() => setForm(null)} onSave={pedirGuardar} saving={saving}
+      {form && <MovimientoFormModal form={form} setForm={setForm} huchas={opcionesHucha} cuentas={cuentas} onClose={() => setForm(null)} onSave={() => guardar(false)} saving={saving}
         onDelete={form.id ? () => { const m = movs.find(x => x.id === form.id); if (m) setBorrar(m); } : undefined}
-        conMes={{ opciones: meses.map(m => ({ id: m.id, label: nombreMes(m), bloqueado: m.bloqueado })), permitirBloqueados: true }} />}
+        fechaObligatoria />}
       {avisoGuardar && <ConfirmDialog message="¿Cambiar un mes bloqueado?" detail={avisoGuardar} confirmLabel="Guardar igualmente"
         onConfirm={() => guardar(true)} onCancel={() => setAvisoGuardar(null)} />}
       {borrar && <ConfirmDialog message={`¿Eliminar esta ${borrar.importe < 0 ? 'retirada' : 'aportación'} de ${formatEUR(Math.abs(borrar.importe))}?`}

@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
-import { getSession } from '@/lib/auth';
-import { getAllUsers, getUserById, isHogarActivated } from '@/lib/db';
+import { getSession, canEdit, puedeVerHogar } from '@/lib/auth';
+import { getAllUsers, getUserById, isHogarActivated, tienePersonal } from '@/lib/db';
+import { getInicioMes } from '@/lib/inicioMes';
 import { recuperacionRestante } from '@/lib/totp';
 import { getUpdateInfo } from '@/lib/updates';
 import { SECCIONES_CONFIG, type SeccionConfig } from '@/lib/configuracion';
@@ -10,6 +11,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import PerfilSecciones from '@/components/configuracion/PerfilSecciones';
 import AdminSecciones from '@/components/configuracion/AdminSecciones';
 import Integraciones from '@/components/configuracion/Integraciones';
+import InicioMesConfig from '@/components/configuracion/InicioMes';
 import { origenPublico } from '@/lib/oauth';
 
 export const metadata = { title: 'Configuración' };
@@ -47,7 +49,10 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
         ))}
       </nav>
 
-      {seccion === 'integraciones'
+      {seccion === 'mes'
+        ? <InicioMesConfig personal={tienePersonal(session.id) ? getInicioMes({ userId: session.id }) : null}
+            hogar={puedeVerHogar(session.role) ? { inicio: getInicioMes(null), editable: canEdit(session.role) } : null} />
+        : seccion === 'integraciones'
         ? <div className="max-w-3xl space-y-5"><Integraciones url={await urlMcp()} /></div>
         : seccion === 'perfil' || seccion === 'cuenta' || seccion === 'apariencia' || seccion === 'datos'
         ? <PerfilSecciones key={seccion} session={session} hogarDisponible={esAdmin || isHogarActivated()} copiaHogar={esAdmin} seccion={seccion} dosPasos={dosPasos} />

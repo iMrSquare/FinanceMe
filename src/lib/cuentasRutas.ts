@@ -3,13 +3,14 @@ import { requireEditor, requireHogar, requireSession, type SessionUser } from '.
 import { createCuenta, deleteCuenta, getCuenta, getCuentas, getCategorias, getHuchas, getMeses, getPersonalCategorias, getPersonalMeses, updateCuenta } from './db';
 import { aplicarPorCuenta, proponerPorCuenta, type AccionImport, type LineaImport, type TipoExistente } from './importacion';
 import type { MovimientoExtracto } from './extractos';
-import { getCortes, getInicioMes, ingresosFijos, leerInicioMes, setInicioMes } from './inicioMes';
+import { getCortes, getInicioMes, describirInicioMes } from './inicioMes';
 import { desmarcarInicioMes, marcarInicioMes, planInicioMes } from './nomina';
 import {
   asignarSinCuenta, createTransferencia, deleteTransferencia, getCuentaDetalle, getResumenCuentas, getSinCuenta, getTransferencia,
   updateTransferencia, validarTransferencia, type AmbitoCuentas,
 } from './cuentas';
 import { leerCuenta, leerTransferencia } from './cuentasApi';
+import { conBloqueoTodas } from './conBloqueo';
 
 /**
  * Rutas de Cuentas y Transferencias, iguales en Personal y en Hogar.
@@ -27,7 +28,7 @@ const json = (r: Request) => r.json().catch(() => ({})) as Promise<Record<string
 const noEncontrada = () => NextResponse.json({ error: 'No encontrada' }, { status: 404 });
 
 export function rutasCuentas(scope: Scope) {
-  return {
+  return conBloqueoTodas({
     /** Cuentas con su saldo actual y proyectado, y lo que aún no está en ninguna cuenta */
     async listar() {
       const s = await sesion(scope, false); if (s instanceof NextResponse) return s;
@@ -61,14 +62,6 @@ export function rutasCuentas(scope: Scope) {
       const texto = (v: unknown, max = 300) => (typeof v === 'string' ? v : '').slice(0, max);
       const fechaOk = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
-      // Cuándo empieza el mes al importar (natural o al cobrar un ingreso)
-      if (body.paso === 'ajuste') {
-        const v = leerInicioMes(body.inicio as Parameters<typeof leerInicioMes>[0]);
-        if (!v) return NextResponse.json({ error: 'Ajuste no válido' }, { status: 400 });
-        setInicioMes(s.a, v);
-        return NextResponse.json({ ok: true, inicio: v });
-      }
-
       if (body.paso === 'aplicar') {
         if (!Array.isArray(body.lineas)) return NextResponse.json({ error: 'Faltan los movimientos' }, { status: 400 });
         const lineas: LineaImport[] = (body.lineas as Record<string, unknown>[]).slice(0, 3000).map(l => {
@@ -97,7 +90,7 @@ export function rutasCuentas(scope: Scope) {
       const { propuestas, meses, claves } = proponerPorCuenta(s.a, cuenta.nombre, movs);
       return NextResponse.json({
         movimientos: movs, propuestas, meses, claves,
-        inicio: getInicioMes(s.a), ingresosFijos: ingresosFijos(s.a),
+        inicio: describirInicioMes(getInicioMes(s.a)),
         huchas: getHuchas(s.a).map(h => ({ id: h.id, nombre: h.nombre, icono: h.icono })),
         categorias: (s.a ? getPersonalCategorias(s.a.userId) : getCategorias('gasto')).filter(c => !c.oculta).map(c => c.nombre),
         cuentas: getCuentas(s.a).map(c => ({ id: c.id, nombre: c.nombre })),
@@ -135,11 +128,11 @@ export function rutasCuentas(scope: Scope) {
       deleteCuenta(Number((await params).id), s.a);
       return NextResponse.json({ ok: true });
     },
-  };
+  });
 }
 
 export function rutasTransferencias(scope: Scope) {
-  return {
+  return conBloqueoTodas({
     async crear(req: Request) {
       const s = await sesion(scope, true); if (s instanceof NextResponse) return s;
       const d = leerTransferencia(await json(req));
@@ -165,7 +158,7 @@ export function rutasTransferencias(scope: Scope) {
       if (!deleteTransferencia(Number((await params).id), s.a)) return noEncontrada();
       return NextResponse.json({ ok: true });
     },
-  };
+  });
 }
 
 /**

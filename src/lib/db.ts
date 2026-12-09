@@ -10,6 +10,7 @@ import { modeloUnicoMigrado } from './modelo/esquema';
 import { migrarAlArrancar, migracionesModeloUnico } from './migraciones/arranque';
 import { convertirGastosAhorro, convertirGastosAhorroPersonal, pasarFijosConVencimientoARecurrentesLegado } from './migraciones/ahorroLegado';
 import { cuentasDeAmbito, movimientosPorCuenta, saldosDeAmbito, totalesPorMes } from './modelo/saldos';
+import { claveMesDeFecha } from './modelo/mesDeFecha';
 
 // FINANCEME_DB_PATH permite usar otra base de datos (los tests usan una temporal)
 const DB_PATH = process.env.FINANCEME_DB_PATH || path.join(process.cwd(), 'data', 'financeme.db');
@@ -1236,9 +1237,40 @@ export interface DatosMovimiento {
   miembro_id?: number | null; realizado?: boolean | number; comentario?: string | null; origen?: string;
   registro_tipo?: string | null; registro_id?: number | null; importe_previsto?: number | null;
   enlace_id?: number | null; enlace_tipo?: string | null; huella?: string | null;
+  /** No es una columna: deja escribir en un mes bloqueado (desde la página de una hucha, tras avisar) */
+  permitir_bloqueado?: boolean;
 }
 
+/** Escribir en un mes bloqueado: las rutas lo devuelven como 409 */
+export class MesBloqueadoError extends Error {
+  constructor(public anio: number, public mes: number) { super(`${getNombreMes(mes, anio)} está bloqueado`); }
+}
+
+/**
+ * El mes del ámbito al que va un movimiento con esa fecha según su inicio de mes (se crea vacío si falta).
+ * Un mes pasado creado así nace desbloqueado, como al crearlo a mano.
+ */
+export function mesDeFechaAmbito(ambitoId: number, fecha: string): { id: number; anio: number; mes: number; bloqueado: boolean } {
+  const db = getDb();
+  const [anio, mes] = claveMesDeFecha(db, ambitoId, fecha).split('-').map(Number);
+  db.prepare('INSERT OR IGNORE INTO meses (ambito_id, anio, mes, autobloqueado) VALUES (?, ?, ?, ?)').run(ambitoId, anio, mes, esMesVencido(mes, anio) ? 1 : 0);
+  const m = autoLockMes(db, db.prepare(`${SELECT_MES} WHERE ambito_id = ? AND anio = ? AND mes = ?`).get(ambitoId, anio, mes) as MesFila);
+  return { id: m.id, anio, mes, bloqueado: !!m.bloqueado };
+}
+
+/** El mes que toca por la fecha; si está bloqueado (y no se permite), MesBloqueadoError */
+function mesPorFecha(ambitoId: number, fecha: string, permitirBloqueado = false): number {
+  const m = mesDeFechaAmbito(ambitoId, fecha);
+  if (m.bloqueado && !permitirBloqueado) throw new MesBloqueadoError(m.anio, m.mes);
+  return m.id;
+}
+
+/**
+ * Inserta un movimiento. Si tiene fecha, su mes sale de ella (el `mes_id` dado solo vale para lo que no tiene fecha).
+ * Lanza MesBloqueadoError si ese mes está bloqueado.
+ */
 export function insertarMovimiento(ambitoId: number, d: DatosMovimiento): number {
+  if (d.fecha) d = { ...d, mes_id: mesPorFecha(ambitoId, d.fecha, d.permitir_bloqueado) };
   return Number(getDb().prepare(`INSERT INTO movimientos (ambito_id, mes_id, tipo, cuenta_id, contracuenta_id, fecha, importe, concepto, categoria_id,
       miembro_id, realizado, comentario, origen, registro_tipo, registro_id, importe_previsto, enlace_id, enlace_tipo, huella)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
@@ -1248,8 +1280,14 @@ export function insertarMovimiento(ambitoId: number, d: DatosMovimiento): number
   ).lastInsertRowid);
 }
 
-/** Cambia las columnas dadas de un movimiento del ámbito; devuelve si existía. Lo que comparten los enlazados cambia también en ellos */
+/**
+ * Cambia las columnas dadas de un movimiento del ámbito; devuelve si existía. Lo que comparten los enlazados cambia también en ellos.
+ * Si cambia la fecha, el movimiento pasa al mes que le toca (MesBloqueadoError si está bloqueado).
+ */
 export function actualizarMovimiento(ambitoId: number, id: number, d: Partial<DatosMovimiento>): boolean {
+  const { permitir_bloqueado, ...resto } = d;
+  d = resto;
+  if (d.fecha) d = { ...d, mes_id: mesPorFecha(ambitoId, d.fecha, permitir_bloqueado) };
   const cols = Object.entries(d).filter(([, v]) => v !== undefined)
     .map(([k, v]) => [k, typeof v === 'boolean' ? (v ? 1 : 0) : v] as const);
   if (!cols.length) return !!getDb().prepare('SELECT 1 FROM movimientos WHERE id = ? AND ambito_id = ?').get(id, ambitoId);
@@ -1315,7 +1353,9 @@ function propagarEnlace(id: number, cambios: Record<string, unknown>): void {
     const o = db.prepare('SELECT ambito_id, tipo FROM movimientos WHERE id = ?').get(otro) as { ambito_id: number; tipo: string };
     const set: Record<string, unknown> = {};
     for (const k of ['importe', 'fecha', 'realizado'] as const) if (k in cambios) set[k] = cambios[k];
-    if ('mes_id' in cambios) set.mes_id = mesEquivalente(o.ambito_id, Number(cambios.mes_id));
+    // Cada gemelo va al mes que le toca por su fecha en su ámbito
+    if (typeof cambios.fecha === 'string' && cambios.fecha) set.mes_id = mesPorFecha(o.ambito_id, cambios.fecha);
+    else if ('mes_id' in cambios) set.mes_id = mesEquivalente(o.ambito_id, Number(cambios.mes_id));
     // El gasto del Hogar pagado por mí lleva el concepto y la categoría del de Personal
     if (otro !== g.raiz && o.tipo === 'gasto' && id === g.raiz) {
       if ('concepto' in cambios) set.concepto = cambios.concepto;
@@ -2779,15 +2819,16 @@ function traspasoHucha(a: Ambito, d: MovimientoDatos): Pick<DatosMovimiento, 'cu
   };
 }
 /** Quien llama comprueba antes que la hucha y el mes son del ámbito */
-export function createMovimiento(mesId: number, d: MovimientoDatos, a: Ambito = HOGAR): number {
-  return insertarMovimiento(idAmbito(a), { mes_id: mesId, tipo: 'traspaso', ...traspasoHucha(a, d), realizado: d.hecho !== false });
+/** Con fecha, va al mes que le toca por ella; `mesId` es para lo que no tiene fecha. `forzar` deja escribir en un mes bloqueado */
+export function createMovimiento(mesId: number, d: MovimientoDatos, a: Ambito = HOGAR, forzar = false): number {
+  return insertarMovimiento(idAmbito(a), { mes_id: mesId, tipo: 'traspaso', ...traspasoHucha(a, d), realizado: d.hecho !== false, permitir_bloqueado: forzar });
 }
-/** Con `mesId`, lo pasa también a ese mes (quien llama comprueba que es del ámbito y no está bloqueado) */
-export function updateMovimiento(id: number, d: MovimientoDatos, a: Ambito = HOGAR, mesId?: number): void {
+/** Si cambia la fecha, pasa al mes que le toca. `forzar` deja escribir en un mes bloqueado */
+export function updateMovimiento(id: number, d: MovimientoDatos, a: Ambito = HOGAR, forzar = false): void {
   const prev = getMovimiento(id, a);
   if (!prev) return;
   const cuenta_id = d.cuenta_id !== undefined ? d.cuenta_id : prev.cuenta_id;
-  actualizarMovimiento(idAmbito(a), id, { ...traspasoHucha(a, { ...d, cuenta_id }), ...(mesId ? { mes_id: mesId } : {}) });
+  actualizarMovimiento(idAmbito(a), id, { ...traspasoHucha(a, { ...d, cuenta_id }), permitir_bloqueado: forzar });
 }
 export function setMovimientoHecho(id: number, hecho: boolean, a: Ambito = HOGAR): void {
   actualizarMovimiento(idAmbito(a), id, { realizado: hecho });

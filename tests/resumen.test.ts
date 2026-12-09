@@ -14,9 +14,9 @@ describe('resumen del mes', () => {
   it('Personal: ingresos, gastos (también lo pendiente) y ahorro neto', () => {
     const meses = getPersonalEvolucion(p.a.userId, 3, { anio: 2026, mes: 6 });
     expect(meses.map(m => ({ mes: m.mes, ingresos: m.totalIngresos, gastos: m.totalGastos, balance: m.balance, ahorro: m.ahorroNeto, huchas: m.saldoHuchas }))).toEqual([
-      // El gasto con fecha anterior al saldo inicial sí cuenta en el total del mes.
+      // El gasto del 31 de marzo va a marzo: el mes sale de la fecha, aunque se apuntara desde abril.
       // La hucha «Viaje» se funde con su cuenta «Ahorro» (500 €): el saldo de huchas es la suma de las dos partes
-      { mes: 4, ingresos: 1500, gastos: 1249, balance: 251, ahorro: 0, huchas: 500 },
+      { mes: 4, ingresos: 1500, gastos: 250, balance: 1250, ahorro: 0, huchas: 500 },
       { mes: 5, ingresos: 1500, gastos: 300, balance: 1200, ahorro: 100, huchas: 600 },
       { mes: 6, ingresos: 0, gastos: 140, balance: -140, ahorro: 0, huchas: 600 },
     ]);

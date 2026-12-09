@@ -26,8 +26,6 @@ export interface CuentaOpcion { id: number; nombre: string; principal: number }
 
 export interface MovimientoForm {
   id?: number; tipo: TipoMovimiento; hucha_id: string; importe: string; fecha: string; comentario: string;
-  /** Mes donde va (solo desde la página de una hucha; en el Mes es el abierto) */
-  mes_id?: string;
   /** Importe original del movimiento que se edita (con signo), para calcular lo disponible */
   original?: { hucha_id: number; importe: number };
   /** Personal: cuenta de donde sale (o a la que vuelve) el dinero; '' = la principal */
@@ -83,7 +81,7 @@ function HechoCheck({ m, onToggle }: { m: MesMovimientoRow; onToggle?: () => voi
 
 const nombreHucha = (h: { nombre: string }) => h.nombre;
 
-export function MovimientoFormModal({ form, setForm, huchas, cuentas, onClose, onSave, onDelete, saving, conMes }: {
+export function MovimientoFormModal({ form, setForm, huchas, cuentas, onClose, onSave, onDelete, saving, fechaObligatoria }: {
   form: MovimientoForm; setForm: (f: MovimientoForm) => void; huchas: HuchaOpcion[];
   /** Personal: si la hucha está en una cuenta, se elige de cuál sale el dinero (la principal por defecto) */
   cuentas?: CuentaOpcion[];
@@ -91,7 +89,8 @@ export function MovimientoFormModal({ form, setForm, huchas, cuentas, onClose, o
   /** Al editar: borra el movimiento (en móvil y en columnas estrechas no hay botón en la fila) */
   onDelete?: () => void;
   /** Meses donde se puede apuntar (desde la página de una hucha); sin esto va al Mes abierto */
-  conMes?: { opciones: { id: number; label: string; bloqueado?: boolean }[]; permitirBloqueados?: boolean };
+  /** Desde la página de una hucha no hay Mes abierto: la fecha decide el mes */
+  fechaObligatoria?: boolean;
 }) {
   const hucha = huchas.find(h => String(h.id) === form.hucha_id);
   // Lo que hay en la hucha sin contar este movimiento (si se está editando)
@@ -107,23 +106,13 @@ export function MovimientoFormModal({ form, setForm, huchas, cuentas, onClose, o
       footer={<>
         {form.id && onDelete && <Button variant="danger" onClick={onDelete} disabled={saving} className="mr-auto">Eliminar</Button>}
         <Button onClick={onClose}>Cancelar</Button>
-        <Button variant="primary" onClick={onSave} disabled={saving || !valido || (conMes != null && !form.mes_id)}>{saving ? 'Guardando…' : retirar ? 'Guardar retirada' : 'Guardar aportación'}</Button>
+        <Button variant="primary" onClick={onSave} disabled={saving || !valido || (!!fechaObligatoria && !form.fecha)}>{saving ? 'Guardando…' : retirar ? 'Guardar retirada' : 'Guardar aportación'}</Button>
       </>}>
       <form onSubmit={e => { e.preventDefault(); if (valido) onSave(); }}>
         <div className="mb-3.5">
           <Segmented<TipoMovimiento> value={form.tipo} onChange={tipo => setForm({ ...form, tipo })}
             options={[{ id: 'aportar', label: 'Aportar' }, { id: 'retirar', label: 'Retirar' }]} />
         </div>
-        {conMes && (
-          <div className="mb-3.5">
-            <label htmlFor="mv-mes" className="fm-label">Mes</label>
-            <select id="mv-mes" className="fm-input" value={form.mes_id ?? ''} onChange={e => setForm({ ...form, mes_id: e.target.value })}>
-              <option value="" disabled>Elige un mes</option>
-              {conMes.opciones.map(m => <option key={m.id} value={m.id} disabled={m.bloqueado && !conMes.permitirBloqueados}>{m.label}{m.bloqueado ? ' · bloqueado' : ''}</option>)}
-            </select>
-            {conMes.opciones.find(m => String(m.id) === form.mes_id)?.bloqueado && <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>Este mes está bloqueado: al guardar te pediremos confirmación.</p>}
-          </div>
-        )}
         <div className="mb-3.5">
           <label htmlFor="mv-hucha" className="fm-label">Hucha</label>
           <select id="mv-hucha" className="fm-input" value={form.hucha_id} onChange={e => setForm({ ...form, hucha_id: e.target.value })}>

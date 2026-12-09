@@ -510,9 +510,16 @@ export const gastoAForm = (g: MesGastoRow): GastoForm => ({ id: g.id, concepto: 
 export const ingresoVacio = (banco = ''): IngresoForm => ({ concepto: '', importe: '', fecha: '', comentario: '', banco });
 export const ingresoAForm = (i: MesIngresoRow): IngresoForm => ({ id: i.id, concepto: i.concepto, importe: String(i.importe), fecha: i.fecha?.split('T')[0] ?? '', comentario: i.comentario ?? '', banco: i.banco ?? '' });
 
-function Campo({ id, label, children }: { id: string; label: string; children: ReactNode }) {
-  return <div className="mb-3.5"><label htmlFor={id} className="fm-label">{label}</label>{children}</div>;
+function Campo({ id, label, ayuda, children }: { id: string; label: string; ayuda?: string; children: ReactNode }) {
+  return (
+    <div className="mb-3.5">
+      <label htmlFor={id} className="fm-label">{label}</label>{children}
+      {ayuda && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{ayuda}</p>}
+    </div>
+  );
 }
+/** El mes no se elige: sale de la fecha */
+const AYUDA_FECHA = 'Va al mes que le toca por la fecha, según el inicio de mes de Configuración.';
 
 export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onSave, saving, enlaceHogar = false }: {
   form: GastoForm; setForm: (f: GastoForm) => void; categorias: Opcion[]; bancos: Opcion[]; onClose: () => void; onSave: () => void; saving: boolean;
@@ -532,7 +539,7 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
         <div className="grid grid-cols-2 gap-3">
           <Campo id="g-importe" label="Importe (€)"><input id="g-importe" className={`fm-input${form.registro ? ' opacity-60 cursor-not-allowed' : ''}`} type="number" step="0.01" min="0" inputMode="decimal" value={form.importe} onChange={set('importe')} placeholder="0,00"
             readOnly={!!form.registro} aria-describedby={form.registro ? 'g-importe-registro' : undefined} /></Campo>
-          <Campo id="g-fecha" label="Fecha"><input id="g-fecha" className="fm-input" type="date" value={form.fecha} onChange={set('fecha')} /></Campo>
+          <Campo id="g-fecha" label="Fecha" ayuda={AYUDA_FECHA}><input id="g-fecha" className="fm-input" type="date" value={form.fecha} onChange={set('fecha')} /></Campo>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Campo id="g-cat" label="Categoría">
@@ -598,7 +605,7 @@ export function IngresoFormModal({ form, setForm, conFecha, cuentas, onClose, on
         <Campo id="i-concepto" label="Concepto"><input id="i-concepto" className="fm-input" value={form.concepto} onChange={set('concepto')} placeholder="Ej: Nómina" /></Campo>
         <div className={conFecha || conDia ? 'grid grid-cols-2 gap-3' : ''}>
           <Campo id="i-importe" label="Importe (€)"><input id="i-importe" className="fm-input" type="number" step="0.01" min="0" inputMode="decimal" value={form.importe} onChange={set('importe')} placeholder="0,00" /></Campo>
-          {conFecha && <Campo id="i-fecha" label="Fecha"><input id="i-fecha" className="fm-input" type="date" value={form.fecha} onChange={set('fecha')} /></Campo>}
+          {conFecha && <Campo id="i-fecha" label="Fecha" ayuda={AYUDA_FECHA}><input id="i-fecha" className="fm-input" type="date" value={form.fecha} onChange={set('fecha')} /></Campo>}
           {conDia && <Campo id="i-dia" label="Fecha (día del mes)"><input id="i-dia" className="fm-input" type="number" min="1" max="31" inputMode="numeric" value={form.fecha} onChange={set('fecha')} placeholder="Ej: 28" /></Campo>}
         </div>
         {cuentas && (

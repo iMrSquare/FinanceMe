@@ -32,7 +32,6 @@ const nombreHucha = (h: HuchaOpc) => h.nombre;
 const ETIQUETA_TIPO: Record<LineaExistente['tipo'], string> = { gasto: 'gasto', prestamo: 'préstamo', ingreso: 'ingreso', movimiento: 'hucha', transferencia: 'transferencia' };
 
 interface MesImp { clave: string; anio: number; mes: number; estado: 'abierto' | 'nuevo' | 'bloqueado'; movimientos: number; desde: string | null }
-interface InicioMes { modo: 'natural' | 'ingreso'; ingreso: string | null; respaldo: number }
 
 /**
  * Asistente para importar el extracto de una cuenta: lee el fichero en el navegador, el servidor
@@ -54,10 +53,8 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
   const [huchas, setHuchas] = useState<HuchaOpc[]>([]);
   const [categorias, setCategorias] = useState<string[]>([]);
   const [cuentas, setCuentas] = useState<CuentaOpc[]>([]);
-  /** Movimientos leídos del fichero, para volver a proponer si cambia el inicio del mes */
-  const [leidos, setLeidos] = useState<MovimientoExtracto[]>([]);
-  const [inicio, setInicio] = useState<InicioMes | null>(null);
-  const [ingresosFijos, setIngresosFijos] = useState<{ concepto: string; importe: number }[]>([]);
+  /** Cuándo empieza el mes en este ámbito (se cambia en Configuración) */
+  const [inicio, setInicio] = useState<string | null>(null);
   const [leyendo, setLeyendo] = useState(false);
   const [aplicando, setAplicando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,7 +68,6 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
       setFichero({ nombre: f.name, formato: ext.formato, total: movs.length });
       if (!movs.length) { setError('No se han encontrado movimientos en el fichero. ¿Es un extracto en CSV o Excel?'); return; }
 
-      setLeidos(movs);
       await proponer(movs);
     } catch {
       setError('No se pudo leer el fichero. Sirven los extractos en CSV, XLS o XLSX.');
@@ -86,7 +82,7 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
     const data = await res?.json().catch(() => null);
     if (!res?.ok || !data) { setError(data?.error ?? 'No se pudo preparar la importación'); return; }
     setHuchas(data.huchas); setCategorias(data.categorias); setCuentas(data.cuentas ?? []); setMeses(data.meses ?? []);
-    setInicio(data.inicio ?? null); setIngresosFijos(data.ingresosFijos ?? []);
+    setInicio(data.inicio ?? null);
     const lista: Fila[] = [];
     (data.movimientos as MovimientoExtracto[]).forEach((mov, i) => {
       const p: Propuesta | null = data.propuestas[i];
@@ -102,16 +98,6 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
     });
     lista.sort((x, y) => x.mes.localeCompare(y.mes) || x.mov.fecha.localeCompare(y.mov.fecha));
     setFilas(lista);
-  }
-
-  /** Guarda cuándo empieza el mes y vuelve a repartir el extracto (se pierden los cambios hechos en la lista) */
-  async function cambiarInicio(v: InicioMes) {
-    setInicio(v); setLeyendo(true); setError(null);
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paso: 'ajuste', inicio: v }) }).catch(() => null);
-    if (!res?.ok) { setError('No se pudo guardar cuándo empieza el mes'); setLeyendo(false); return; }
-    setFuera([]);
-    if (leidos.length) await proponer(leidos);
-    setLeyendo(false);
   }
 
   const cambiar = (i: number, cambios: Partial<Fila>) => setFilas(fs => fs && fs.map((f, j) => (j === i ? { ...f, ...cambios } : f)));
@@ -202,33 +188,13 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
             {resumen.nuevos} nuevo{resumen.nuevos !== 1 ? 's' : ''} · {resumen.existentes} ya en el Mes · {resumen.ignorados} sin importar
           </p>
           {inicio && (
-            <div className="fm-import-inicio">
-              <label htmlFor="imp-inicio" className="text-sm" style={{ color: 'var(--text-secondary)' }}>El mes empieza</label>
-              <select id="imp-inicio" className="fm-input !min-h-9 !py-1" disabled={leyendo}
-                value={inicio.modo === 'ingreso' && inicio.ingreso ? `i:${inicio.ingreso}` : 'natural'}
-                onChange={e => cambiarInicio(e.target.value === 'natural'
-                  ? { ...inicio, modo: 'natural', ingreso: null }
-                  : { ...inicio, modo: 'ingreso', ingreso: e.target.value.slice(2) })}>
-                <option value="natural">el día 1</option>
-                {ingresosFijos.map(i => <option key={i.concepto} value={`i:${i.concepto}`}>al cobrar «{i.concepto}»</option>)}
-              </select>
-              {inicio.modo === 'ingreso' && (
-                <>
-                  <label htmlFor="imp-respaldo" className="text-sm" style={{ color: 'var(--text-secondary)' }}>y, si no aparece, el día</label>
-                  <select id="imp-respaldo" className="fm-input !min-h-9 !py-1 !w-auto" disabled={leyendo} value={inicio.respaldo}
-                    onChange={e => cambiarInicio({ ...inicio, respaldo: Number(e.target.value) })}>
-                    {Array.from({ length: 12 }, (_, k) => 20 + k).map(d => <option key={d} value={d}>{d}</option>)}
-                  </select>
-                </>
-              )}
-              {ingresosFijos.length === 0 && (
-                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Añade tu nómina en los ingresos del Previsto para que el mes empiece al cobrarla.</span>
-              )}
-            </div>
+            <p className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>
+              {inicio}. <a href="/ajustes?seccion=mes" className="underline">Cambiar</a>
+            </p>
           )}
           {nuevos.length > 0 && (
             <p className="text-xs mb-2" role="status" style={{ color: 'var(--text-secondary)' }}>
-              Se crea{nuevos.length !== 1 ? 'n' : ''} {nuevos.map(nombreMes).join(', ')} con su Previsto, y lo que ya esté previsto se marca como venido.
+              Se crea{nuevos.length !== 1 ? 'n' : ''} {nuevos.map(nombreMes).join(', ')}, vacío{nuevos.length !== 1 ? 's' : ''}.
             </p>
           )}
           {bloqueados.length > 0 && (

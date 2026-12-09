@@ -1,11 +1,10 @@
 import { getDb, getMes, getOrCreateMes, idMes, getPersonalMes, getNombreMes, getCuentas, idAmbito, type Ambito } from './db';
-import { getCortes, getInicioMes, guardarCortes, ingresosFijos, quitarCorte, setInicioMes } from './inicioMes';
+import { getCortes, getInicioMes, guardarCortes, quitarCorte, setInicioMes } from './inicioMes';
 
 /**
  * El ingreso que inicia el mes (Personal y Hogar): un cobro de la cuenta principal (la nómina, por ejemplo)
  * desde el que empieza el mes siguiente. Lo ya apuntado desde ese día en el mes de su fecha (de todas las cuentas)
- * pasa al mes siguiente; si allí hay una línea del Previsto que espera lo mismo, se completa con el real en vez de
- * quedar duplicada. Solo se mueve lo que ya ha pasado (gastos cobrados, aportaciones hechas e ingresos con fecha).
+ * pasa al mes siguiente. Solo se mueve lo que ya ha pasado (gastos cobrados, aportaciones hechas e ingresos con fecha).
  */
 
 interface MesYM { anio: number; mes: number }
@@ -13,7 +12,7 @@ export interface PlanInicioMes {
   fecha: string; concepto: string;
   origen: MesYM & { nombre: string };
   destino: MesYM & { nombre: string };
-  /** El mes siguiente aún no existe: se crea con su Previsto */
+  /** El mes siguiente aún no existe: se crea (vacío) */
   crearDestino: boolean;
   /** Movimientos que pasan al mes siguiente */
   mover: number;
@@ -25,7 +24,6 @@ export interface PlanInicioMes {
 
 const sig = (m: MesYM): MesYM => (m.mes === 12 ? { anio: m.anio + 1, mes: 1 } : { anio: m.anio, mes: m.mes + 1 });
 const clave = (m: MesYM) => `${m.anio}-${String(m.mes).padStart(2, '0')}`;
-const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 /** El mes creado (id y si está bloqueado), o null */
 function mesDe(a: Ambito, m: MesYM): { id: number; bloqueado: boolean } | null {
@@ -92,41 +90,11 @@ export function marcarInicioMes(a: Ambito, ingresoId: number): { movidos: number
     const destinoId = crearMes(a, d);
     const f = filas(a, origen, plan.fecha);
     const pasar = db.prepare('UPDATE movimientos SET mes_id = ? WHERE id = ?');
-    const borrar = db.prepare('DELETE FROM movimientos WHERE id = ?');
-    for (const g of f.gastos) {
-      // Una línea del Previsto pendiente con el mismo concepto se completa con el gasto real.
-      // Las líneas de luz y agua toman el importe de su Registro: no se completan aquí
-      const prev = g.registro_id == null
-        ? db.prepare("SELECT id FROM movimientos WHERE mes_id = ? AND tipo = 'gasto' AND realizado = 0 AND registro_id IS NULL AND lower(concepto) = lower(?) LIMIT 1").get(destinoId, g.concepto) as { id: number } | undefined
-        : undefined;
-      if (prev) {
-        db.prepare('UPDATE movimientos SET importe = ?, fecha = ?, realizado = 1, cuenta_id = COALESCE(?, cuenta_id), categoria_id = COALESCE(categoria_id, ?) WHERE id = ?')
-          .run(g.importe, g.fecha, g.cuenta_id, g.categoria_id, prev.id);
-        borrar.run(g.id);
-      } else pasar.run(destinoId, g.id);
-      movidos++;
-    }
-    for (const i of f.ingresos) {
-      const prev = db.prepare("SELECT id FROM movimientos WHERE mes_id = ? AND tipo = 'ingreso' AND fecha IS NULL AND lower(concepto) = lower(?) LIMIT 1").get(destinoId, i.concepto) as { id: number } | undefined;
-      if (prev) {
-        db.prepare('UPDATE movimientos SET importe = ?, fecha = ?, cuenta_id = COALESCE(?, cuenta_id) WHERE id = ?').run(i.importe, i.fecha, i.cuenta_id, prev.id);
-        borrar.run(i.id);
-      } else pasar.run(destinoId, i.id);
-      movidos++;
-    }
-    for (const h of f.huchas) {
-      // La aportación prevista a la misma hucha se da por hecha con la real
-      const prev = db.prepare("SELECT id FROM movimientos WHERE mes_id = ? AND tipo = 'traspaso' AND realizado = 0 AND contracuenta_id IS ? LIMIT 1").get(destinoId, h.contracuenta_id) as { id: number } | undefined;
-      if (prev) {
-        db.prepare('UPDATE movimientos SET importe = ?, fecha = ?, realizado = 1, cuenta_id = COALESCE(?, cuenta_id) WHERE id = ?').run(h.importe, h.fecha, h.cuenta_id, prev.id);
-        borrar.run(h.id);
-      } else pasar.run(destinoId, h.id);
-      movidos++;
-    }
+    for (const x of [...f.gastos, ...f.ingresos, ...f.huchas]) { pasar.run(destinoId, x.id); movidos++; }
     // El cobro queda como inicio del mes, también para importar extractos de otras cuentas
     guardarCortes(a, { [clave(origen)]: plan.fecha });
-    const fijo = ingresosFijos(a).find(x => norm(x.concepto) === norm(plan.concepto));
-    if (fijo) setInicioMes(a, { ...getInicioMes(a), modo: 'ingreso', ingreso: fijo.concepto });
+    // Si el mes empezaba un día fijo, desde ahora empieza al cobrar este ingreso
+    if (getInicioMes(a).modo === 'dia') setInicioMes(a, { modo: 'nomina', concepto: plan.concepto, respaldo: 28 });
   })();
   return { movidos, plan };
 }

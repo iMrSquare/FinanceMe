@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { atenderMcp } from '@/lib/mcp';
 import { getUserById, setMesBloqueado } from '@/lib/db';
+import { setInicioMes } from '@/lib/inicioMes';
 import { escenarioHogar, escenarioPersonal, fijarHoy } from './fixtures';
 
 // El conector de IA sobre el modelo único: las mismas herramientas para Personal y Hogar
@@ -53,5 +54,16 @@ describe('conector de IA (MCP)', () => {
 
   it('no apunta en un mes bloqueado', async () => {
     await expect(llamar('anadir_gasto', { ambito: 'personal', concepto: 'X', importe: 1, fecha: '2026-04-10' })).rejects.toThrow(/bloqueado/);
+  });
+
+  it('el mes sale de la fecha y del inicio de mes, no de un parámetro', async () => {
+    await expect(llamar('anadir_gasto', { ambito: 'personal', concepto: 'X', importe: 1, fecha: '2026-05-10', mes: '2026-06' })).rejects.toThrow(/sale de la fecha/);
+    setInicioMes(p.a, { modo: 'nomina', concepto: 'Nomina', respaldo: 28 });
+    const r = await llamar('anadir_gasto', { ambito: 'personal', concepto: 'Cena', importe: 20, fecha: '2026-05-30' });
+    expect(r.mensaje).toMatch(/junio 2026/i);
+    // Al cambiar la fecha pasa a su mes
+    const e = await llamar('editar_gasto', { ambito: 'personal', id: r.id, fecha: '2026-05-20' });
+    expect(e.mensaje).toMatch(/mayo 2026/i);
+    setInicioMes(p.a, { modo: 'dia', dia: 1 });
   });
 });

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createIngreso, getIngresos, getMes, isMesBloqueado, mesDelAmbito, HOGAR } from '@/lib/db';
 import { requireEditor, requireHogar } from '@/lib/auth';
+import { conBloqueo } from '@/lib/conBloqueo';
 
 export async function GET(req: Request) {
   const auth = await requireHogar();
@@ -13,7 +14,7 @@ export async function GET(req: Request) {
   return NextResponse.json(mesObj ? getIngresos(mesObj.id) : []);
 }
 
-export async function POST(req: Request) {
+async function manejarPOST(req: Request) {
   const auth = await requireEditor();
   if (auth instanceof NextResponse) return auth;
   const { mes_id, inquilino, aportacion, comentario, fecha, banco } = await req.json();
@@ -24,3 +25,5 @@ export async function POST(req: Request) {
     banco: typeof banco === 'string' && banco ? banco : null });
   return NextResponse.json({ id }, { status: 201 });
 }
+
+export const POST = conBloqueo(manejarPOST);

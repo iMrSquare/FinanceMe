@@ -5,7 +5,7 @@ import {
   createMovimiento, updateMovimiento, deleteMovimiento, getMovimiento, getMovimientosHucha, setMovimientoHecho, getHucha, isMesBloqueado,
   isHogarActivated, getNombreMes, getHogarRecurrentes, getPersonalSuscripciones, type Ambito, type DbUser,
   idAmbito, idCategoria, idCuenta, insertarMovimiento, actualizarMovimiento, borrarMovimiento, miembroDeConcepto,
-  enlazarConHogar, desenlazarDeHogar, miembroQueEnlaza, bloqueoEnlace,
+  enlazarConHogar, desenlazarDeHogar, miembroQueEnlaza, bloqueoEnlace, mesDeFechaAmbito, MesBloqueadoError,
 } from './db';
 import { leerEnlace, TEXTO_ENLACE } from './enlaces';
 import { getResumenCuentas, getCuentaDetalle, validarTransferencia, createTransferencia } from './cuentas';
@@ -59,9 +59,6 @@ const ENLACE = {
   description: 'Solo en Personal. «aportacion»: es dinero que aportas al Hogar (crea allí tu ingreso). «pagado_por_mi»: pagas un gasto del Hogar desde tu cuenta (crea allí el gasto y tu aportación). Cambiar o borrar el gasto cambia también lo del Hogar.',
 };
 const ID = { type: 'integer', description: 'Id de la línea (lo devuelven resumen_mes y buscar_gastos)' };
-const MES_DESTINO = {
-  type: 'string', description: 'YYYY-MM: mes donde se apunta, si no es el de la fecha (p. ej. la nómina de finales de noviembre que empieza diciembre)',
-};
 const CUENTA = { type: ['integer', 'string'], description: 'Id o nombre de la cuenta (de listar_cuentas)' };
 
 /** El extracto: los movimientos ya leídos o el fichero tal cual (CSV, XLS o XLSX de Revolut, BBVA, Cajamar u otro banco) */
@@ -213,14 +210,13 @@ const HERRAMIENTAS: Herramienta[] = [
   },
   {
     name: 'anadir_gasto', title: 'Apuntar un gasto', nivel: 1,
-    description: 'Apunta un gasto en el mes de su fecha (o en el que digas con mes). El mes tiene que existir y no estar bloqueado. Usa una categoría de listar_categorias.',
+    description: 'Apunta un gasto. Su mes sale de la fecha y del inicio de mes configurado (la respuesta dice cuál); si no existe, se crea vacío, y no puede estar bloqueado. Usa una categoría de listar_categorias.',
     inputSchema: {
       type: 'object', required: ['concepto', 'importe'], properties: {
         ambito: AMBITO,
         concepto: { type: 'string' },
         importe: { type: 'number', exclusiveMinimum: 0, description: 'Importe en euros, en positivo' },
         fecha: FECHA,
-        mes: MES_DESTINO,
         categoria: { type: 'string' },
         cuenta: { ...CUENTA, description: 'Id o nombre de la cuenta de la que sale (de listar_cuentas). Por defecto, la principal.' },
         comentario: { type: 'string' },
@@ -232,14 +228,13 @@ const HERRAMIENTAS: Herramienta[] = [
   },
   {
     name: 'anadir_ingreso', title: 'Apuntar un ingreso', nivel: 1,
-    description: 'Apunta un ingreso en el mes de su fecha (o en el que digas con mes), en una cuenta. En Hogar, el concepto es quién aporta. El mes tiene que existir y no estar bloqueado.',
+    description: 'Apunta un ingreso en una cuenta. Su mes sale de la fecha y del inicio de mes configurado (la respuesta dice cuál); no puede estar bloqueado. En Hogar, el concepto es quién aporta.',
     inputSchema: {
       type: 'object', required: ['concepto', 'importe'], properties: {
         ambito: AMBITO,
         concepto: { type: 'string' },
         importe: { type: 'number', exclusiveMinimum: 0 },
         fecha: FECHA,
-        mes: MES_DESTINO,
         cuenta: { ...CUENTA, description: 'Id o nombre de la cuenta donde entra (de listar_cuentas). Por defecto, la principal.' },
         comentario: { type: 'string' },
       },
@@ -248,7 +243,7 @@ const HERRAMIENTAS: Herramienta[] = [
   },
   {
     name: 'mover_hucha', title: 'Aportar o retirar de una hucha', nivel: 1,
-    description: 'Apunta una aportación a una hucha o una retirada, en el mes de su fecha (o en el que digas con mes). La hucha se indica por id o por nombre (de listar_huchas). '
+    description: 'Apunta una aportación a una hucha o una retirada; su mes sale de la fecha. La hucha se indica por id o por nombre (de listar_huchas). '
       + 'El comentario es su concepto en el Mes.',
     inputSchema: {
       type: 'object', required: ['hucha', 'tipo', 'importe'], properties: {
@@ -257,7 +252,6 @@ const HERRAMIENTAS: Herramienta[] = [
         tipo: { type: 'string', enum: ['aportar', 'retirar'] },
         importe: { type: 'number', exclusiveMinimum: 0 },
         fecha: FECHA,
-        mes: MES_DESTINO,
         cuenta: { ...CUENTA, description: 'Id o nombre de la cuenta de la que sale (o a la que vuelve) el dinero, si la hucha está en otra cuenta. Por defecto, la principal.' },
         hecho: { type: 'boolean', description: 'Si el dinero ya se ha movido. Si no, queda pendiente y no cuenta en el saldo. Por defecto, sí.' },
         comentario: { type: 'string', description: 'Concepto del movimiento' },
@@ -283,15 +277,14 @@ const HERRAMIENTAS: Herramienta[] = [
   {
     name: 'editar_gasto', title: 'Cambiar un gasto', nivel: 2,
     description: 'Cambia un gasto ya apuntado, en Personal o en Hogar (solo los campos que pases): concepto, importe, fecha, categoría, cuenta, comentario o si ya se ha cobrado. '
-      + 'Para pasarlo a otro mes, usa mes. Ni su mes ni el de destino pueden estar bloqueados, '
+      + 'Si cambias la fecha, pasa al mes que le toque. Ni su mes ni el de destino pueden estar bloqueados, '
       + 'salvo si solo cambias la categoría: eso se puede en cualquier mes, también en los bloqueados (no cambia ningún importe).',
     inputSchema: {
       type: 'object', required: ['id'], properties: {
         ambito: AMBITO, id: ID,
         concepto: { type: 'string' },
         importe: { type: 'number', exclusiveMinimum: 0 },
-        fecha: { type: 'string', description: 'YYYY-MM-DD; vacía para quitarla. No cambia el mes' },
-        mes: { type: 'string', description: 'YYYY-MM: para pasarlo a otro mes' },
+        fecha: { type: 'string', description: 'YYYY-MM-DD; vacía para quitarla. El movimiento pasa al mes que le toque por ella' },
         categoria: { type: 'string', description: 'De listar_categorias; vacía para dejarlo sin categoría' },
         cuenta: { ...CUENTA, description: 'Id o nombre de la cuenta de la que sale (de listar_cuentas)' },
         comentario: { type: 'string' },
@@ -327,14 +320,13 @@ const HERRAMIENTAS: Herramienta[] = [
   {
     name: 'editar_ingreso', title: 'Cambiar un ingreso', nivel: 2,
     description: 'Cambia un ingreso ya apuntado, en Personal o en Hogar (solo los campos que pases): concepto, importe, fecha, cuenta o comentario. '
-      + 'Para pasarlo a otro mes, usa mes. Ni su mes ni el de destino pueden estar bloqueados.',
+      + 'Si cambias la fecha, pasa al mes que le toque. Ni su mes ni el de destino pueden estar bloqueados.',
     inputSchema: {
       type: 'object', required: ['id'], properties: {
         ambito: AMBITO, id: ID,
         concepto: { type: 'string', description: 'En Hogar, quién aporta' },
         importe: { type: 'number', exclusiveMinimum: 0 },
-        fecha: { type: 'string', description: 'YYYY-MM-DD; vacía para quitarla. No cambia el mes' },
-        mes: { type: 'string', description: 'YYYY-MM: para pasarlo a otro mes' },
+        fecha: { type: 'string', description: 'YYYY-MM-DD; vacía para quitarla. El movimiento pasa al mes que le toque por ella' },
         cuenta: { ...CUENTA, description: 'Id o nombre de la cuenta donde entra (de listar_cuentas)' },
         comentario: { type: 'string' },
       },
@@ -350,7 +342,7 @@ const HERRAMIENTAS: Herramienta[] = [
   {
     name: 'editar_movimiento_hucha', title: 'Cambiar un movimiento de hucha', nivel: 2,
     description: 'Cambia una aportación o retirada de una hucha, en Personal o en Hogar (solo los campos que pases): hucha, tipo, importe, fecha, cuenta, '
-      + 'si ya está hecho o el comentario (su concepto). Para pasarlo a otro mes, usa mes. '
+      + 'si ya está hecho o el comentario (su concepto). Si cambias la fecha, pasa al mes que le toque. '
       + 'Ninguna hucha puede quedar en negativo y ni su mes ni el de destino pueden estar bloqueados.',
     inputSchema: {
       type: 'object', required: ['id'], properties: {
@@ -358,8 +350,7 @@ const HERRAMIENTAS: Herramienta[] = [
         hucha: { type: ['integer', 'string'], description: 'Id o nombre de la hucha, para pasarlo a otra' },
         tipo: { type: 'string', enum: ['aportar', 'retirar'] },
         importe: { type: 'number', exclusiveMinimum: 0 },
-        fecha: { type: 'string', description: 'YYYY-MM-DD; vacía para quitarla. No cambia el mes' },
-        mes: { type: 'string', description: 'YYYY-MM: para pasarlo a otro mes' },
+        fecha: { type: 'string', description: 'YYYY-MM-DD; vacía para quitarla. El movimiento pasa al mes que le toque por ella' },
         cuenta: { type: ['integer', 'string', 'null'], description: 'Id o nombre de la cuenta de la que sale el dinero (de listar_cuentas); null o vacía para la principal' },
         hecho: { type: 'boolean', description: 'Si el dinero ya se ha movido (si no, queda pendiente)' },
         comentario: { type: 'string', description: 'Concepto del movimiento' },
@@ -552,27 +543,19 @@ function fechaDe(args: Args): { fecha: string; anio: number; mes: number } {
   return { fecha: f, anio: Number(f.slice(0, 4)), mes: Number(f.slice(5, 7)) };
 }
 
-/** Fecha de un alta y su mes: el de la fecha o el que se pida con mes («YYYY-MM») */
-function fechaYMes(args: Args): { fecha: string; anio: number; mes: number } {
+/** Fecha de un alta y su mes: lo decide la fecha con el inicio de mes del ámbito (se crea vacío si falta). Falla si está bloqueado */
+function fechaYMes(args: Args, a: Ambito): { fecha: string; anio: number; mes: number; mesId: number } {
+  if (args.mes != null && args.mes !== '') fallo('El mes ya no se elige: sale de la fecha y del inicio de mes configurado. Quita «mes» y pasa la fecha.');
   const f = fechaDe(args);
-  if (args.mes == null || args.mes === '') return f;
-  const k = ym(args.mes) ?? fallo('mes no válido: usa YYYY-MM');
-  return { fecha: f.fecha, anio: Number(k!.slice(0, 4)), mes: Number(k!.slice(5, 7)) };
+  const m = mesDeFechaAmbito(idAmbito(a), f.fecha);
+  if (m.bloqueado) fallo(`${getNombreMes(m.mes, m.anio)} está bloqueado. Pide permiso al usuario para desbloquearlo con desbloquear_meses.`);
+  return { fecha: f.fecha, anio: m.anio, mes: m.mes, mesId: m.id };
 }
 
 function importeDe(v: unknown): number {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) fallo('El importe debe ser un número mayor que 0');
   return redondea(n);
-}
-
-/** Mes abierto donde apuntar; falla si no existe o está bloqueado */
-function mesAbierto(lugar: Lugar, userId: number, anio: number, mes: number): number {
-  const m = lugar === 'hogar' ? getMes(mes, anio) : getPersonalMes(userId, mes, anio);
-  const nombre = getNombreMes(mes, anio);
-  if (!m) fallo(`${nombre} no existe todavía en ${lugar === 'hogar' ? 'el Hogar' : 'Personal'}. Créalo primero en la aplicación.`);
-  if (m!.bloqueado) fallo(`${nombre} está bloqueado. Pide permiso al usuario para desbloquearlo con desbloquear_meses.`);
-  return m!.id;
 }
 
 /** Categoría tal como existe en la app (sin distinguir mayúsculas ni tildes) */
@@ -747,8 +730,7 @@ function anadirGasto(args: Args, ctx: Contexto) {
   const { lugar, a } = ambitoDe(args, ctx, true);
   const concepto = texto(args.concepto) ?? fallo('Falta el concepto');
   const importe = importeDe(args.importe);
-  const { fecha, anio, mes } = fechaYMes(args);
-  const mesId = mesAbierto(lugar, ctx.user.id, anio, mes);
+  const { fecha, anio, mes, mesId } = fechaYMes(args, a);
   const categoria = categoriaValida(lugar, ctx.user.id, texto(args.categoria));
   const banco = cuentaIngreso(a, args.cuenta ?? args.banco), comentario = texto(args.comentario);
   const enlace = leerEnlace(args.enlace);
@@ -775,8 +757,7 @@ function anadirIngreso(args: Args, ctx: Contexto) {
   const { lugar, a } = ambitoDe(args, ctx, true);
   const concepto = texto(args.concepto) ?? fallo('Falta el concepto');
   const importe = importeDe(args.importe);
-  const { fecha, anio, mes } = fechaYMes(args);
-  const mesId = mesAbierto(lugar, ctx.user.id, anio, mes);
+  const { fecha, anio, mes, mesId } = fechaYMes(args, a);
   const banco = cuentaIngreso(a, args.cuenta);
   const id = apuntar(a, 'ingreso', { mesId, concepto, importe, fecha, cuenta: banco, comentario: texto(args.comentario) });
   return { ok: true, id, mensaje: `Ingreso «${concepto}» de ${importe} € apuntado en ${getNombreMes(mes, anio)}${banco ? ` en ${banco}` : ''} (${lugar})` };
@@ -791,12 +772,11 @@ function huchaDe(a: Ambito, ref: unknown) {
 }
 
 function moverHucha(args: Args, ctx: Contexto) {
-  const { lugar, a } = ambitoDe(args, ctx, true);
+  const { a } = ambitoDe(args, ctx, true);
   const hucha = huchaDe(a, args.hucha);
   const tipo = args.tipo === 'retirar' ? 'retirar' : args.tipo === 'aportar' ? 'aportar' : fallo('tipo debe ser «aportar» o «retirar»');
   const importe = importeDe(args.importe);
-  const { fecha, anio, mes } = fechaYMes(args);
-  const mesId = mesAbierto(lugar, ctx.user.id, anio, mes);
+  const { fecha, anio, mes, mesId } = fechaYMes(args, a);
   const hecho = args.hecho !== false;
   if (hecho && tipo === 'retirar' && hucha!.saldo - importe < -0.005) fallo(`En «${hucha!.nombre}» solo hay ${redondea(hucha!.saldo)} €`);
   const cuenta = args.cuenta == null || args.cuenta === '' ? null : cuentaDe(a, args.cuenta);
@@ -859,7 +839,7 @@ function editarGasto(args: Args, ctx: Contexto) {
   const comentario = campo(args, 'comentario');
   const g = linea(a, 'gasto', id!, soloCategoria);
   if (importe !== undefined && g.registro_id != null) fallo('Este gasto toma el importe de su Registro de luz o agua: cámbialo en el Registro.');
-  const f = mesNuevo(args, lugar, ctx.user.id);
+  sinMesManual(args);
   const nuevo = {
     concepto: campo(args, 'concepto') ?? g.concepto, fecha: fecha !== undefined ? fecha : g.fecha,
     categoria: categoria !== undefined ? categoria : g.categoria, cuenta: banco !== undefined ? banco : g.banco,
@@ -867,7 +847,7 @@ function editarGasto(args: Args, ctx: Contexto) {
   };
   actualizarMovimiento(idAmbito(a), id!, {
     concepto: nuevo.concepto, fecha: nuevo.fecha, categoria_id: idCategoria(a, nuevo.categoria), cuenta_id: idCuenta(a, nuevo.cuenta),
-    importe: nuevo.importe, comentario: nuevo.comentario, realizado: nuevo.cobrado, mes_id: f?.mesId ?? g.mes_id,
+    importe: nuevo.importe, comentario: nuevo.comentario, realizado: nuevo.cobrado,
   });
   if ('enlace' in args) {
     const enlace = leerEnlace(args.enlace);
@@ -876,7 +856,7 @@ function editarGasto(args: Args, ctx: Contexto) {
     if (enlace === null) desenlazarDeHogar(ctx.user.id, id!);
     else if (enlace) { const error = enlazarConHogar(ctx.user.id, id!, enlace); if (error) fallo(error); }
   }
-  const donde = f ? getNombreMes(f.mes, f.anio) : getNombreMes(g.mes, g.anio);
+  const donde = mesDeLinea(id!);
   return { ok: true, gasto: { id, ...nuevo, cobrado: !!nuevo.cobrado }, mensaje: `Gasto «${nuevo.concepto}» cambiado en ${donde} (${lugar})` };
 }
 
@@ -932,12 +912,15 @@ function fechaNueva(args: Args): string | null | undefined {
   return fechaDe(args).fecha;
 }
 
-/** Mes al que pasar una línea (args.mes «YYYY-MM»): tiene que existir y estar abierto */
-function mesNuevo(args: Args, lugar: Lugar, userId: number): { anio: number; mes: number; mesId: number } | undefined {
-  if (args.mes == null || args.mes === '') return undefined;
-  const k = ym(args.mes) ?? fallo('mes no válido: usa YYYY-MM');
-  const anio = Number(k!.slice(0, 4)), mes = Number(k!.slice(5, 7));
-  return { anio, mes, mesId: mesAbierto(lugar, userId, anio, mes) };
+/** Cambiar de mes a mano ya no se puede: el mes sale de la fecha */
+function sinMesManual(args: Args): void {
+  if (args.mes != null && args.mes !== '') fallo('El mes ya no se elige: cambia la fecha y el movimiento pasa al mes que le toque.');
+}
+
+/** Nombre del mes en el que ha quedado un movimiento */
+function mesDeLinea(id: number): string {
+  const m = getDb().prepare('SELECT m.anio, m.mes FROM movimientos mv JOIN meses m ON m.id = mv.mes_id WHERE mv.id = ?').get(id) as { anio: number; mes: number };
+  return getNombreMes(m.mes, m.anio);
 }
 
 function editarIngreso(args: Args, ctx: Contexto) {
@@ -946,7 +929,7 @@ function editarIngreso(args: Args, ctx: Contexto) {
   const importe = 'importe' in args ? importeDe(args.importe) : undefined;
   const banco = 'cuenta' in args ? cuentaIngreso(a, args.cuenta) : undefined;
   const i = linea(a, 'ingreso', id!);
-  const f = mesNuevo(args, lugar, ctx.user.id);
+  sinMesManual(args);
   const fecha = fechaNueva(args);
   const comentario = campo(args, 'comentario');
   const nuevo = {
@@ -955,9 +938,9 @@ function editarIngreso(args: Args, ctx: Contexto) {
     comentario: comentario !== undefined ? comentario : i.comentario,
   };
   actualizarMovimiento(idAmbito(a), id!, {
-    concepto: nuevo.concepto, importe: nuevo.importe, fecha: nuevo.fecha, cuenta_id: idCuenta(a, nuevo.cuenta), comentario: nuevo.comentario, mes_id: f?.mesId ?? i.mes_id,
+    concepto: nuevo.concepto, importe: nuevo.importe, fecha: nuevo.fecha, cuenta_id: idCuenta(a, nuevo.cuenta), comentario: nuevo.comentario,
   });
-  const donde = f ? getNombreMes(f.mes, f.anio) : getNombreMes(i.mes, i.anio);
+  const donde = mesDeLinea(id!);
   return { ok: true, ingreso: { id, ...nuevo }, mensaje: `Ingreso «${nuevo.concepto}» cambiado en ${donde} (${lugar})` };
 }
 
@@ -1035,13 +1018,13 @@ function movimientoAbierto(id: number, a: Ambito) {
 }
 
 function editarMovimiento(args: Args, ctx: Contexto) {
-  const { lugar, a } = ambitoDe(args, ctx, true);
+  const { a } = ambitoDe(args, ctx, true);
   const mov = movimientoAbierto(entero(args.id) ?? fallo('Falta el id del movimiento'), a);
   const huchaId = args.hucha != null ? huchaDe(a, args.hucha).id : mov.hucha_id;
   const tipo = args.tipo === 'retirar' ? 'retirar' : args.tipo === 'aportar' ? 'aportar' : mov.importe < 0 ? 'retirar' : 'aportar';
   const abs = 'importe' in args ? importeDe(args.importe) : Math.abs(mov.importe);
   const importe = tipo === 'retirar' ? -abs : abs;
-  const f = mesNuevo(args, lugar, ctx.user.id);
+  sinMesManual(args);
   const fn = fechaNueva(args);
   const fecha = fn !== undefined ? fn : mov.fecha;
   const comentario = campo(args, 'comentario') !== undefined ? campo(args, 'comentario')! : mov.comentario;
@@ -1060,7 +1043,7 @@ function editarMovimiento(args: Args, ctx: Contexto) {
     if (anterior && anterior.saldo - antes < -0.005) fallo(`«${anterior.nombre}» se quedaría en negativo`);
   }
   getDb().transaction(() => {
-    updateMovimiento(mov.id, { hucha_id: huchaId, fecha, importe, comentario, cuenta_id: cuentaId }, a, f?.mesId);
+    updateMovimiento(mov.id, { hucha_id: huchaId, fecha, importe, comentario, cuenta_id: cuentaId }, a);
     if (hecho !== (mov.hecho === 1)) setMovimientoHecho(mov.id, hecho, a);
   })();
   const h = getHucha(huchaId, a)!;
@@ -1070,7 +1053,7 @@ function editarMovimiento(args: Args, ctx: Contexto) {
   return {
     ok: true, id: mov.id, saldo: redondea(h.saldo),
     movimiento: { hucha: h.nombre, tipo, importe: abs, fecha: actual.fecha, cuenta, hecho: !!actual.hecho, comentario: actual.comentario },
-    mensaje: `Movimiento cambiado: ${tipo === 'aportar' ? 'aportación' : 'retirada'} de ${abs} € en «${h.nombre}»${f ? ` (${getNombreMes(f.mes, f.anio)})` : ''}${hecho ? '' : ', pendiente'}. Saldo: ${redondea(h.saldo)} €`,
+    mensaje: `Movimiento cambiado: ${tipo === 'aportar' ? 'aportación' : 'retirada'} de ${abs} € en «${h.nombre}» (${mesDeLinea(mov.id)})${hecho ? '' : ', pendiente'}. Saldo: ${redondea(h.saldo)} €`,
   };
 }
 
@@ -1307,6 +1290,7 @@ export async function atenderMcp(msg: Peticion, acceso: AccesoIntegracion): Prom
         return ok({ content: [{ type: 'text', text: JSON.stringify(datos, null, 2) }] });
       } catch (e) {
         if (e instanceof ErrorHerramienta) return ok({ isError: true, content: [{ type: 'text', text: e.message }] });
+        if (e instanceof MesBloqueadoError) return ok({ isError: true, content: [{ type: 'text', text: `${e.message}. Pide permiso al usuario para desbloquearlo con desbloquear_meses, o usa otra fecha.` }] });
         console.error('[mcp]', nombre, e);
         return ok({ isError: true, content: [{ type: 'text', text: 'Error interno al ejecutar la herramienta' }] });
       }

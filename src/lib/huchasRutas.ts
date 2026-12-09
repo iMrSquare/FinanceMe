@@ -9,6 +9,7 @@ import {
 } from '@/lib/db';
 import { parseHuchaBody, parseMovimientoBody, parsePrevistoBody } from '@/lib/huchas';
 import { formatEUR } from '@/lib/format';
+import { conBloqueoTodas } from './conBloqueo';
 
 /**
  * Rutas de huchas compartidas por Hogar y Personal. En Hogar las huchas son de la casa
@@ -23,10 +24,12 @@ async function ambito(lugar: Lugar, editar: boolean): Promise<Ambito | NextRespo
   return lugar === 'hogar' ? null : { userId: auth.id };
 }
 const error = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
+/** Mes bloqueado: la página de la hucha pregunta y repite con forzar */
+const bloqueado = (msg: string) => NextResponse.json({ error: msg, bloqueado: true }, { status: 409 });
 
 // ── /huchas ────────────────────────────────────────────────────────────────
 export function rutasHuchas(lugar: Lugar) {
-  return {
+  return conBloqueoTodas({
     async GET() {
       const a = await ambito(lugar, false);
       if (a instanceof NextResponse) return a;
@@ -39,12 +42,12 @@ export function rutasHuchas(lugar: Lugar) {
       if (!parsed.ok) return error(parsed.error);
       return NextResponse.json(getHucha(createHucha(parsed.data, a), a), { status: 201 });
     },
-  };
+  });
 }
 
 // ── /huchas/[id] ───────────────────────────────────────────────────────────
 export function rutasHucha(lugar: Lugar) {
-  return {
+  return conBloqueoTodas({
     async PUT(request: Request, { params }: Ctx) {
       const a = await ambito(lugar, true);
       if (a instanceof NextResponse) return a;
@@ -60,25 +63,25 @@ export function rutasHucha(lugar: Lugar) {
       if (!deleteHucha(Number((await params).id), a)) return error('Hucha no encontrada', 404);
       return NextResponse.json({ ok: true });
     },
-  };
+  });
 }
 
 // ── /huchas/historial ──────────────────────────────────────────────────────
 /** Aportado/retirado por hucha y mes, y los meses creados, para la gráfica de Huchas */
 export function rutasHistorial(lugar: Lugar) {
-  return {
+  return conBloqueoTodas({
     async GET() {
       const a = await ambito(lugar, false);
       if (a instanceof NextResponse) return a;
       const meses = a ? getPersonalMeses(a.userId) : getMeses();
       return NextResponse.json({ movimientos: getHuchasPorMes(a), meses: meses.map(m => ({ anio: m.anio, mes: m.mes })) });
     },
-  };
+  });
 }
 
 // ── /huchas/movimientos ────────────────────────────────────────────────────
 export function rutasMovimientos(lugar: Lugar) {
-  return {
+  return conBloqueoTodas({
     async GET(request: Request) {
       const a = await ambito(lugar, false);
       if (a instanceof NextResponse) return a;
@@ -101,19 +104,21 @@ export function rutasMovimientos(lugar: Lugar) {
       const a = await ambito(lugar, true);
       if (a instanceof NextResponse) return a;
       const body = await request.json().catch(() => ({}));
-      const mesId = Number(body.mes_id);
-      if (!mesId || !mesDelAmbito(mesId, a)) return error('Mes no encontrado', 404);
-      // forzar: desde la página de la hucha, tras avisar, se puede apuntar en un mes bloqueado
-      if (body.forzar !== true && isMesBloqueado(mesId, a)) return error('Este mes está bloqueado', 403);
       const parsed = parseMovimientoBody(body);
       if (!parsed.ok) return error(parsed.error);
+      // Con fecha, el mes sale de ella; sin fecha, va al mes desde el que se apunta
+      const mesId = Number(body.mes_id);
+      if (!parsed.data.fecha) {
+        if (!mesId || !mesDelAmbito(mesId, a)) return error('Pon la fecha del movimiento', 400);
+        if (body.forzar !== true && isMesBloqueado(mesId, a)) return bloqueado('Este mes está bloqueado');
+      }
       const hucha = getHucha(parsed.data.hucha_id, a);
       if (!hucha) return error('Hucha no encontrada', 404);
       if (hucha.saldo + parsed.data.importe < -0.005) return error(`En «${hucha.nombre}» solo hay ${formatEUR(hucha.saldo)}`);
-      const id = createMovimiento(mesId, parsed.data, a);
+      const id = createMovimiento(mesId, parsed.data, a, body.forzar === true);
       return NextResponse.json(getMovimiento(id, a), { status: 201 });
     },
-  };
+  });
 }
 
 // ── /huchas/movimientos/[id] ───────────────────────────────────────────────
@@ -122,10 +127,10 @@ export function rutasMovimiento(lugar: Lugar) {
   async function cargar(params: Ctx['params'], a: Ambito, forzar = false) {
     const mov = getMovimiento(Number((await params).id), a);
     if (!mov) return error('Movimiento no encontrado', 404);
-    if (!forzar && isMesBloqueado(mov.mes_id, a)) return error('Este mes está bloqueado', 403);
+    if (!forzar && isMesBloqueado(mov.mes_id, a)) return bloqueado('Este mes está bloqueado');
     return mov;
   }
-  return {
+  return conBloqueoTodas({
     async PUT(request: Request, { params }: Ctx) {
       const a = await ambito(lugar, true);
       if (a instanceof NextResponse) return a;
@@ -137,12 +142,6 @@ export function rutasMovimiento(lugar: Lugar) {
       if (!parsed.ok) return error(parsed.error);
       const hucha = getHucha(parsed.data.hucha_id, a);
       if (!hucha) return error('Hucha no encontrada', 404);
-      // Cambiar de mes (desde la página de la hucha): el nuevo tiene que ser del ámbito y estar abierto
-      const nuevoMes = body.mes_id != null && Number(body.mes_id) !== mov.mes_id ? Number(body.mes_id) : undefined;
-      if (nuevoMes != null) {
-        if (!mesDelAmbito(nuevoMes, a)) return error('Mes no encontrado', 404);
-        if (!forzar && isMesBloqueado(nuevoMes, a)) return error('Ese mes está bloqueado', 403);
-      }
       // Una aportación prevista aún sin hacer no toca el saldo: se puede cambiar libremente
       const cuenta = mov.hecho === 1;
       // Saldo de la hucha sin este movimiento, si ya era suyo y contaba
@@ -153,7 +152,7 @@ export function rutasMovimiento(lugar: Lugar) {
         const anterior = getHucha(mov.hucha_id, a);
         if (anterior && anterior.saldo - mov.importe < -0.005) return error(`«${anterior.nombre}» se quedaría en negativo`);
       }
-      updateMovimiento(mov.id, parsed.data, a, nuevoMes);
+      updateMovimiento(mov.id, parsed.data, a, forzar);
       return NextResponse.json(getMovimiento(mov.id, a));
     },
     async DELETE(request: Request, { params }: Ctx) {
@@ -186,12 +185,12 @@ export function rutasMovimiento(lugar: Lugar) {
       }
       return NextResponse.json(getMovimiento(mov.id, a));
     },
-  };
+  });
 }
 
 // ── /huchas/previsto ───────────────────────────────────────────────────────
 export function rutasPrevistos(lugar: Lugar) {
-  return {
+  return conBloqueoTodas({
     async GET() {
       const a = await ambito(lugar, false);
       if (a instanceof NextResponse) return a;
@@ -205,12 +204,12 @@ export function rutasPrevistos(lugar: Lugar) {
       if (!getHucha(parsed.data.hucha_id, a)) return error('Hucha no encontrada', 404);
       return NextResponse.json(getAhorroPrevistoLinea(createAhorroPrevisto(parsed.data, a), a), { status: 201 });
     },
-  };
+  });
 }
 
 // ── /huchas/previsto/[id] ──────────────────────────────────────────────────
 export function rutasPrevisto(lugar: Lugar) {
-  return {
+  return conBloqueoTodas({
     async PUT(request: Request, { params }: Ctx) {
       const a = await ambito(lugar, true);
       if (a instanceof NextResponse) return a;
@@ -227,7 +226,7 @@ export function rutasPrevisto(lugar: Lugar) {
       if (!deleteAhorroPrevisto(Number((await params).id), a)) return error('Línea no encontrada', 404);
       return NextResponse.json({ ok: true });
     },
-  };
+  });
 }
 
 // ── cierre del mes ─────────────────────────────────────────────────────────
@@ -237,7 +236,7 @@ export function rutasPrevisto(lugar: Lugar) {
  * en cuenta pasa al mes siguiente como «Saldo del mes anterior».
  */
 export function rutaCierre(lugar: Lugar) {
-  return {
+  return conBloqueoTodas({
     async POST(req: Request, { params }: Ctx) {
       const a = await ambito(lugar, true);
       if (a instanceof NextResponse) return a;
@@ -256,5 +255,5 @@ export function rutaCierre(lugar: Lugar) {
       if ('error' in r) return error(r.error);
       return NextResponse.json({ ok: true });
     },
-  };
+  });
 }

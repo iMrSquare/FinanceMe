@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { getPersonalIngresosMes, createPersonalIngresoMes, isPersonalMesBloqueado } from '@/lib/db';
+import { conBloqueo } from '@/lib/conBloqueo';
 
 export async function GET(request: NextRequest) {
   const session = await getSession();
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json(getPersonalIngresosMes(session.id, anio, mes));
 }
 
-export async function POST(request: NextRequest) {
+async function manejarPOST(request: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
 
@@ -36,3 +37,5 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json({ ok: true });
 }
+
+export const POST = conBloqueo(manejarPOST);
