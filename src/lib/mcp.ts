@@ -1176,6 +1176,7 @@ async function importarExtracto(args: Args, ctx: Contexto) {
   if ('error' in r) fallo(r.error);
   const ok = r as Exclude<typeof r, { error: string }>;
   const partes = [`${ok.creados} apuntados`, `${ok.yaEstaban} ya estaban`, `${ok.ignorados} ignorados`];
+  if (ok.juntados) partes.push(`${ok.juntados} traspasos juntados con la otra cuenta`);
   if (ok.mesesCreados.length) partes.push(`meses creados: ${ok.mesesCreados.join(', ')}`);
   if (bloqueados + ok.omitidosBloqueados) partes.push(`${bloqueados + ok.omitidosBloqueados} en meses bloqueados, sin importar`);
   return { ok: true, ...ok, mensaje: `Extracto de ${cuenta.nombre} importado: ${partes.join(', ')}.` };

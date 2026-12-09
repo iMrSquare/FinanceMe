@@ -120,6 +120,28 @@ function sinHuella(amb: number, origenId: number, m: Pick<MovimientoExtracto, 'f
   return filas.find(f => !usados.has(f.id) && (f.tipo === 'traspaso' || f.fecha?.slice(0, 10) === m.fecha.slice(0, 10)));
 }
 
+/**
+ * La otra cara de un traspaso ya importada desde la otra cuenta como gasto o ingreso (cuando allí no se supo que era
+ * un traspaso): en la otra cuenta, del mismo importe, en sentido contrario y con hasta 3 días de diferencia.
+ */
+function parejaTraspaso(amb: number, origenId: number, otraId: number, m: Pick<MovimientoExtracto, 'fecha' | 'importe'>, usados: Set<number>): FilaMov | undefined {
+  // Si sale de la cuenta del extracto, en la otra entró: un ingreso; y al revés
+  const tipo = m.importe < 0 ? 'ingreso' : 'gasto';
+  const filas = getDb().prepare(`${SELECT_FILA}
+    WHERE mv.ambito_id = ? AND mv.tipo = ? AND mv.cuenta_id = ? AND mv.enlace_id IS NULL AND ROUND(ABS(mv.importe), 2) = ? AND mv.fecha IS NOT NULL
+      AND substr(mv.fecha, 1, 10) BETWEEN date(?, '-3 days') AND date(?, '+3 days')
+    ORDER BY ABS(julianday(substr(mv.fecha, 1, 10)) - julianday(?)), mv.id`)
+    .all(amb, tipo, otraId, Math.abs(r2(m.importe)), m.fecha, m.fecha, m.fecha) as FilaMov[];
+  return filas.find(f => !usados.has(f.id));
+}
+
+/** Convierte el gasto o ingreso de la otra cuenta en el traspaso entre las dos (una sola línea) */
+function juntarTraspaso(f: FilaMov, origenId: number, sale: boolean, huella: string): void {
+  const otra = f.cuenta_id!;
+  getDb().prepare(`UPDATE movimientos SET tipo = 'traspaso', importe = ?, cuenta_id = ?, contracuenta_id = ?, categoria_id = NULL, miembro_id = NULL, huella_contra = ?
+    WHERE id = ?`).run(Math.abs(f.importe), sale ? origenId : otra, sale ? otra : origenId, huella, f.id);
+}
+
 // ── Reglas aprendidas ──────────────────────────────────────────────────────
 
 /**
@@ -154,18 +176,21 @@ function categoriaAnterior(a: Ambito, concepto: string): string | null {
 
 /** Cuentas del ámbito y la del extracto, por su nombre */
 function cuentasDe(a: Ambito, banco: string) {
-  const cuentas = getCuentas(a).map(c => ({ id: c.id, nombre: c.nombre }));
+  const cuentas = getCuentas(a).map(c => ({ id: c.id, nombre: c.nombre, alias: c.alias ?? null }));
   const origen = cuentas.find(c => c.nombre.toLowerCase() === banco.toLowerCase()) ?? null;
   return { cuentas, origen };
 }
 
-/** La otra cuenta propia que nombra el texto del movimiento (no la del extracto) */
-function cuentaDelTexto(m: MovimientoExtracto, cuentas: { id: number; nombre: string }[], origenId: number | null): number | null {
+type CuentaOpc = { id: number; nombre: string; alias?: string | null };
+
+/** La otra cuenta propia que nombra el texto del movimiento, por su nombre o uno de sus alias (no la del extracto) */
+function cuentaDelTexto(m: MovimientoExtracto, cuentas: CuentaOpc[], origenId: number | null): number | null {
   const texto = ` ${norm(`${m.concepto} ${m.detalle}`).replace(/[^a-z0-9]+/g, ' ')} `;
-  const nombra = (c: { nombre: string }) => {
-    const n = norm(c.nombre).replace(/[^a-z0-9]+/g, ' ').trim();
+  // Lo largo que es el nombre más largo que aparece: así gana «Revolut Conjunta» sobre «Revolut»
+  const nombra = (c: CuentaOpc) => Math.max(0, ...[c.nombre, ...(c.alias ?? '').split(',')].map(x => {
+    const n = norm(x).replace(/[^a-z0-9]+/g, ' ').trim();
     return n.length >= 3 && texto.includes(` ${n} `) ? n.length : 0;
-  };
+  }));
   const c = cuentas.filter(c => c.id !== origenId && nombra(c) > 0).sort((x, y) => nombra(y) - nombra(x))[0];
   return c?.id ?? null;
 }
@@ -185,7 +210,7 @@ function ahorroDelTexto(m: MovimientoExtracto, huchas: { id: number; nombre: str
   return { ahorro: true, huchaId: h?.id ?? null };
 }
 
-interface Contexto { reglas: ReglaV2[]; cuentas: { id: number; nombre: string }[]; origenId: number; huchas: { id: number; nombre: string; cuenta_id?: number | null }[] }
+interface Contexto { reglas: ReglaV2[]; cuentas: CuentaOpc[]; origenId: number; huchas: { id: number; nombre: string; cuenta_id?: number | null }[] }
 
 /** Qué hacer con un movimiento nuevo (que no está apuntado) */
 function clasificar(a: Ambito, m: MovimientoExtracto, ctx: Contexto): Omit<Propuesta, 'existente' | 'huella'> {
@@ -268,7 +293,16 @@ export function proponerPorCuenta(a: Ambito, banco: string, movs: MovimientoExtr
       return { accion: 'existente', concepto: ya.concepto, categoria: null, hucha_id: null, cuenta_id: null, existente: comoExistente(ya, origen.id),
         recordado: false, regla_id: null, dudosa: false, motivo: 'Ya estaba', huella: hs[i] };
     }
-    return { ...clasificar(a, m, ctx), existente: null, huella: hs[i] };
+    const p = clasificar(a, m, ctx);
+    if (p.accion === 'transferencia' && p.cuenta_id != null) {
+      const par = parejaTraspaso(amb, origen.id, p.cuenta_id, m, usados);
+      if (par) {
+        usados.add(par.id);
+        return { ...p, accion: 'existente', concepto: par.concepto, existente: { ...comoExistente(par, origen.id), tipo: 'transferencia' },
+          motivo: `Ya estaba en ${ctx.cuentas.find(c => c.id === p.cuenta_id)?.nombre ?? 'la otra cuenta'}: se junta en un traspaso`, huella: hs[i] };
+      }
+    }
+    return { ...p, existente: null, huella: hs[i] };
   });
   return { propuestas, meses, claves };
 }
@@ -282,6 +316,8 @@ export interface ResultadoImportCuenta {
   ignorados: number;
   mesesCreados: string[];
   omitidosBloqueados: number;
+  /** Traspasos cuya otra cara ya estaba como gasto o ingreso: se juntaron en una sola línea */
+  juntados: number;
 }
 
 /**
@@ -297,7 +333,7 @@ export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]
     if (!/^\d{4}-\d{2}-\d{2}$/.test(l.fecha) || !Number.isFinite(l.importe)) return { error: `«${l.concepto}» no tiene una fecha o un importe válidos` };
   }
   const huchas = new Set(getHuchas(a).map(h => h.id));
-  const r: ResultadoImportCuenta = { creados: 0, yaEstaban: 0, ignorados: 0, mesesCreados: [], omitidosBloqueados: 0 };
+  const r: ResultadoImportCuenta = { creados: 0, yaEstaban: 0, ignorados: 0, mesesCreados: [], omitidosBloqueados: 0, juntados: 0 };
   const hs = huellas(origen.id, lineas.map(l => ({ fecha: l.fecha, importe: l.importe, concepto: l.concepto_banco, detalle: l.detalle })));
   const mesesAntes = new Set((db.prepare('SELECT anio, mes FROM meses WHERE ambito_id = ?').all(amb) as { anio: number; mes: number }[])
     .map(m => `${m.anio}-${String(m.mes).padStart(2, '0')}`));
@@ -319,6 +355,13 @@ export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]
         const ya = porHuella(amb, huella) ?? elegido ?? sinHuella(amb, origen.id, delBanco, usados);
         if (ya) {
           usados.add(ya.id);
+          // La otra cara de un traspaso, apuntada en la otra cuenta como gasto o ingreso: pasa a ser el traspaso
+          if (ya.tipo !== 'traspaso' && ya.cuenta_id != null && ya.cuenta_id !== origen.id) {
+            juntarTraspaso(ya, origen.id, imp < 0, huella);
+            r.yaEstaban++;
+            r.juntados++;
+            return;
+          }
           if (ya.huella !== huella && ya.huella_contra !== huella) {
             if (!ya.huella) db.prepare('UPDATE movimientos SET huella = ? WHERE id = ?').run(huella, ya.id);
             else if (ya.tipo === 'traspaso' && !ya.huella_contra) db.prepare('UPDATE movimientos SET huella_contra = ? WHERE id = ?').run(huella, ya.id);

@@ -50,6 +50,8 @@ export const ESQUEMA_MODELO_UNICO = `
     fecha_objetivo TEXT,
     icono TEXT,
     orden INTEGER NOT NULL DEFAULT 0,
+    -- Otros nombres con los que sale en los extractos, separados por comas (p. ej. «Revolut Ltd, R. Conjunta»)
+    alias TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (ambito_id, nombre)
   );

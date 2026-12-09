@@ -18,6 +18,9 @@ export function leerCuenta(b: Record<string, unknown>): DatosCuenta | string {
     saldo_inicial: Math.round(saldo * 100) / 100,
     fecha_saldo: typeof b.fecha_saldo === 'string' && FECHA.test(b.fecha_saldo) ? b.fecha_saldo : null,
     principal: !!b.principal,
+    ...(b.alias === undefined ? {} : {
+      alias: typeof b.alias === 'string' ? b.alias.split(',').map(x => x.trim()).filter(Boolean).join(', ').slice(0, 200) || null : null,
+    }),
   };
 }
 

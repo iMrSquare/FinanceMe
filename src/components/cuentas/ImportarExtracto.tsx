@@ -139,6 +139,7 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
     const partes = [
       data.creados && `${data.creados} nuevo${data.creados !== 1 ? 's' : ''}`,
       data.yaEstaban && `${data.yaEstaban} ya estaba${data.yaEstaban !== 1 ? 'n' : ''}`,
+      data.juntados && `${data.juntados} traspaso${data.juntados !== 1 ? 's' : ''} juntado${data.juntados !== 1 ? 's' : ''} con la otra cuenta`,
       data.mesesCreados?.length && `${data.mesesCreados.length} mes${data.mesesCreados.length !== 1 ? 'es' : ''} creado${data.mesesCreados.length !== 1 ? 's' : ''}`,
     ].filter(Boolean);
     onDone(partes.length ? `Extracto importado: ${partes.join(', ')}` : 'No había nada que importar');

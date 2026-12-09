@@ -16,7 +16,7 @@ export const TIPO_LABEL: Record<TipoCuenta, string> = {
 
 export interface Cuenta {
   id: number; nombre: string; color: string; tipo: TipoCuenta;
-  saldo_inicial: number; fecha_saldo: string | null; principal: number;
+  saldo_inicial: number; fecha_saldo: string | null; principal: number; alias?: string | null;
   saldo_actual?: number; saldo_proyectado?: number; movimientos?: number;
 }
 
@@ -30,10 +30,10 @@ export const enviar = (url: string, method: string, body?: unknown) =>
 
 // ── Alta y edición de una cuenta ─────────────────────────────────────────
 
-export interface FormCuenta { id?: number; nombre: string; color: string; tipo: TipoCuenta; saldo_inicial: string; fecha_saldo: string; principal: boolean }
-export const cuentaVacia = (): FormCuenta => ({ nombre: '', color: PALETA[0], tipo: 'corriente', saldo_inicial: '', fecha_saldo: hoyIso(), principal: false });
+export interface FormCuenta { id?: number; nombre: string; color: string; tipo: TipoCuenta; saldo_inicial: string; fecha_saldo: string; principal: boolean; alias: string }
+export const cuentaVacia = (): FormCuenta => ({ nombre: '', color: PALETA[0], tipo: 'corriente', saldo_inicial: '', fecha_saldo: hoyIso(), principal: false, alias: '' });
 export const cuentaAForm = (c: Cuenta): FormCuenta => ({
-  id: c.id, nombre: c.nombre, color: c.color, tipo: c.tipo, saldo_inicial: String(c.saldo_inicial), fecha_saldo: c.fecha_saldo ?? hoyIso(), principal: !!c.principal,
+  id: c.id, nombre: c.nombre, color: c.color, tipo: c.tipo, saldo_inicial: String(c.saldo_inicial), fecha_saldo: c.fecha_saldo ?? hoyIso(), principal: !!c.principal, alias: c.alias ?? '',
 });
 
 export function ModalCuenta({ form, setForm, onClose, onSave, onDelete, saving, esPrincipal, scope = 'personal' }: {
@@ -80,6 +80,11 @@ export function ModalCuenta({ form, setForm, onClose, onSave, onDelete, saving, 
         <p className="-mt-2 mb-4 text-[13px]" style={{ color: 'var(--text-muted)' }}>
           Lo que había en la cuenta ese día. Desde esa fecha, los gastos e ingresos con esta cuenta, las transferencias y las huchas mueven su saldo.
         </p>
+        <div className="mb-4">
+          <label htmlFor="cu-alias" className="fm-label">Otros nombres en el banco</label>
+          <input id="cu-alias" className="fm-input" value={form.alias} onChange={set('alias')} placeholder="Ej: Revolut Ltd, R. Conjunta" maxLength={200} />
+          <p className="mt-1 text-[13px]" style={{ color: 'var(--text-muted)' }}>Separados por comas. Si un movimiento de otra cuenta los nombra, se propone como traspaso.</p>
+        </div>
         <fieldset className="mb-4">
           <legend className="fm-label">Color</legend>
           <div className="flex flex-wrap items-center gap-2">
@@ -179,7 +184,7 @@ export async function guardarTransferencia(f: FormTransf, scope: Ambito = 'perso
 
 /** Guardar una cuenta (alta o edición); devuelve el error o null */
 export async function guardarCuenta(f: FormCuenta, scope: Ambito = 'personal'): Promise<string | null> {
-  const body = { nombre: f.nombre.trim(), color: f.color, tipo: f.tipo, saldo_inicial: f.saldo_inicial === '' ? 0 : Number(f.saldo_inicial), fecha_saldo: f.fecha_saldo, principal: f.principal };
+  const body = { nombre: f.nombre.trim(), color: f.color, tipo: f.tipo, saldo_inicial: f.saldo_inicial === '' ? 0 : Number(f.saldo_inicial), fecha_saldo: f.fecha_saldo, principal: f.principal, alias: f.alias };
   const res = await enviar(f.id ? `/api/${scope}/bancos/${f.id}` : `/api/${scope}/bancos`, f.id ? 'PUT' : 'POST', body);
   if (res.ok) return null;
   return (await res.json().catch(() => ({}))).error ?? 'No se pudo guardar la cuenta';

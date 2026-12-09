@@ -55,6 +55,7 @@ export function migracionesModeloUnico(db: Database.Database): void {
   crearEsquemaModeloUnico(db);
   // Fase 1: huella contra duplicados al importar
   try { db.exec('ALTER TABLE movimientos ADD COLUMN huella_contra TEXT'); } catch { /* ya existe */ }
+  try { db.exec('ALTER TABLE cuentas ADD COLUMN alias TEXT'); } catch { /* ya existe */ }
   // Fase 1: reglas con condiciones (sin el UNIQUE por texto)
   migrarReglasV2(db);
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_movimientos_huella ON movimientos(ambito_id, huella) WHERE huella IS NOT NULL;
