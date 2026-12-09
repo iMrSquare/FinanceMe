@@ -536,8 +536,10 @@ button.fm-check:focus-visible { outline: 2px solid var(--accent-mode); outline-o
   .fm-import-decision { grid-template-columns: 180px minmax(0, 1fr) minmax(0, 200px) auto; margin-left: 160px; }
   .fm-import-decision > p { grid-column: span 2; }
   .fm-import-recordar { grid-column: 4; }
+  .fm-import-motivo { margin-left: 160px; }
 }
-.fm-import-recordar { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); white-space: nowrap; cursor: pointer; }
+.fm-import-motivo { margin-top: -4px; }
+.fm-import-recordar { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-muted); white-space: nowrap; cursor: pointer; }
 .fm-import-recordar input { width: 16px; height: 16px; accent-color: var(--accent-mode); }
 
 /* Meses en que se cobra un recurrente */

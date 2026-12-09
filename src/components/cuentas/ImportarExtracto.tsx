@@ -2,10 +2,11 @@
 
 import { Fragment, useMemo, useState } from 'react';
 import Button from '@/components/ui/Button';
+import { ModalRegla, type FormRegla } from '@/components/reglas/ReglasView';
 import Modal from '@/components/ui/Modal';
 import { UploadIcon } from '@/components/icons';
 import { formatEUR, formatFechaCorta } from '@/lib/format';
-import { leerExtracto, NOMBRE_FORMATO, type FormatoExtracto, type MovimientoExtracto } from '@/lib/extractos';
+import { claveMovimiento, leerExtracto, NOMBRE_FORMATO, type FormatoExtracto, type MovimientoExtracto } from '@/lib/extractos';
 import type { AccionImport, LineaExistente, Propuesta } from '@/lib/importacion';
 
 const NOMBRES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -27,6 +28,35 @@ interface Fila {
   /** Mes (YYYY-MM) al que va */
   mes: string;
   huella: string;
+  /** Por qué se propone así */
+  motivo: string;
+  dudosa: boolean;
+  /** Bloque en el que se enseña (fijo desde la propuesta, para que no salte al cambiarla) */
+  grupo: Grupo;
+  /** Lo que propuso el servidor, para «Aceptar todas» */
+  propuesta: Pick<Fila, 'accion' | 'concepto' | 'categoria' | 'huchaId' | 'cuentaId'>;
+}
+
+/** Arriba lo que hay que mirar; plegado lo que dice una regla y lo que ya estaba */
+type Grupo = 'revisar' | 'regla' | 'ya';
+const GRUPOS: { id: Grupo; titulo: string }[] = [
+  { id: 'revisar', titulo: 'Para revisar' },
+  { id: 'regla', titulo: 'Con regla' },
+  { id: 'ya', titulo: 'Ya estaban' },
+];
+
+/** Regla rellenada con lo de la línea: texto, importe exacto, día ±2 y sentido (se quita lo que sobre) */
+function reglaDeFila(f: Fila): FormRegla {
+  const dia = Number(f.mov.fecha.slice(8, 10));
+  const desde = dia - 2 < 1 ? dia - 2 + 31 : dia - 2;
+  const hasta = dia + 2 > 31 ? dia + 2 - 31 : dia + 2;
+  const imp = Math.abs(f.mov.importe).toFixed(2).replace('.', ',');
+  const accion = f.accion === 'hucha' || f.accion === 'transferencia' ? 'traspaso' : f.accion === 'gasto' || f.accion === 'ingreso' || f.accion === 'ignorar' ? f.accion : f.mov.importe < 0 ? 'gasto' : 'ingreso';
+  return {
+    texto: claveMovimiento(f.mov), accion, concepto: f.accion === 'ignorar' ? '' : f.concepto,
+    categoria_id: '', cuenta_id: f.accion === 'hucha' ? f.huchaId : f.accion === 'transferencia' ? f.cuentaId : '',
+    importe_min: imp, importe_max: imp, dia_min: String(desde), dia_max: String(hasta), sentido: f.mov.importe < 0 ? 'cargo' : 'abono',
+  };
 }
 
 const nombreHucha = (h: HuchaOpc) => h.nombre;
@@ -56,6 +86,11 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
   const [cuentas, setCuentas] = useState<CuentaOpc[]>([]);
   /** Cuándo empieza el mes en este ámbito (se cambia en Configuración) */
   const [inicio, setInicio] = useState<string | null>(null);
+  /** Bloques desplegados (el de revisar siempre lo está) */
+  const [abiertos, setAbiertos] = useState<Grupo[]>([]);
+  /** «Recordar así»: la regla que se está creando y la fila de la que sale */
+  const [regla, setRegla] = useState<{ fila: number; form: FormRegla; opciones: { categorias: { id: number; nombre: string }[]; cuentas: { id: number; nombre: string; tipo: string }[] } } | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
   const [leyendo, setLeyendo] = useState(false);
   const [aplicando, setAplicando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,19 +124,40 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
       const p: Propuesta | null = data.propuestas[i];
       // Los de meses bloqueados no se importan
       if (!p) return;
+      const propuesta = {
+        accion: p.accion, concepto: p.concepto, categoria: p.categoria ?? '',
+        huchaId: p.hucha_id != null ? String(p.hucha_id) : '', cuentaId: p.cuenta_id != null ? String(p.cuenta_id) : '',
+      };
+      const grupo: Grupo = p.accion === 'existente' ? 'ya' : p.recordado && !p.dudosa ? 'regla' : 'revisar';
       lista.push({
-        mov, accion: p.accion, concepto: p.concepto, categoria: p.categoria ?? '',
-        huchaId: p.hucha_id != null ? String(p.hucha_id) : '',
-        cuentaId: p.cuenta_id != null ? String(p.cuenta_id) : '',
-        existente: p.existente, recordar: true, recordado: p.recordado,
-        mes: data.claves?.[i] ?? mov.fecha.slice(0, 7), huella: p.huella,
+        mov, ...propuesta, existente: p.existente,
+        // Lo que ya dice una regla no se vuelve a recordar
+        recordar: grupo === 'revisar', recordado: p.recordado,
+        mes: data.claves?.[i] ?? mov.fecha.slice(0, 7), huella: p.huella, motivo: p.motivo, dudosa: p.dudosa, grupo, propuesta,
       });
     });
-    lista.sort((x, y) => x.mes.localeCompare(y.mes) || x.mov.fecha.localeCompare(y.mov.fecha));
+    lista.sort((x, y) => x.mov.fecha.localeCompare(y.mov.fecha));
     setFilas(lista);
   }
 
   const cambiar = (i: number, cambios: Partial<Fila>) => setFilas(fs => fs && fs.map((f, j) => (j === i ? { ...f, ...cambios } : f)));
+  const alternarGrupo = (g: Grupo) => setAbiertos(xs => (xs.includes(g) ? xs.filter(x => x !== g) : [...xs, g]));
+  /** «Aceptar todas»: lo que dicen las reglas, sin los cambios hechos a mano, y se pliega */
+  const aceptarReglas = () => {
+    setFilas(fs => fs && fs.map(f => (f.grupo === 'regla' ? { ...f, ...f.propuesta, recordar: false } : f)));
+    setAbiertos(xs => xs.filter(x => x !== 'regla'));
+  };
+
+  async function recordarAsi(i: number) {
+    const f = filas?.[i];
+    if (!f) return;
+    const res = await fetch(`/api/reglas?ambito=${scope}`).catch(() => null);
+    const data = res?.ok ? await res.json() : null;
+    if (!data) { setError('No se pudieron cargar las categorías'); return; }
+    const form = reglaDeFila(f);
+    const cat = (data.categorias as { id: number; nombre: string }[]).find(c => c.nombre.toLowerCase() === f.categoria.toLowerCase());
+    setRegla({ fila: i, form: { ...form, categoria_id: cat ? String(cat.id) : '' }, opciones: { categorias: data.categorias, cuentas: data.cuentas } });
+  }
 
   const resumen = useMemo(() => {
     const r = { nuevos: 0, existentes: 0, ignorados: 0, sinHucha: 0, sinCuenta: 0 };
@@ -146,6 +202,7 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
   }
 
   return (
+    <>
     <Modal title={`Importar extracto · ${cuenta.nombre}`} onClose={onClose} width={filas?.length ? '980px' : '560px'}
       footer={<>
         <Button onClick={onClose}>Cancelar</Button>
@@ -173,8 +230,8 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
       {!fichero && !error && (
         <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
           Descarga los movimientos de {cuenta.nombre} desde la web o la app de tu banco (CSV o Excel) y elígelos aquí. Se reconocen los de Revolut, BBVA y Cajamar,
-          y de otros bancos se intentan leer las columnas de fecha, concepto e importe. Cada movimiento va al Mes de su fecha: si el mes no existe se crea con su Previsto,
-          y los meses bloqueados no se tocan. Lo que ya esté apuntado se marca como venido en vez de duplicarse, y lo que decidas se recuerda para la próxima vez.
+          y de otros bancos se intentan leer las columnas de fecha, concepto e importe. Cada movimiento va al Mes de su fecha: si el mes no existe se crea vacío,
+          y los meses bloqueados no se tocan. Lo que ya esté apuntado no se duplica, y lo que decidas se recuerda para la próxima vez.
         </p>
       )}
 
@@ -187,7 +244,7 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
       {!!filas?.length && (
         <>
           <p className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>
-            {resumen.nuevos} nuevo{resumen.nuevos !== 1 ? 's' : ''} · {resumen.existentes} ya en el Mes · {resumen.ignorados} sin importar
+            {resumen.nuevos} nuevo{resumen.nuevos !== 1 ? 's' : ''} · {resumen.existentes} ya estaba{resumen.existentes !== 1 ? 'n' : ''} · {resumen.ignorados} sin importar
           </p>
           {inicio && (
             <p className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>
@@ -207,41 +264,70 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
           {resumen.sinCuenta > 0 && (
             <p className="text-xs mb-2 font-medium text-money-out" role="status">Elige la otra cuenta de cada transferencia.</p>
           )}
+          {meses.length > 1 && (
+            <p className="text-xs mb-2 flex flex-wrap items-center gap-x-3 gap-y-1" style={{ color: 'var(--text-muted)' }}>
+              {meses.filter(m => m.estado !== 'bloqueado').map(m => {
+                const excluido = fuera.includes(m.clave);
+                return (
+                  <button key={m.clave} type="button" onClick={() => alternarMes(m.clave)} aria-pressed={!excluido}
+                    className="underline-offset-2 hover:underline cursor-pointer" style={{ textDecoration: excluido ? 'line-through' : undefined }}
+                    title={excluido ? 'Importar este mes' : 'No importar este mes'}>
+                    {nombreMes(m)}{m.desde ? ` (desde el ${formatFechaCorta(m.desde)})` : ''}{m.estado === 'nuevo' && !excluido ? ' · se creará' : ''}
+                  </button>
+                );
+              })}
+            </p>
+          )}
           <ul className="fm-import-lista mt-2" aria-label="Movimientos del extracto">
-            {filas.map((f, i) => {
-              const clave = f.mes;
-              const cabecera = i === 0 || filas[i - 1].mes !== clave;
-              const m = meses.find(x => x.clave === clave);
-              const excluido = fuera.includes(clave);
+            {GRUPOS.map(g => {
+              const delGrupo = filas.map((f, i) => ({ f, i })).filter(x => x.f.grupo === g.id && !fuera.includes(x.f.mes));
+              if (!delGrupo.length) return null;
+              const abierto = g.id === 'revisar' || abiertos.includes(g.id);
               return (
-                <Fragment key={i}>
-                  {cabecera && m && (
-                    <li className="fm-import-mes">
-                      <span className="fm-import-mes-nombre">{nombreMes(m)}</span>
-                      {m.desde && <span className="fm-import-mes-desde">desde el {formatFechaCorta(m.desde)}</span>}
-                      {excluido ? <span> · no se importa</span> : m.estado === 'nuevo' && <span> · se creará</span>}
-                      <button type="button" onClick={() => alternarMes(clave)} aria-pressed={!excluido}>
-                        {excluido ? 'Importar este mes' : 'No importar este mes'}
-                      </button>
-                    </li>
-                  )}
-                  {!excluido && <FilaImport f={f} huchas={huchas} categorias={categorias} cuentas={cuentas} origenId={cuenta.id} onChange={c => cambiar(i, c)} />}
+                <Fragment key={g.id}>
+                  <li className="fm-import-mes">
+                    <span className="fm-import-mes-nombre">{g.titulo} · {delGrupo.length}</span>
+                    {g.id === 'regla' && <span>se importan como dice su regla</span>}
+                    {g.id === 'ya' && <span>no se duplican</span>}
+                    {g.id === 'regla' && abierto && <button type="button" onClick={aceptarReglas}>Aceptar todas</button>}
+                    {g.id !== 'revisar' && (
+                      <button type="button" onClick={() => alternarGrupo(g.id)} aria-expanded={abierto}>{abierto ? 'Plegar' : 'Ver'}</button>
+                    )}
+                  </li>
+                  {abierto && delGrupo.map(({ f, i }) => (
+                    <FilaImport key={i} f={f} huchas={huchas} categorias={categorias} cuentas={cuentas} origenId={cuenta.id}
+                      onChange={c => cambiar(i, c)} onRecordarAsi={() => recordarAsi(i)} />
+                  ))}
                 </Fragment>
               );
             })}
           </ul>
         </>
       )}
+      {aviso && <p className="text-sm mt-3" role="status" style={{ color: 'var(--text-secondary)' }}>{aviso}</p>}
       {error && <p className="text-sm mt-3 font-medium text-money-out" role="alert">{error}</p>}
     </Modal>
+    {/* Fuera del asistente, para que quede encima */}
+    {regla && (
+      <ModalRegla scope={scope} inicial={regla.form} categorias={regla.opciones.categorias} cuentas={regla.opciones.cuentas}
+        onClose={() => setRegla(null)}
+        onSaved={() => {
+          // La regla ya está guardada: esta línea no hace falta recordarla otra vez
+          cambiar(regla.fila, { recordar: false, recordado: true });
+          setRegla(null);
+          setAviso('Regla guardada. Se aplicará en los próximos extractos.');
+        }} />
+    )}
+    </>
   );
 }
 
-function FilaImport({ f, huchas, categorias, cuentas, origenId, onChange }: {
+function FilaImport({ f, huchas, categorias, cuentas, origenId, onChange, onRecordarAsi }: {
   f: Fila; huchas: HuchaOpc[]; categorias: string[];
   /** Cuentas del ámbito y la del extracto */
   cuentas: CuentaOpc[]; origenId: number | null;
   onChange: (c: Partial<Fila>) => void;
+  onRecordarAsi: () => void;
 }) {
   const otras = cuentas.filter(c => c.id !== origenId);
   const sale = f.mov.importe < 0;
@@ -256,6 +342,7 @@ function FilaImport({ f, huchas, categorias, cuentas, origenId, onChange }: {
           {f.mov.concepto}{f.mov.detalle && <> · {f.mov.detalle}</>}
         </span>
       </div>
+      <p className="fm-import-motivo text-xs" style={{ color: f.dudosa ? 'var(--color-warning)' : 'var(--text-muted)' }}>{f.motivo}</p>
       <div className="fm-import-decision">
         <label className="sr-only" htmlFor={`${id}-acc`}>Qué hacer</label>
         <select id={`${id}-acc`} className="fm-input !min-h-10 !py-1.5" value={f.accion}
@@ -316,10 +403,18 @@ function FilaImport({ f, huchas, categorias, cuentas, origenId, onChange }: {
             )}
           </>
         )}
-        <label className="fm-import-recordar" title={f.recordado ? 'Ya se recordaba; se actualiza con lo que elijas' : 'La próxima vez se propone lo mismo para este concepto'}>
-          <input type="checkbox" checked={f.recordar} onChange={e => onChange({ recordar: e.target.checked })} />
-          {f.recordado ? 'Recordado' : 'Recordar'}
-        </label>
+        {f.accion !== 'existente' && (
+          <span className="fm-import-recordar">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer" title="La próxima vez se propone lo mismo para este texto del banco">
+              <input type="checkbox" checked={f.recordar} onChange={e => onChange({ recordar: e.target.checked })} />
+              Recordar
+            </label>
+            <button type="button" onClick={onRecordarAsi} className="underline-offset-2 hover:underline cursor-pointer" style={{ color: 'var(--accent-mode)' }}
+              title="Crear una regla con este importe, estos días y este sentido">
+              Así…
+            </button>
+          </span>
+        )}
       </div>
     </li>
   );

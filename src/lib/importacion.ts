@@ -4,7 +4,7 @@ import {
 } from './db';
 import { asignarMeses } from './inicioMes';
 import { claveMovimiento, conceptoSugerido, textoHuella, type MovimientoExtracto } from './extractos';
-import { encajaSoloPorTexto, guardarRegla as guardarReglaV2, listarReglas, reglaPara, validarRegla, type Regla as ReglaV2 } from './reglas';
+import { describirCondiciones, encajaSoloPorTexto, guardarRegla as guardarReglaV2, listarReglas, reglaPara, validarRegla, type Regla as ReglaV2 } from './reglas';
 
 /**
  * Asistente de importación de extractos de una cuenta: propone qué hacer con cada movimiento del banco
@@ -228,7 +228,7 @@ function clasificar(a: Ambito, m: MovimientoExtracto, ctx: Contexto): Omit<Propu
       accion, concepto: regla.concepto || conceptoSugerido(m), categoria: regla.categoria,
       hucha_id: accion === 'hucha' ? hucha!.id : null, cuenta_id: accion === 'transferencia' ? otra : null,
       recordado: true, regla_id: regla.id, dudosa: incompleta,
-      motivo: incompleta ? 'Regla incompleta: revísala' : 'Regla',
+      motivo: `Regla «${regla.texto}»${describirCondiciones(regla) ? ` (${describirCondiciones(regla)})` : ''}${incompleta ? ': le falta la categoría o la cuenta' : ''}`,
     };
   }
   const base = { recordado: false, regla_id: null, dudosa: dudosaPorTexto };
@@ -239,8 +239,9 @@ function clasificar(a: Ambito, m: MovimientoExtracto, ctx: Contexto): Omit<Propu
   const otra = cuentaDelTexto(m, ctx.cuentas, ctx.origenId);
   if (otra != null) {
     const h = ctx.huchas.find(x => x.cuenta_id === otra || x.id === otra);
-    if (h) return { ...base, accion: 'hucha', concepto, categoria: null, hucha_id: h.id, cuenta_id: null, motivo: motivoTexto || 'Nombra la cuenta de la hucha' };
-    return { ...base, accion: 'transferencia', concepto, categoria: null, hucha_id: null, cuenta_id: otra, motivo: motivoTexto || 'Nombra otra cuenta propia' };
+    const nombre = ctx.cuentas.find(c => c.id === otra)?.nombre ?? '';
+    if (h) return { ...base, accion: 'hucha', concepto, categoria: null, hucha_id: h.id, cuenta_id: null, motivo: motivoTexto || `Nombra la hucha ${nombre}` };
+    return { ...base, accion: 'transferencia', concepto, categoria: null, hucha_id: null, cuenta_id: otra, motivo: motivoTexto || `Nombra la cuenta ${nombre}` };
   }
   // Pasos a una cuenta de ahorro: a la hucha cuyo nombre aparezca, o a la primera
   const ah = ahorroDelTexto(m, ctx.huchas);
@@ -309,6 +310,15 @@ export function proponerPorCuenta(a: Ambito, banco: string, movs: MovimientoExtr
 
 // ── Aplicar ────────────────────────────────────────────────────────────────
 
+/** Si la regla que encaja con la línea ya hace lo que se ha decidido (no hace falta recordar nada) */
+function reglaDiceLoMismo(reglas: ReglaV2[], m: MovimientoExtracto, l: LineaImport): boolean {
+  const r = reglaPara(reglas, m);
+  if (!r) return false;
+  if (l.accion === 'hucha' || l.accion === 'transferencia') return r.accion === 'traspaso' && r.cuenta_id === (l.accion === 'hucha' ? l.hucha_id : l.cuenta_id);
+  if (r.accion !== l.accion) return false;
+  return l.accion !== 'gasto' || (r.categoria ?? '').toLowerCase() === (l.categoria ?? '').toLowerCase();
+}
+
 export interface ResultadoImportCuenta {
   creados: number;
   /** Ya estaban apuntadas (misma huella, o lo mismo apuntado antes sin huella) */
@@ -338,6 +348,7 @@ export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]
   const mesesAntes = new Set((db.prepare('SELECT anio, mes FROM meses WHERE ambito_id = ?').all(amb) as { anio: number; mes: number }[])
     .map(m => `${m.anio}-${String(m.mes).padStart(2, '0')}`));
 
+  const reglas = listarReglas(a);
   try {
     db.transaction(() => {
       const usados = new Set<number>();
@@ -400,7 +411,8 @@ export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]
         const clave = `${mes.anio}-${String(mes.mes).padStart(2, '0')}`;
         if (!mesesAntes.has(clave) && !r.mesesCreados.includes(clave)) r.mesesCreados.push(clave);
 
-        if (l.recordar) {
+        // Una regla de gasto necesita categoría: sin ella, no se recuerda. Tampoco si ya hay una regla que dice lo mismo
+        if (l.recordar && !(l.accion === 'gasto' && !l.categoria) && !reglaDiceLoMismo(reglas, delBanco, l)) {
           recordarRegla(a, claveMovimiento(delBanco), {
             accion: l.accion,
             concepto: l.accion === 'hucha' ? null : concepto,

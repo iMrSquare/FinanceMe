@@ -1124,6 +1124,7 @@ async function revisarExtracto(args: Args, ctx: Contexto) {
       cuenta_destino: p?.cuenta_id != null ? cuentas.get(p.cuenta_id) ?? null : null,
       coincide_con: p?.existente ? { tipo: p.existente.tipo, id: p.existente.id, concepto: p.existente.concepto, importe: redondea(p.existente.importe), fecha: p.existente.fecha } : null,
       recordado: !!p?.recordado, clave: claveMovimiento(m),
+      motivo: p?.motivo ?? 'Mes bloqueado', regla: p?.regla_id ?? null, dudosa: !!p?.dudosa,
     };
   });
   return {

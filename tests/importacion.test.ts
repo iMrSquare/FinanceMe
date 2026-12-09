@@ -88,6 +88,17 @@ describe('reglas con condiciones', () => {
     expect(propuestas.map(p => [p?.accion, p?.hucha_id, p?.categoria])).toEqual([['hucha', pia, null], ['gasto', null, 'Otros']]);
   });
 
+  it('importar con «Recordar» lo que ya dice una regla no la cambia', () => {
+    const movs = [gema('2026-05-30', -50), gema('2026-05-02', -60)];
+    const { propuestas, claves } = proponerPorCuenta(a, 'BBVA', movs);
+    expect(propuestas.map(p => p?.motivo)).toEqual(['Regla «maria gema» (50 €)', 'Regla «maria gema»']);
+    const lineas = aceptarTodo(movs, propuestas, claves).map(l => ({ ...l, recordar: true }));
+    const antes = getDb().prepare("SELECT accion, categoria_id, cuenta_id, importe_min FROM reglas WHERE clave = 'maria gema' ORDER BY id").all();
+    const r = aplicarPorCuenta(a, 'BBVA', lineas);
+    expect(r).toMatchObject({ creados: 2 });
+    expect(getDb().prepare("SELECT accion, categoria_id, cuenta_id, importe_min FROM reglas WHERE clave = 'maria gema' ORDER BY id").all()).toEqual(antes);
+  });
+
   it('gana la regla con más condiciones; si empatan, la más reciente', () => {
     guardarRegla(a, regla({ texto: 'cine yelmo', accion: 'gasto', categoria_id: otros, dia_min: 28, dia_max: 3 }));
     guardarRegla(a, regla({ texto: 'cine yelmo', accion: 'gasto', categoria_id: ocio, dia_min: 1, dia_max: 15 }));
