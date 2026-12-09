@@ -25,3 +25,29 @@ describe('crear un mes', () => {
     expect(lineas(getPersonalMes(a.userId, 12, 2026)!.id)).toBe(0);
   });
 });
+
+describe('limpieza de líneas del Previsto', () => {
+  it('propone solo lo pendiente del plan en el mes actual o posterior, o de 0 €', async () => {
+    const { candidatasPrevisto, limpiarPrevisto } = await import('@/lib/limpiezaPrevisto');
+    const { createPersonalGastoMes, setPersonalMesBloqueado } = await import('@/lib/db');
+    const a = crearUsuario('limpieza');
+    createPersonalGasto(a.userId, { gasto: 'Gimnasio', importe: 30, categoria: null, banco: null, cobro: '3', vencimiento: null, comentario: null });
+    createPersonalGasto(a.userId, { gasto: 'Ocio', importe: 0, categoria: null, banco: null, cobro: null, vencimiento: null, comentario: null });
+    const linea = (anio: number, mes: number, concepto: string, importe: number) =>
+      createPersonalGastoMes(a.userId, anio, mes, { concepto, importe, categoria: null, banco: null, fecha: null, comentario: null });
+    linea(2026, 10, 'Gimnasio', 30);   // pasado y con importe: real, no entra
+    linea(2026, 12, 'gimnasio', 32);   // mes actual, mismo concepto: entra
+    linea(2026, 12, 'Cine', 12);       // no está en el plan: no entra
+    linea(2026, 9, 'Ocio', 0);         // de 0 €: entra
+    setPersonalMesBloqueado(a.userId, 9, 2026, true);
+    const hoy = new Date(2026, 11, 9);
+    const mias = () => candidatasPrevisto(getDb(), hoy).filter(c => c.ambito.includes(`usuario ${a.userId}`));
+    expect(mias().map(c => `${c.anio}-${c.mes} ${c.concepto}${c.bloqueado ? ' bloqueado' : ''}`)).toEqual(['2026-9 Ocio bloqueado', '2026-12 gimnasio']);
+
+    const r = limpiarPrevisto(getDb(), { incluirBloqueados: false, hoy });
+    expect(r.saltadasBloqueadas).toBeGreaterThanOrEqual(1);
+    expect(mias().map(c => c.concepto)).toEqual(['Ocio']);
+    limpiarPrevisto(getDb(), { incluirBloqueados: true, hoy });
+    expect(mias()).toEqual([]);
+  });
+});
