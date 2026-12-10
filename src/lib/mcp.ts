@@ -13,6 +13,7 @@ import { getPresupuestoMes, setPresupuestoCategoria } from './presupuestoCategor
 import { terminado } from './recurrentes';
 import { monthlyEquivalent } from './billing';
 import { mensualHucha } from './huchas';
+import { conciliarMes } from './conciliacion';
 import { leerExtracto, claveMovimiento, type MovimientoExtracto, type SaldoDia } from './extractos';
 import { proponerPorCuenta, aplicarPorCuenta, type AccionImport, type LineaImport } from './importacion';
 import { listarReglas, guardarRegla, borrarRegla, getRegla, validarRegla, describirCondiciones } from './reglas';
@@ -125,6 +126,23 @@ const HERRAMIENTAS: Herramienta[] = [
       limite: { type: 'integer', minimum: 1, maximum: 200, description: 'Movimientos a devolver (por defecto 30)' },
     } },
     run: listarCuentas,
+  },
+  {
+    name: 'conciliar_mes', title: 'Conciliación de un mes', nivel: 0,
+    description: 'Comprueba un mes: saldos de cada cuenta frente al banco, traspasos cojos, ingresos del plan, ahorro, enlaces Personal ↔ Hogar, pendientes y presupuesto. Cada comprobación sale en verde, ambar, rojo o gris (cuenta sin saldo del banco: sin comprobar). Solo lee; cerrar el mes se hace en la aplicación.',
+    inputSchema: { type: 'object', properties: { ambito: AMBITO, anio: ANIO, mes: MES } },
+    run: (args, ctx) => {
+      const { a } = ambitoDe(args, ctx, false);
+      const { anio, mes } = anioMes(args);
+      const c = conciliarMes(a, anio, mes);
+      return {
+        anio: c.anio, mes: c.mes, desde: c.desde, hasta: c.hasta, estado: c.estado, cerrado: !!c.cierre, bloqueado: c.bloqueado,
+        comprobaciones: c.comprobaciones.map(k => ({
+          id: k.id, titulo: k.titulo, estado: k.estado, resumen: k.resumen,
+          lineas: k.lineas.map(l => ({ estado: l.estado, texto: l.texto, importe: l.importe ?? null, nota: l.nota ?? null, movimientos: l.movimientos ?? [] })),
+        })),
+      };
+    },
   },
   {
     name: 'presupuesto_mes', title: 'Presupuesto de un mes', nivel: 0,

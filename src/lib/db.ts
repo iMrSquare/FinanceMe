@@ -1539,8 +1539,8 @@ export function getOrCreateMes(mes: number, anio: number): Mes {
   return getMes(mes, anio)!;
 }
 export function setMesBloqueado(mesId: number, bloqueado: boolean): void {
-  // Desbloquear a mano reabre el cierre: al volver a bloquearlo se decide otra vez con lo que quede
-  getDb().prepare(`UPDATE meses SET bloqueado = ?, autobloqueado = 1${bloqueado ? '' : ', cierre = 0'} WHERE id = ?`).run(bloqueado ? 1 : 0, mesId);
+  // Desbloquear a mano reabre el cierre y borra la conciliación guardada: hay que volver a conciliarlo
+  getDb().prepare(`UPDATE meses SET bloqueado = ?, autobloqueado = 1${bloqueado ? '' : ', cierre = 0, conciliacion = NULL'} WHERE id = ?`).run(bloqueado ? 1 : 0, mesId);
 }
 
 // ── Cierre del mes y «Saldo del mes anterior» (Hogar y Personal) ─────────────
