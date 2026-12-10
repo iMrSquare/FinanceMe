@@ -131,7 +131,7 @@ export default function PresupuestoHogarClient({
           bancos={catPrestamo}
           recurrentes={editingAuto === 'recurrentes'}
           onClose={() => setEditingAuto(null)}
-          recurrentesHref={`/hogar/modulos/recurrentes`}
+          recurrentesHref={`/hogar/plan?ver=recurrentes`}
           onSave={async ({ banco, categoria, redondeo }) => {
             await fetch('/api/presupuesto/auto', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tipo: editingAuto, banco, categoria, redondeo }) });
             const prev = autoConfig(editingAuto);
@@ -145,7 +145,7 @@ export default function PresupuestoHogarClient({
         />
       )}
       {recEdit && (
-        <RecurrenteAjustesModal recurrente={recEdit} apiBase="/api/hogar/recurrentes" recurrentesHref={`/hogar/modulos/recurrentes`}
+        <RecurrenteAjustesModal recurrente={recEdit} apiBase="/api/hogar/recurrentes" recurrentesHref={`/hogar/plan?ver=recurrentes`}
           categorias={catGasto} bancos={catPrestamo} onClose={() => setRecEdit(null)}
           onSaved={() => { setRecEdit(null); toast('Recurrente guardado'); router.refresh(); }} />
       )}

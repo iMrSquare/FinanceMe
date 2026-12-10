@@ -24,7 +24,7 @@ export default async function PersonalModulosPage() {
   const quedaPres = pres.reduce((s, c) => s + (c.importe ?? 0) - c.gastado, 0);
   const modulos: Modulo[] = [
     {
-      href: '/personal/presupuesto',
+      href: '/personal/plan?ver=limites',
       titulo: 'Presupuesto',
       descripcion: 'Cuánto gastar como máximo en cada categoría, mes a mes.',
       dato: pres.length ? `${pres.length} categoría${pres.length !== 1 ? 's' : ''} · quedan ${fmt(quedaPres)} este mes` : 'Sin presupuesto este mes',
@@ -40,7 +40,7 @@ export default async function PersonalModulosPage() {
       color: 'var(--accent-personal)',
     },
     {
-      href: '/personal/modulos/recurrentes',
+      href: '/personal/plan?ver=recurrentes',
       titulo: 'Recurrentes',
       descripcion: 'Suscripciones y pagos que se repiten.',
       dato: recurrentes.length ? `${recurrentes.length} recurrente${recurrentes.length !== 1 ? 's' : ''} · ${fmt(totalMensualRecurrentes(recurrentes))}/mes` : 'Sin recurrentes',

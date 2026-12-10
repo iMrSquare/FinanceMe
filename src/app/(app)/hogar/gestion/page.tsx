@@ -6,6 +6,6 @@ export const metadata = { title: 'Hogar · Categorías' };
 
 export default async function GestionHogarPage() {
   const session = await getSession();
-  if (!canEdit(session?.role ?? 'visor')) redirect('/hogar/previsto');
+  if (!canEdit(session?.role ?? 'visor')) redirect('/hogar/plan?ver=previsto');
   return <GestionView scope="hogar" />;
 }

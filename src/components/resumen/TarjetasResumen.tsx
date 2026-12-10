@@ -70,9 +70,9 @@ export default function TarjetasResumen(p: Props) {
           sub: !p.hayMes ? 'Mes sin crear' : p.porVenir >= 0.005 ? `${formatEUR(p.porVenir)} aún por venir` : p.gastos > 0 ? 'Todo ha venido' : 'Sin gastos' },
         pres
           ? { label: 'Presupuesto', value: v(formatEUR(pres.gastado)), tone: pres.gastado > pres.limite + 0.005 ? 'out' : 'neutral', barra: pres.limite > 0 ? pres.gastado / pres.limite : 0,
-              href: `${base}/presupuesto`,
+              href: `${base}/plan?ver=limites`,
               sub: `de ${formatEUR(pres.limite)} · ${pres.pasadas ? `${pres.pasadas} categoría${pres.pasadas !== 1 ? 's' : ''} pasada${pres.pasadas !== 1 ? 's' : ''}` : 'todo dentro del límite'}` }
-          : { label: 'Presupuesto', value: '—', href: `${base}/presupuesto`, sub: p.cargando ? '' : `Sin presupuesto en ${p.mesNombre}: créalo` },
+          : { label: 'Presupuesto', value: '—', href: `${base}/plan?ver=limites`, sub: p.cargando ? '' : `Sin presupuesto en ${p.mesNombre}: créalo` },
         { label: 'Ahorro del mes', value: vm(formatEUR(ahorroHecho)), tone: 'saving', href: mesHref,
           barra: p.hayMes && p.ahorro.pendiente >= 0.005 ? ahorroHecho / ahorroPlan : undefined,
           sub: !p.hayMes ? 'Mes sin crear' : junta(

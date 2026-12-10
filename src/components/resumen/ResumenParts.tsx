@@ -176,7 +176,7 @@ export function ProximosPagos({ pagos, scope, max = 6, anio, mes }: { pagos: Pag
 interface RecurrenteRes { id: number; nombre: string; importe: number; cobro: string | null; periodicidad: string; meses?: string | null; categoria?: string | null }
 
 export function RecurrentesResumen({ items, categorias, scope, max = 5 }: { items: RecurrenteRes[]; categorias: Opcion[]; scope: 'personal' | 'hogar'; max?: number }) {
-  const href = `/${scope}/modulos/recurrentes`;
+  const href = `/${scope}/plan?ver=recurrentes`;
   const mensual = items.reduce((s, r) => s + monthlyEquivalent(r), 0);
   const proximo = (r: RecurrenteRes) => nextBillingDate(r);
   const orden = [...items].sort((a, b) => (proximo(a)?.getTime() ?? Infinity) - (proximo(b)?.getTime() ?? Infinity));

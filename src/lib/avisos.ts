@@ -55,7 +55,7 @@ export function getProximosPagos(scope: AvisoScope, userId: number | undefined, 
   const pagos: ProximoPago[] = [];
   for (const f of fuentes(scope, userId)) {
     if (!f.cobro || f.importe <= 0) continue;
-    const href = f.origen === 'presupuesto' ? `/${scope}/previsto` : `/${scope}/modulos/recurrentes`;
+    const href = f.origen === 'presupuesto' ? `/${scope}/plan?ver=previsto` : `/${scope}/plan?ver=recurrentes`;
     for (const d of billingDatesBetween(f, desde, hasta)) {
       if (!vigente(d, f.vencimiento)) continue;
       const fecha = toISODate(d);

@@ -70,13 +70,13 @@ function gruposEscritorio(base: '/hogar' | '/personal'): { titulo: string | null
     { titulo: null, items: [
       { href: base, label: 'Resumen', icon: <GridIcon className={ico} /> },
       { href: `${base}/mes`, label: 'Mes', icon: <CalendarIcon className={ico} /> },
-      { href: `${base}/previsto`, label: 'Previsto', icon: <ReceiptIcon className={ico} /> },
+      { href: `${base}/plan?ver=previsto`, label: 'Previsto', icon: <ReceiptIcon className={ico} /> },
     ] },
     { titulo: 'Módulos', items: [
-      { href: `${base}/presupuesto`, label: 'Presupuesto', icon: <PieIcon className={ico} /> },
+      { href: `${base}/plan?ver=limites`, label: 'Presupuesto', icon: <PieIcon className={ico} /> },
       ...(base === '/hogar' ? [{ href: '/hogar/modulos/registros', label: 'Suministros', icon: <ClipboardIcon className={ico} /> }] : []),
       { href: `${base}/modulos/huchas`, label: 'Huchas', icon: <PiggyIcon className={ico} /> },
-      { href: `${base}/modulos/recurrentes`, label: 'Recurrentes', icon: <RepeatIcon className={ico} /> },
+      { href: `${base}/plan?ver=recurrentes`, label: 'Recurrentes', icon: <RepeatIcon className={ico} /> },
       { href: `${base}/estadisticas`, label: 'Estadísticas', icon: <StatsIcon className={ico} /> },
     ] },
     { titulo: 'Ajustes', items: [
@@ -91,7 +91,7 @@ const iconCls = 'w-[18px] h-[18px]';
 const navFor = (base: '/hogar' | '/personal'): NavItem[] => [
   { href: base, label: 'Resumen', icon: <GridIcon className={iconCls} /> },
   { href: `${base}/mes`, label: 'Mes', icon: <CalendarIcon className={iconCls} /> },
-  { href: `${base}/previsto`, label: 'Previsto', icon: <ReceiptIcon className={iconCls} /> },
+  { href: `${base}/plan?ver=previsto`, label: 'Previsto', icon: <ReceiptIcon className={iconCls} /> },
   { href: `${base}/modulos`, label: 'Módulos', icon: <ModulesIcon className={iconCls} /> },
   { href: `${base}/avisos`, label: 'Avisos', icon: <BellIcon className={iconCls} /> },
 ];

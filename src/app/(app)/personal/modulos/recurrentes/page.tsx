@@ -1,7 +1,6 @@
-import RecurrentesClient from '@/components/recurrentes/RecurrentesClient';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Personal · Recurrentes' };
-
-export default function PersonalRecurrentesPage() {
-  return <RecurrentesClient scope="personal" />;
+/** Ahora es una pestaña del Plan */
+export default function Redirigir() {
+  redirect('/personal/plan?ver=recurrentes');
 }

@@ -1,9 +1,6 @@
-import { getSession, canEdit } from '@/lib/auth';
-import PresupuestoMesView from '@/components/presupuestoMes/PresupuestoMesView';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Hogar · Presupuesto' };
-
-export default async function PresupuestoHogarPage() {
-  const session = await getSession();
-  return <PresupuestoMesView scope="hogar" canEdit={canEdit(session?.role ?? 'visor')} />;
+/** Ahora es una pestaña del Plan */
+export default function Redirigir() {
+  redirect('/hogar/plan?ver=limites');
 }
