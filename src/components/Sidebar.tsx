@@ -2,8 +2,8 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, useEffect, useRef } from 'react';
-import { ListFilter } from 'lucide-react';
-import { BankIcon, TagsIcon, CalendarIcon, GridIcon, PieIcon, ReceiptIcon, ModulesIcon, BellIcon, PiggyIcon, RepeatIcon, ClipboardIcon, HelpIcon, LockIcon } from './icons';
+import { CheckCircle2 } from 'lucide-react';
+import { BankIcon, TagsIcon, CalendarIcon, GridIcon, ReceiptIcon, ModulesIcon, BellIcon, PiggyIcon, ClipboardIcon, HelpIcon, LockIcon, UploadIcon } from './icons';
 import { EVENTO_ACTUALIZAR_MENU } from './menuEventos';
 import type { SessionUser } from '@/lib/auth';
 import Logo from './Logo';
@@ -63,38 +63,43 @@ interface SideItem extends NavItem { badge?: number; badgeTitle?: string; alerta
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
-/** Grupos del menú lateral de escritorio */
+/** Grupos del menú lateral de escritorio: lo de cada mes, la configuración y el resto */
 function gruposEscritorio(base: '/hogar' | '/personal'): { titulo: string | null; items: SideItem[] }[] {
   const ico = 'w-[18px] h-[18px]';
   return [
     { titulo: null, items: [
       { href: base, label: 'Resumen', icon: <GridIcon className={ico} /> },
       { href: `${base}/mes`, label: 'Mes', icon: <CalendarIcon className={ico} /> },
-      { href: `${base}/plan?ver=previsto`, label: 'Previsto', icon: <ReceiptIcon className={ico} /> },
+      { href: `${base}/importar`, label: 'Importar', icon: <UploadIcon className={ico} /> },
+      { href: `${base}/conciliar`, label: 'Conciliar', icon: <CheckCircle2 aria-hidden="true" className={ico} /> },
     ] },
-    { titulo: 'Módulos', items: [
-      { href: `${base}/plan?ver=limites`, label: 'Presupuesto', icon: <PieIcon className={ico} /> },
-      ...(base === '/hogar' ? [{ href: '/hogar/modulos/registros', label: 'Suministros', icon: <ClipboardIcon className={ico} /> }] : []),
-      { href: `${base}/ahorro`, label: 'Ahorro', icon: <PiggyIcon className={ico} /> },
-      { href: `${base}/plan?ver=recurrentes`, label: 'Recurrentes', icon: <RepeatIcon className={ico} /> },
-      { href: `${base}/estadisticas`, label: 'Estadísticas', icon: <StatsIcon className={ico} /> },
-    ] },
-    { titulo: 'Ajustes', items: [
-      { href: `${base}/gestion`, label: 'Categorías', icon: <TagsIcon className={ico} /> },
-      { href: `${base}/reglas`, label: 'Reglas', icon: <ListFilter aria-hidden="true" className={ico} /> },
+    { titulo: 'Configuración', items: [
       { href: `${base}/cuentas`, label: 'Cuentas', icon: <BankIcon className={ico} /> },
+      { href: `${base}/gestion`, label: 'Categorías y reglas', icon: <TagsIcon className={ico} /> },
+      { href: `${base}/plan`, label: 'Plan', icon: <ReceiptIcon className={ico} /> },
+    ] },
+    { titulo: 'Más', items: [
+      ...(base === '/hogar' ? [{ href: '/hogar/modulos/registros', label: 'Suministros', icon: <ClipboardIcon className={ico} /> }] : []),
+      { href: `${base}/estadisticas`, label: 'Estadísticas', icon: <StatsIcon className={ico} /> },
+      { href: `${base}/modulos/huchas`, label: 'Ahorro', icon: <PiggyIcon className={ico} /> },
     ] },
   ];
 }
 
 const iconCls = 'w-[18px] h-[18px]';
+/** Barra inferior del móvil (Resumen va en el centro); «Más» lleva al resto */
 const navFor = (base: '/hogar' | '/personal'): NavItem[] => [
   { href: base, label: 'Resumen', icon: <GridIcon className={iconCls} /> },
   { href: `${base}/mes`, label: 'Mes', icon: <CalendarIcon className={iconCls} /> },
-  { href: `${base}/plan?ver=previsto`, label: 'Previsto', icon: <ReceiptIcon className={iconCls} /> },
-  { href: `${base}/modulos`, label: 'Módulos', icon: <ModulesIcon className={iconCls} /> },
-  { href: `${base}/avisos`, label: 'Avisos', icon: <BellIcon className={iconCls} /> },
+  { href: `${base}/importar`, label: 'Importar', icon: <UploadIcon className={iconCls} /> },
+  { href: `${base}/conciliar`, label: 'Conciliar', icon: <CheckCircle2 aria-hidden="true" className={iconCls} /> },
+  { href: `${base}/modulos`, label: 'Más', icon: <ModulesIcon className={iconCls} /> },
 ];
+/** Otras páginas que marcan como activa una entrada del menú */
+const TAMBIEN_ACTIVA: Record<string, string[]> = {
+  gestion: ['reglas'],
+  modulos: ['cuentas', 'gestion', 'reglas', 'plan', 'estadisticas', 'avisos'],
+};
 const NAV_HOGAR = navFor('/hogar');
 const NAV_PERSONAL = navFor('/personal');
 
@@ -259,7 +264,9 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
   function isActive(href: string) {
     if (href === '/hogar') return pathname === '/hogar';
     if (href === '/personal') return pathname === '/personal';
-    return pathname.startsWith(href);
+    if (pathname.startsWith(href)) return true;
+    const [, base, seccion] = href.split('/');
+    return (TAMBIEN_ACTIVA[seccion] ?? []).some(x => pathname.startsWith(`/${base}/${x}`));
   }
   const isActiveMobile = (href: string) => (pendingHref ? pendingHref === href : isActive(href));
 

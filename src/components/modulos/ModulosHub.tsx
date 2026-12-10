@@ -14,7 +14,7 @@ export interface Modulo {
 export default function ModulosHub({ modulos, subtitulo }: { modulos: Modulo[]; accent?: string; subtitulo: string }) {
   return (
     <div>
-      <PageHeader title="Módulos" subtitle={subtitulo} />
+      <PageHeader title="Más" subtitle={subtitulo} />
       <ul className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
         {modulos.map(m => (
           <li key={m.href} className="min-w-0">

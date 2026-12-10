@@ -1,5 +1,7 @@
-import { redirect } from 'next/navigation';
+import HuchasView from '@/components/ahorro/HuchasView';
 
-export default function Redirigir() {
-  redirect('/personal/ahorro');
+export const metadata = { title: 'Personal · Ahorro' };
+
+export default function AhorroPage() {
+  return <HuchasView scope="personal" />;
 }

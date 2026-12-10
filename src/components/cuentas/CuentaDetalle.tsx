@@ -261,7 +261,7 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
     });
   }
 
-  const enlace = (m: Mov) => (m.tipo === 'hucha' ? `/${scope}/ahorro` : `/${scope}/mes/${m.anio}/${m.mes}`);
+  const enlace = (m: Mov) => (m.tipo === 'hucha' ? `/${scope}/modulos/huchas` : `/${scope}/mes/${m.anio}/${m.mes}`);
   /** El ingreso que inicia el mes siguiente (solo en la cuenta principal) */
   const esNomina = (m: Mov) => !!cuenta.principal && m.tipo === 'ingreso' && m.conFecha && datos?.cortes?.[m.fecha.slice(0, 7)] === m.fecha.slice(0, 10);
   const mesSiguiente = (f: string) => { const mm = Number(f.slice(5, 7)); return MESES[mm % 12]; };

@@ -78,7 +78,7 @@ export default function TarjetasResumen(p: Props) {
           sub: !p.hayMes ? 'Mes sin crear' : junta(
             p.ahorro.pendiente >= 0.005 ? `de ${formatEUR(ahorroPlan)} previsto` : ahorroHecho > 0 ? 'Aportado al ahorro' : 'Sin aportaciones',
             p.ahorro.retirado >= 0.005 ? `${formatEUR(p.ahorro.retirado)} retirado` : null) },
-        { label: 'Total ahorrado', value: v(formatEUR(p.total.saldo)), tone: 'saving', href: `${base}/ahorro`,
+        { label: 'Total ahorrado', value: v(formatEUR(p.total.saldo)), tone: 'saving', href: `${base}/modulos/huchas`,
           barra: p.total.meta > 0 ? p.total.enElAnio / p.total.meta : undefined,
           sub: `${p.total.huchas ? `${p.total.huchas} cuenta${p.total.huchas !== 1 ? 's' : ''} de ahorro` : 'Sin cuentas de ahorro'} · ${p.total.meta > 0 ? `${Math.round((p.total.enElAnio / p.total.meta) * 100)} % de la meta ${p.total.anio}` : `${formatEUR(p.total.enElAnio)} en ${p.total.anio}`}` },
       ]}

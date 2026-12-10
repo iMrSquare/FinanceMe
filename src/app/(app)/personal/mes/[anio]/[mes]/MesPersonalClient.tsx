@@ -251,7 +251,7 @@ export default function MesPersonalClient({
           movimientos, hayHuchas: huchas.length > 0,
           onAportar: () => abrirMovimiento('aportar'), onRetirar: () => abrirMovimiento('retirar'),
           onEdit: m => setMovForm(movimientoAForm(m)), onDelete: borrarMovimiento, onToggleHecho: toggleHecho,
-          saldoAnterior, huchasHref: '/personal/ahorro',
+          saldoAnterior, huchasHref: '/personal/modulos/huchas',
         } : undefined}
         aviso={<AvisoConciliar scope="personal" anio={anio} mes={mes} />}
       />
