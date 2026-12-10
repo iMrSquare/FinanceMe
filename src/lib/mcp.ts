@@ -13,7 +13,7 @@ import { getPresupuestoMes, setPresupuestoCategoria } from './presupuestoCategor
 import { terminado } from './recurrentes';
 import { monthlyEquivalent } from './billing';
 import { mensualHucha } from './huchas';
-import { leerExtracto, claveMovimiento, type MovimientoExtracto } from './extractos';
+import { leerExtracto, claveMovimiento, type MovimientoExtracto, type SaldoDia } from './extractos';
 import { proponerPorCuenta, aplicarPorCuenta, type AccionImport, type LineaImport } from './importacion';
 import { listarReglas, guardarRegla, borrarRegla, getRegla, validarRegla, describirCondiciones } from './reglas';
 import { getInicioMes } from './inicioMes';
@@ -1079,7 +1079,7 @@ function eliminarMovimiento(args: Args, ctx: Contexto) {
 // ── Importar extractos y reglas ───────────────────────────────────────────
 
 /** Los movimientos del extracto: del fichero (CSV o base64) o de la lista ya leída */
-async function movimientosDe(args: Args): Promise<{ formato: string; movs: MovimientoExtracto[] }> {
+async function movimientosDe(args: Args): Promise<{ formato: string; movs: MovimientoExtracto[]; saldos: SaldoDia[] }> {
   let datos: ArrayBuffer | null = null;
   if (typeof args.contenido_base64 === 'string' && args.contenido_base64.trim()) {
     const b = Buffer.from(args.contenido_base64.trim(), 'base64');
@@ -1090,7 +1090,7 @@ async function movimientosDe(args: Args): Promise<{ formato: string; movs: Movim
   if (datos) {
     const ext = await leerExtracto(datos).catch(() => fallo('No he podido leer el fichero del extracto'));
     if (!ext.movimientos.length) fallo('El fichero no tiene movimientos que reconozca (fecha, concepto e importe)');
-    return { formato: ext.formato, movs: ext.movimientos.slice(0, 3000) };
+    return { formato: ext.formato, movs: ext.movimientos.slice(0, 3000), saldos: ext.saldos };
   }
   if (!Array.isArray(args.movimientos) || !args.movimientos.length) fallo('Pasa el extracto: «movimientos», «contenido» (CSV) o «contenido_base64»');
   const movs = (args.movimientos as Record<string, unknown>[]).slice(0, 3000).map((m, i) => {
@@ -1100,15 +1100,15 @@ async function movimientosDe(args: Args): Promise<{ formato: string; movs: Movim
     if (!Number.isFinite(imp) || imp === 0) fallo(`Movimiento ${i + 1}: importe no válido`);
     return { fecha: f, concepto: String(m.concepto ?? '').trim().slice(0, 300), detalle: String(m.detalle ?? '').trim().slice(0, 300), importe: redondea(imp) };
   });
-  return { formato: 'lista', movs };
+  return { formato: 'lista', movs, saldos: [] as SaldoDia[] };
 }
 
 /** La cuenta del extracto y lo que propone el asistente para cada movimiento */
 async function propuestaExtracto(args: Args, ctx: Contexto) {
   const { lugar, a } = ambitoDe(args, ctx, true);
   const cuenta = cuentaDe(a, args.cuenta);
-  const { formato, movs } = await movimientosDe(args);
-  return { lugar, a, cuenta, formato, movs, ...proponerPorCuenta(a, cuenta.nombre, movs) };
+  const { formato, movs, saldos } = await movimientosDe(args);
+  return { lugar, a, cuenta, formato, movs, saldos, ...proponerPorCuenta(a, cuenta.nombre, movs) };
 }
 
 async function revisarExtracto(args: Args, ctx: Contexto) {
@@ -1138,7 +1138,7 @@ async function revisarExtracto(args: Args, ctx: Contexto) {
 }
 
 async function importarExtracto(args: Args, ctx: Contexto) {
-  const { lugar, a, cuenta, movs, propuestas, claves } = await propuestaExtracto(args, ctx);
+  const { lugar, a, cuenta, movs, saldos, propuestas, claves } = await propuestaExtracto(args, ctx);
   const omitir = new Set(Array.isArray(args.omitir_meses) ? args.omitir_meses.map(String) : []);
   const cambios = new Map<number, Args>();
   for (const c of Array.isArray(args.cambios) ? (args.cambios as Args[]) : []) {
@@ -1176,11 +1176,12 @@ async function importarExtracto(args: Args, ctx: Contexto) {
     });
   });
   if (!lineas.length) fallo('No queda ningún movimiento que importar');
-  const r = aplicarPorCuenta(a, cuenta.nombre, lineas);
+  const r = aplicarPorCuenta(a, cuenta.nombre, lineas, saldos);
   if ('error' in r) fallo(r.error);
   const ok = r as Exclude<typeof r, { error: string }>;
   const partes = [`${ok.creados} apuntados`, `${ok.yaEstaban} ya estaban`, `${ok.ignorados} ignorados`];
   if (ok.juntados) partes.push(`${ok.juntados} traspasos juntados con la otra cuenta`);
+  if (ok.saldos) partes.push(`saldo del banco de ${ok.saldos} días guardado`);
   if (ok.mesesCreados.length) partes.push(`meses creados: ${ok.mesesCreados.join(', ')}`);
   if (bloqueados + ok.omitidosBloqueados) partes.push(`${bloqueados + ok.omitidosBloqueados} en meses bloqueados, sin importar`);
   return { ok: true, ...ok, mensaje: `Extracto de ${cuenta.nombre} importado: ${partes.join(', ')}.` };

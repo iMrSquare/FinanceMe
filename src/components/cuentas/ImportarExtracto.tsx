@@ -6,7 +6,7 @@ import { ModalRegla, type FormRegla } from '@/components/reglas/ReglasView';
 import Modal from '@/components/ui/Modal';
 import { UploadIcon } from '@/components/icons';
 import { formatEUR, formatFechaCorta } from '@/lib/format';
-import { claveMovimiento, leerExtracto, NOMBRE_FORMATO, type FormatoExtracto, type MovimientoExtracto } from '@/lib/extractos';
+import { claveMovimiento, leerExtracto, NOMBRE_FORMATO, type FormatoExtracto, type MovimientoExtracto, type SaldoDia } from '@/lib/extractos';
 import type { AccionImport, LineaExistente, Propuesta } from '@/lib/importacion';
 
 const NOMBRES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -94,6 +94,8 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
   const [leyendo, setLeyendo] = useState(false);
   const [aplicando, setAplicando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Saldo del banco al acabar cada día, si el extracto lo trae */
+  const [saldos, setSaldos] = useState<SaldoDia[]>([]);
 
   async function elegirFichero(f: File | undefined) {
     if (!f) return;
@@ -102,6 +104,7 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
       const ext = await leerExtracto(await f.arrayBuffer());
       const movs = [...ext.movimientos].sort((a, b) => a.fecha.localeCompare(b.fecha));
       setFichero({ nombre: f.name, formato: ext.formato, total: movs.length });
+      setSaldos(ext.saldos);
       if (!movs.length) { setError('No se han encontrado movimientos en el fichero. ¿Es un extracto en CSV o Excel?'); return; }
 
       await proponer(movs);
@@ -188,7 +191,7 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
       existente: f.accion === 'existente' && f.existente ? { tipo: f.existente.tipo, id: f.existente.id } : null,
       recordar: f.recordar, mes: f.mes, huella: f.huella,
     }));
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paso: 'aplicar', lineas }) }).catch(() => null);
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paso: 'aplicar', lineas, saldos }) }).catch(() => null);
     const data = await res?.json().catch(() => null);
     setAplicando(false);
     if (!res?.ok || !data) { setError(data?.error ?? 'No se pudo importar'); return; }
@@ -197,6 +200,7 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
       data.yaEstaban && `${data.yaEstaban} ya estaba${data.yaEstaban !== 1 ? 'n' : ''}`,
       data.juntados && `${data.juntados} traspaso${data.juntados !== 1 ? 's' : ''} juntado${data.juntados !== 1 ? 's' : ''} con la otra cuenta`,
       data.mesesCreados?.length && `${data.mesesCreados.length} mes${data.mesesCreados.length !== 1 ? 'es' : ''} creado${data.mesesCreados.length !== 1 ? 's' : ''}`,
+      data.saldos && `saldo del banco de ${data.saldos} día${data.saldos !== 1 ? 's' : ''}`,
     ].filter(Boolean);
     onDone(partes.length ? `Extracto importado: ${partes.join(', ')}` : 'No había nada que importar');
   }

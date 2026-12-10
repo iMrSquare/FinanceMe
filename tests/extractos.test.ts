@@ -14,6 +14,16 @@ describe('lectura de extractos', () => {
     ]);
   });
 
+  it('Revolut: lo hecho por la tarde se queda en su día', async () => {
+    const csv = [
+      'Tipo,Producto,Fecha de inicio,Fecha de finalización,Descripción,Importe,Comisión,Divisa,State,Saldo',
+      'Transferir,Actual,2026-11-30 20:15:38,2026-11-30 20:15:40,Transferencia a MARIA GEMA,-50.00,0.00,EUR,COMPLETADO,272.12',
+      'Pago con tarjeta,Actual,2026-11-01 23:59:00,2026-11-02 03:00:00,Bar,-3.00,0.00,EUR,COMPLETADO,269.12',
+    ].join('\n');
+    const { movimientos } = await leerExtracto(aBuffer(csv));
+    expect(movimientos.map(m => m.fecha)).toEqual(['2026-11-30', '2026-11-01']);
+  });
+
   it('BBVA (Excel): fechas e importes y detalle con movimiento y observaciones', async () => {
     const { formato, movimientos } = await leerExtracto(await bbvaXlsx());
     expect(formato).toBe('bbva');

@@ -198,6 +198,25 @@ export const ESQUEMA_MODELO_UNICO = `
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
   CREATE INDEX IF NOT EXISTS idx_reglas_ambito ON reglas(ambito_id, clave);
+
+  -- Fase 2: saldo de la cuenta en el banco al acabar un día (del extracto o escrito a mano), para conciliar
+  CREATE TABLE IF NOT EXISTS saldos_banco (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cuenta_id INTEGER NOT NULL REFERENCES cuentas(id) ON DELETE CASCADE,
+    fecha TEXT NOT NULL,
+    saldo REAL NOT NULL,
+    -- 'extracto' | 'manual'
+    origen TEXT NOT NULL DEFAULT 'manual',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (cuenta_id, fecha)
+  );
+
+  -- Fase 2: líneas del plan que ya no llegarán ese mes («Ya no llegará» en la conciliación)
+  CREATE TABLE IF NOT EXISTS plan_descartes (
+    plan_id INTEGER NOT NULL REFERENCES plan(id) ON DELETE CASCADE,
+    mes_id INTEGER NOT NULL REFERENCES meses(id) ON DELETE CASCADE,
+    PRIMARY KEY (plan_id, mes_id)
+  );
 `;
 
 /** Crea las tablas del modelo único que falten (no toca las que ya existen) */

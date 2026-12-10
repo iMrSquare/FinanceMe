@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireEditor, requireHogar, requireSession, type SessionUser } from './auth';
 import { createCuenta, deleteCuenta, getCuenta, getCuentas, getCategorias, getHuchas, getMeses, getPersonalCategorias, getPersonalMeses, updateCuenta } from './db';
 import { aplicarPorCuenta, proponerPorCuenta, type AccionImport, type LineaImport, type TipoExistente } from './importacion';
-import type { MovimientoExtracto } from './extractos';
+import type { MovimientoExtracto, SaldoDia } from './extractos';
 import { getCortes, getInicioMes, describirInicioMes } from './inicioMes';
 import { desmarcarInicioMes, marcarInicioMes, planInicioMes } from './nomina';
 import {
@@ -79,7 +79,9 @@ export function rutasCuentas(scope: Scope) {
             huella: typeof l.huella === 'string' && /^[0-9a-f]{24}$/.test(l.huella) ? l.huella : undefined,
           };
         });
-        const r = aplicarPorCuenta(s.a, cuenta.nombre, lineas);
+        const saldos: SaldoDia[] = (Array.isArray(body.saldos) ? body.saldos as Record<string, unknown>[] : []).slice(0, 3000)
+          .filter(x => fechaOk(x?.fecha) && Number.isFinite(Number(x?.saldo))).map(x => ({ fecha: String(x.fecha), saldo: Number(x.saldo) }));
+        const r = aplicarPorCuenta(s.a, cuenta.nombre, lineas, saldos);
         if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 });
         return NextResponse.json(r);
       }

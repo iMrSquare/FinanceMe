@@ -3,7 +3,8 @@ import {
   getDb, getHuchas, getCuentas, getMes, getPersonalMes, idAmbito, idCategoria, insertarMovimiento, miembroDeConcepto, mesDeFechaAmbito, type Ambito,
 } from './db';
 import { asignarMeses } from './inicioMes';
-import { claveMovimiento, conceptoSugerido, textoHuella, type MovimientoExtracto } from './extractos';
+import { claveMovimiento, conceptoSugerido, textoHuella, type MovimientoExtracto, type SaldoDia } from './extractos';
+import { guardarSaldosExtracto } from './saldosBanco';
 import { describirCondiciones, encajaSoloPorTexto, guardarRegla as guardarReglaV2, listarReglas, reglaPara, validarRegla, type Regla as ReglaV2 } from './reglas';
 
 /**
@@ -328,13 +329,15 @@ export interface ResultadoImportCuenta {
   omitidosBloqueados: number;
   /** Traspasos cuya otra cara ya estaba como gasto o ingreso: se juntaron en una sola línea */
   juntados: number;
+  /** Saldos del banco (uno por día) que traía el extracto y se han guardado */
+  saldos: number;
 }
 
 /**
  * Aplica lo revisado en el asistente de una cuenta, todo o nada. Cada línea va al mes de su fecha
  * (los que falten se crean vacíos); las de meses bloqueados se saltan.
  */
-export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]): ResultadoImportCuenta | { error: string } {
+export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[], saldos: SaldoDia[] = []): ResultadoImportCuenta | { error: string } {
   const db = getDb();
   const amb = idAmbito(a);
   const { cuentas, origen } = cuentasDe(a, banco);
@@ -343,7 +346,7 @@ export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]
     if (!/^\d{4}-\d{2}-\d{2}$/.test(l.fecha) || !Number.isFinite(l.importe)) return { error: `«${l.concepto}» no tiene una fecha o un importe válidos` };
   }
   const huchas = new Set(getHuchas(a).map(h => h.id));
-  const r: ResultadoImportCuenta = { creados: 0, yaEstaban: 0, ignorados: 0, mesesCreados: [], omitidosBloqueados: 0, juntados: 0 };
+  const r: ResultadoImportCuenta = { creados: 0, yaEstaban: 0, ignorados: 0, mesesCreados: [], omitidosBloqueados: 0, juntados: 0, saldos: 0 };
   const hs = huellas(origen.id, lineas.map(l => ({ fecha: l.fecha, importe: l.importe, concepto: l.concepto_banco, detalle: l.detalle })));
   const mesesAntes = new Set((db.prepare('SELECT anio, mes FROM meses WHERE ambito_id = ?').all(amb) as { anio: number; mes: number }[])
     .map(m => `${m.anio}-${String(m.mes).padStart(2, '0')}`));
@@ -422,6 +425,7 @@ export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]
           });
         }
       });
+      r.saldos = guardarSaldosExtracto(origen.id, saldos);
     })();
   } catch (e) {
     return { error: e instanceof Error ? e.message : 'No se pudo importar' };
