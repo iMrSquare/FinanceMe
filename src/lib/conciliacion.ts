@@ -370,7 +370,7 @@ export function cerrarMesConciliado(a: Ambito, anio: number, mes: number, acepta
     fecha: iso(new Date()), estado: c.estado,
     comprobaciones: c.comprobaciones.map(x => ({ id: x.id, estado: x.estado, resumen: x.resumen })),
   };
-  getDb().prepare('UPDATE meses SET bloqueado = 1, autobloqueado = 1, cierre = 1, conciliacion = ? WHERE id = ?').run(JSON.stringify(guardado), c.mes_id);
+  getDb().prepare('UPDATE meses SET bloqueado = 1, autobloqueado = 1, conciliacion = ? WHERE id = ?').run(JSON.stringify(guardado), c.mes_id);
   return { ok: true, conciliacion: conciliarMes(a, anio, mes) };
 }
 

@@ -4,7 +4,7 @@ import {
   getPersonalMeses, personalMesExists, getPersonalMes,
   getPersonalGastosMes, getPersonalIngresosMes,
   getPersonalCategorias, getPersonalBancos,
-  getHuchas, getMovimientosMes, getCuentaMeses, getCierrePendiente, miembroQueEnlaza,
+  getHuchas, getMovimientosMes, getCuentaMeses, miembroQueEnlaza,
 } from '@/lib/db';
 import MesPersonalClient from './MesPersonalClient';
 
@@ -42,7 +42,6 @@ export default async function MesPersonalPage({ params }: Props) {
   const movimientos = mesObj ? getMovimientosMes(mesObj.id, ambito) : [];
   const huchas = getHuchas(ambito).map(h => ({ id: h.id, nombre: h.nombre, icono: h.icono, saldo: h.saldo, cuenta_id: h.cuenta_id ?? null }));
   const cuenta = mesObj ? getCuentaMeses(ambito).get(mesObj.id) : undefined;
-  const pendiente = mesObj ? getCierrePendiente(mes, anio, ambito) : null;
 
   return (
     <MesPersonalClient
@@ -60,8 +59,6 @@ export default async function MesPersonalPage({ params }: Props) {
       movimientos={movimientos}
       huchas={huchas}
       saldoAnterior={cuenta?.saldoAnterior ?? 0}
-      cierreAplica={!!cuenta?.aplica}
-      cierrePendiente={pendiente ? { mes_id: pendiente.mes_id, mes: pendiente.mes, anio: pendiente.anio, queda: pendiente.queda } : null}
     />
   );
 }

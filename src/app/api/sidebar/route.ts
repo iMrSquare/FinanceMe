@@ -1,10 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { requireSession, canEdit } from '@/lib/auth';
-import { getMesActual, getCierrePendiente, isHogarActivated, HOGAR } from '@/lib/db';
+import { getDb, idAmbito, isHogarActivated, HOGAR } from '@/lib/db';
 import { getProximosPagos, toISODate } from '@/lib/avisos';
 import { DIAS_AVISO } from '@/lib/constants';
 
-/** Avisos y cierre pendiente para el menú lateral de escritorio */
+/** Avisos y mes anterior sin conciliar para el menú lateral de escritorio */
 export async function GET(req: NextRequest) {
   const session = await requireSession();
   if (session instanceof NextResponse) return session;
@@ -14,7 +14,6 @@ export async function GET(req: NextRequest) {
   }
 
   const a = ambito === 'hogar' ? HOGAR : { userId: session.id };
-  const { mes, anio } = getMesActual();
 
   const hoy = new Date();
   const hasta = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + DIAS_AVISO);
@@ -22,12 +21,15 @@ export async function GET(req: NextRequest) {
   const avisos = getProximosPagos(ambito, session.id, new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()), hasta)
     .filter(p => p.fecha >= desdeISO).length;
 
-  // En Hogar solo deciden el cierre quienes pueden editar
-  const cierre = ambito === 'hogar' && !canEdit(session.role) ? null : getCierrePendiente(mes, anio, a);
+  // El mes anterior, si tiene datos y aún no se ha conciliado (en Hogar, solo para quien puede cerrarlo)
+  const prev = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+  const sinConciliar = ambito === 'hogar' && !canEdit(session.role) ? null : getDb().prepare(`SELECT m.anio, m.mes FROM meses m
+    WHERE m.ambito_id = ? AND m.anio = ? AND m.mes = ? AND m.conciliacion IS NULL AND EXISTS (SELECT 1 FROM movimientos mv WHERE mv.mes_id = m.id)`)
+    .get(idAmbito(a), prev.getFullYear(), prev.getMonth() + 1) as { anio: number; mes: number } | undefined;
 
   return NextResponse.json({
     avisos,
     diasAviso: DIAS_AVISO,
-    cierre: cierre ? { mes: cierre.mes, anio: cierre.anio, queda: cierre.queda } : null,
+    conciliar: sinConciliar ?? null,
   });
 }

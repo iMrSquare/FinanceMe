@@ -193,15 +193,15 @@ export const GRUPOS: Grupo[] = [
       },
       {
         id: 'cierre',
-        titulo: 'Queda en cuenta y cierre del mes',
-        resumen: 'Cuánto dinero te queda y qué hacer con lo que sobra al acabar el mes.',
+        titulo: 'Conciliar y cerrar el mes',
+        resumen: 'Comprobar que lo apuntado cuadra con el banco y cerrar el mes.',
         icono: LockIcon,
         bloques: [
           {
             parrafos: [
-              '**Queda en cuenta** = saldo del mes anterior + ingresos − gastos − ahorro neto. El ahorro no es un gasto: es dinero que pasa de tu cuenta a tus huchas.',
-              'Cuando acaba un mes, la tarjeta **«Cierra…»** del menú lateral te recuerda cerrarlo. Al cerrarlo decides qué hacer con lo que sobró: **dejarlo en cuenta** (lo que sale elegido) o mandarlo **a huchas**, repartiéndolo entre varias si quieres con **Añadir otra hucha**.',
-              'Lo que se queda en cuenta pasa al mes siguiente. No es un ingreso ni cambia el saldo de tus cuentas (ese dinero ya estaba en ellas): solo se suma a lo que **queda en cuenta**. En el Mes lo ves aparte: **Resultado del mes** es solo ese mes (ingresos − gastos − ahorro) y la cifra **De noviembre** (o del mes que toque) es lo que arrastras; las dos juntas dan lo que queda en cuenta. Al cerrar, se decide sobre el total. Si el mes acabó en negativo, puedes cubrirlo retirando de una o varias huchas.',
+              'En **Conciliar** cada mes pasa unas comprobaciones: **saldos** (el de la app frente al del banco en el último día del mes), **traspasos** (que tengan las dos cuentas), **lo que esperabas** del Plan, **ahorro**, **pagos al Hogar** y **límites**. Cada una sale en **verde** (bien), **ámbar** (aviso), **rojo** (no cuadra) o **gris** (sin comprobar). Pulsa una para ver su detalle.',
+              'El saldo del banco se guarda al importar un extracto. Si no lo hay, la cuenta sale en gris: pulsa **Escribir saldo** y apunta el que diga el banco ese día. Si algo del Plan no va a llegar este mes, pulsa **Ya no llegará**.',
+              'Con nada en rojo, **Cerrar mes** lo bloquea y guarda el resultado. Si hay avisos en ámbar, antes marca **Acepto los avisos en ámbar**. Al desbloquear el mes, la conciliación se borra y se puede volver a hacer. Cuando acaba un mes, la tarjeta **«Concilia…»** del menú lateral te lo recuerda.',
             ],
           },
         ],

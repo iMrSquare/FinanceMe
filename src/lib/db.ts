@@ -1581,64 +1581,6 @@ export function getCuentaMeses(a: Ambito = HOGAR): Map<number, CuentaMes> {
   return out;
 }
 
-/**
- * Mes anterior bloqueado sin decidir qué hacer con lo que quedó en cuenta.
- * Si no quedó nada, se da por cerrado sin preguntar.
- */
-export function getCierrePendiente(mes: number, anio: number, a: Ambito = HOGAR): CuentaMes | null {
-  const clave = claveMes(mes, anio) - 1;
-  const prev = [...getCuentaMeses(a).values()].find(c => claveMes(c.mes, c.anio) === clave);
-  if (!prev || !prev.aplica || prev.cerrado || !prev.bloqueado) return null;
-  if (Math.abs(prev.queda) < 0.005) {
-    getDb().prepare('UPDATE meses SET cierre = 1 WHERE id = ?').run(prev.mes_id);
-    return null;
-  }
-  return prev;
-}
-
-/**
- * Cierra el mes: opcionalmente reparte el sobrante entre una o varias huchas (o retira de
- * ellas para cubrir el déficit) y lo que quede pasa al mes siguiente. También lo bloquea.
- */
-export function cerrarMes(mesId: number, repartos: { hucha_id: number; importe: number }[], a: Ambito = HOGAR): { ok: true } | { error: string } {
-  const db = getDb();
-  return db.transaction(() => {
-    const c = getCuentaMeses(a).get(mesId);
-    if (!c) return { error: 'Mes no encontrado' };
-    if (repartos.length) {
-      if (Math.abs(c.queda) < 0.005) return { error: 'No queda nada en cuenta' };
-      const vistos = new Set<number>();
-      const lineas: { h: Hucha; importe: number }[] = [];
-      for (const r of repartos) {
-        const h = getHucha(r.hucha_id, a);
-        if (!h) return { error: 'Hucha no encontrada' };
-        if (vistos.has(h.id)) return { error: `«${h.nombre}» está repetida` };
-        vistos.add(h.id);
-        const importe = Math.round(r.importe * 100) / 100;
-        if (!(importe > 0)) return { error: 'Cada importe debe ser mayor que 0' };
-        if (c.queda < 0 && importe > h.saldo + 0.005) return { error: `«${h.nombre}» solo tiene ${h.saldo.toFixed(2).replace('.', ',')} €` };
-        lineas.push({ h, importe });
-      }
-      const suma = lineas.reduce((t, l) => t + l.importe, 0);
-      if (c.queda > 0 && suma > c.queda + 0.005) return { error: `Solo quedan ${c.queda.toFixed(2).replace('.', ',')} € en cuenta` };
-      if (c.queda < 0 && suma > -c.queda + 0.005) return { error: 'No hace falta retirar más que el déficit' };
-      const { mes: mesHoy, anio: anioHoy } = getMesActual();
-      const esActual = c.mes === mesHoy && c.anio === anioHoy;
-      const ultimo = new Date(c.anio, c.mes, 0).getDate();
-      const dia = esActual ? new Date().getDate() : ultimo;
-      const fecha = `${c.anio}-${String(c.mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
-      for (const { h, importe } of lineas) {
-        createMovimiento(mesId, {
-          hucha_id: h.id, fecha, importe: c.queda > 0 ? importe : -importe,
-          comentario: c.queda > 0 ? 'Sobrante del mes' : 'Para cubrir el déficit del mes',
-        }, a);
-      }
-    }
-    db.prepare('UPDATE meses SET cierre = 1, bloqueado = 1, autobloqueado = 1 WHERE id = ?').run(mesId);
-    return { ok: true as const };
-  })();
-}
-
 export function isMesBloqueado(mesId: number, a: Ambito = HOGAR): boolean {
   const row = getDb().prepare('SELECT bloqueado FROM meses WHERE id = ? AND ambito_id = ?').get(mesId, idAmbito(a)) as { bloqueado: number } | undefined;
   return !!row?.bloqueado;

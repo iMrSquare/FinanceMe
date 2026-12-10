@@ -4,7 +4,7 @@ import {
   createHucha, getHucha, getHuchas, updateHucha, deleteHucha,
   createMovimiento, getMovimiento, getMovimientosMes, getMovimientosHucha, updateMovimiento, deleteMovimiento, setMovimientoHecho,
   getAhorroPrevisto, getAhorroPrevistoLinea, createAhorroPrevisto, updateAhorroPrevisto, deleteAhorroPrevisto,
-  getHuchasPorMes, getMeses, getPersonalMeses, isMesBloqueado, mesDelAmbito, cerrarMes,
+  getHuchasPorMes, getMeses, getPersonalMeses, isMesBloqueado, mesDelAmbito,
   type Ambito,
 } from '@/lib/db';
 import { parseHuchaBody, parseMovimientoBody, parsePrevistoBody } from '@/lib/huchas';
@@ -224,35 +224,6 @@ export function rutasPrevisto(lugar: Lugar) {
       const a = await ambito(lugar, true);
       if (a instanceof NextResponse) return a;
       if (!deleteAhorroPrevisto(Number((await params).id), a)) return error('Línea no encontrada', 404);
-      return NextResponse.json({ ok: true });
-    },
-  });
-}
-
-// ── cierre del mes ─────────────────────────────────────────────────────────
-/**
- * Cierra el mes (y lo bloquea). Body: { hucha_id?, importe? }: con hucha, manda esa parte
- * del sobrante a la hucha (o la retira de ella si el mes cierra en negativo); lo que quede
- * en cuenta pasa al mes siguiente como «Saldo del mes anterior».
- */
-export function rutaCierre(lugar: Lugar) {
-  return conBloqueoTodas({
-    async POST(req: Request, { params }: Ctx) {
-      const a = await ambito(lugar, true);
-      if (a instanceof NextResponse) return a;
-      const mesId = Number((await params).id);
-      if (!mesDelAmbito(mesId, a)) return error('Mes no encontrado', 404);
-      const body = await req.json().catch(() => ({}));
-      // Varias huchas en «huchas»; «hucha_id» + «importe» se aceptan aún para una sola
-      const lista: unknown[] = Array.isArray(body?.huchas) ? body.huchas : body?.hucha_id != null ? [body] : [];
-      if (lista.length > 50) return error('Demasiadas huchas');
-      const repartos = lista.map(x => {
-        const o = (x ?? {}) as { hucha_id?: unknown; importe?: unknown };
-        return { hucha_id: Number(o.hucha_id), importe: Number(o.importe) };
-      });
-      if (repartos.some(r => !Number.isInteger(r.hucha_id) || !Number.isFinite(r.importe))) return error('Petición no válida');
-      const r = cerrarMes(mesId, repartos, a);
-      if ('error' in r) return error(r.error);
       return NextResponse.json({ ok: true });
     },
   });
