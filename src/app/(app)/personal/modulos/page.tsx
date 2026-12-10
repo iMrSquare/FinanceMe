@@ -48,7 +48,7 @@ export default async function PersonalModulosPage() {
       color: 'var(--accent-mode)',
     },
     {
-      href: '/personal/modulos/huchas',
+      href: '/personal/ahorro',
       titulo: 'Huchas',
       descripcion: 'Tu dinero apartado: saldos, objetivos y meta anual.',
       dato: huchas.length

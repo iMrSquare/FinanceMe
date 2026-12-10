@@ -53,7 +53,7 @@ export default async function HogarModulosPage() {
       color: 'var(--accent-mode)',
     },
     {
-      href: '/hogar/modulos/huchas',
+      href: '/hogar/ahorro',
       titulo: 'Huchas',
       descripcion: 'El dinero apartado de la casa: saldos, objetivos y meta anual.',
       dato: huchas.length

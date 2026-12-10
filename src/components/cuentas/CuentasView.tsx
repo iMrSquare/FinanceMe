@@ -11,7 +11,7 @@ import { CategoryBadge } from '@/components/ui/Chips';
 import { EmptyState, SkeletonRows, useToast } from '@/components/ui/Feedback';
 import { formatEUR } from '@/lib/format';
 import {
-  ModalCuenta, ModalTransferencia, TIPO_LABEL, cuentaVacia, guardarCuenta, guardarTransferencia, transfVacia, enviar, hoyIso, useGuardando,
+  ModalCuenta, ModalTransferencia, ObjetivoCuenta, TIPO_LABEL, cuentaVacia, guardarCuenta, guardarTransferencia, transfVacia, enviar, hoyIso, useGuardando,
   type Ambito, type Cuenta, type FormCuenta, type FormTransf,
 } from './comunes';
 
@@ -109,6 +109,7 @@ export default function CuentasView({ scope = 'personal', canEdit = true }: { sc
                           {!!c.principal && <span className="px-2 py-0.5 rounded-full text-[11.5px] font-medium" style={{ background: 'var(--row-hover)', color: 'var(--text-muted)' }}>Principal</span>}
                         </span>
                         <span className="fm-list-meta">{TIPO_LABEL[c.tipo] ?? 'Cuenta'}{c.suma_en_total === 0 && !c.principal ? ' · no suma en el total' : ''}{Math.abs(pendiente) >= 0.005 ? ` · proyectado ${formatEUR(c.saldo_proyectado ?? 0)}` : ''}</span>
+                        <ObjetivoCuenta c={c} />
                       </span>
                       <span className={`fm-list-amount ${(c.saldo_actual ?? 0) < 0 ? 'text-money-out' : ''}`}>{formatEUR(c.saldo_actual ?? 0)}</span>
                     </Link>

@@ -76,11 +76,11 @@ export default function TarjetasResumen(p: Props) {
         { label: 'Ahorro del mes', value: vm(formatEUR(ahorroHecho)), tone: 'saving', href: mesHref,
           barra: p.hayMes && p.ahorro.pendiente >= 0.005 ? ahorroHecho / ahorroPlan : undefined,
           sub: !p.hayMes ? 'Mes sin crear' : junta(
-            p.ahorro.pendiente >= 0.005 ? `de ${formatEUR(ahorroPlan)} previsto` : ahorroHecho > 0 ? 'Aportado a huchas' : 'Sin aportaciones',
+            p.ahorro.pendiente >= 0.005 ? `de ${formatEUR(ahorroPlan)} previsto` : ahorroHecho > 0 ? 'Aportado al ahorro' : 'Sin aportaciones',
             p.ahorro.retirado >= 0.005 ? `${formatEUR(p.ahorro.retirado)} retirado` : null) },
-        { label: 'Total ahorrado', value: v(formatEUR(p.total.saldo)), tone: 'saving', href: `${base}/modulos/huchas`,
+        { label: 'Total ahorrado', value: v(formatEUR(p.total.saldo)), tone: 'saving', href: `${base}/ahorro`,
           barra: p.total.meta > 0 ? p.total.enElAnio / p.total.meta : undefined,
-          sub: `${p.total.huchas ? `${p.total.huchas} hucha${p.total.huchas !== 1 ? 's' : ''}` : 'Sin huchas'} · ${p.total.meta > 0 ? `${Math.round((p.total.enElAnio / p.total.meta) * 100)} % de la meta ${p.total.anio}` : `${formatEUR(p.total.enElAnio)} en ${p.total.anio}`}` },
+          sub: `${p.total.huchas ? `${p.total.huchas} cuenta${p.total.huchas !== 1 ? 's' : ''} de ahorro` : 'Sin cuentas de ahorro'} · ${p.total.meta > 0 ? `${Math.round((p.total.enElAnio / p.total.meta) * 100)} % de la meta ${p.total.anio}` : `${formatEUR(p.total.enElAnio)} en ${p.total.anio}`}` },
       ]}
     />
   );

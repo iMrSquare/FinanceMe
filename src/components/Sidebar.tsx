@@ -75,7 +75,7 @@ function gruposEscritorio(base: '/hogar' | '/personal'): { titulo: string | null
     { titulo: 'Módulos', items: [
       { href: `${base}/plan?ver=limites`, label: 'Presupuesto', icon: <PieIcon className={ico} /> },
       ...(base === '/hogar' ? [{ href: '/hogar/modulos/registros', label: 'Suministros', icon: <ClipboardIcon className={ico} /> }] : []),
-      { href: `${base}/modulos/huchas`, label: 'Huchas', icon: <PiggyIcon className={ico} /> },
+      { href: `${base}/ahorro`, label: 'Ahorro', icon: <PiggyIcon className={ico} /> },
       { href: `${base}/plan?ver=recurrentes`, label: 'Recurrentes', icon: <RepeatIcon className={ico} /> },
       { href: `${base}/estadisticas`, label: 'Estadísticas', icon: <StatsIcon className={ico} /> },
     ] },

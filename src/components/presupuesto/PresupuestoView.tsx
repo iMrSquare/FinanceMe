@@ -146,7 +146,7 @@ export default function PresupuestoView(p: Props) {
         stats={[
           { label: 'Ingresos fijos', value: formatEUR(totalIngresos), tone: 'in', sub: `${p.ingresos.length} entrada${p.ingresos.length !== 1 ? 's' : ''}` },
           ...(p.ahorro ? [
-            { label: 'Ahorro previsto', value: formatEUR(p.ahorro.total), tone: 'saving' as const, sub: 'a tus huchas cada mes' },
+            { label: 'Ahorro previsto', value: formatEUR(p.ahorro.total), tone: 'saving' as const, sub: 'a tus cuentas de ahorro cada mes' },
             { label: 'Queda en cuenta', value: formatEUR(margen - p.ahorro.total, { signo: margen - p.ahorro.total < 0 }),
               tone: margen - p.ahorro.total < 0 ? 'out' as const : 'neutral' as const, sub: 'tras gastos y ahorro' },
           ] : [

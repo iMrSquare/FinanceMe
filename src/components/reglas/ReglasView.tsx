@@ -27,7 +27,7 @@ export interface FormRegla {
 }
 
 const VACIA: FormRegla = { texto: '', accion: 'gasto', concepto: '', categoria_id: '', cuenta_id: '', importe_min: '', importe_max: '', dia_min: '', dia_max: '', sentido: '' };
-const ACCIONES: Record<Accion, string> = { gasto: 'Gasto', ingreso: 'Ingreso', traspaso: 'Traspaso o hucha', ignorar: 'No importar' };
+const ACCIONES: Record<Accion, string> = { gasto: 'Gasto', ingreso: 'Ingreso', traspaso: 'Traspaso', ignorar: 'No importar' };
 const txt = (n: number | null) => (n == null ? '' : String(n).replace('.', ','));
 const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')));
 
@@ -105,7 +105,7 @@ export function ModalRegla({ scope, inicial, categorias, cuentas, onClose, onSav
               <label htmlFor="r-cuenta" className="fm-label">Otra cuenta o hucha</label>
               <select id="r-cuenta" className="fm-input" value={f.cuenta_id} onChange={e => set({ cuenta_id: e.target.value })}>
                 <option value="">Elige una</option>
-                {cuentas.map(c => <option key={c.id} value={c.id}>{c.nombre}{c.tipo === 'ahorro' ? ' (hucha)' : ''}</option>)}
+                {cuentas.map(c => <option key={c.id} value={c.id}>{c.nombre}{c.tipo === 'ahorro' ? ' (ahorro)' : ''}</option>)}
               </select>
             </div>
           )}
@@ -180,7 +180,7 @@ export default function ReglasView({ scope, canEdit = true }: { scope: Scope; ca
   }
 
   const destino = (r: Regla) => r.accion === 'gasto' ? r.categoria ?? 'sin categoría'
-    : r.accion === 'traspaso' ? `${r.cuenta_tipo === 'ahorro' ? 'Hucha' : 'Cuenta'} ${r.cuenta ?? '?'}` : ACCIONES[r.accion];
+    : r.accion === 'traspaso' ? `${r.cuenta_tipo === 'ahorro' ? 'Cuenta de ahorro' : 'Cuenta'} ${r.cuenta ?? '?'}` : ACCIONES[r.accion];
 
   return (
     <div>

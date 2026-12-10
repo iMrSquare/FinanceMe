@@ -247,7 +247,7 @@ export default function MesView(p: Props) {
             { label: 'Ingresos', value: formatEUR(totalIngresos), tone: 'in', sub: `${p.ingresos.length} entrada${p.ingresos.length !== 1 ? 's' : ''}` },
             { label: 'Gastos', value: formatEUR(totalGastos), tone: 'out', sub: `${p.gastos.length} concepto${p.gastos.length !== 1 ? 's' : ''}${p.gastos.length ? ` · ${cobrados} ya ${cobrados !== 1 ? 'han' : 'ha'} venido` : ''}` },
             { label: 'Ahorro neto', value: formatEUR(ahorro.neto, { signo: ahorro.neto !== 0 }), tone: ahorro.neto < 0 ? 'out' : 'saving',
-              sub: !(ahorro.aportado || ahorro.retirado) ? 'Sin movimientos en huchas'
+              sub: !(ahorro.aportado || ahorro.retirado) ? 'Sin movimientos de ahorro'
                 : `${formatEUR(ahorro.aportado)} aportado · ${formatEUR(ahorro.retirado)} retirado${ahorro.nPendientes ? ` · ${formatEUR(ahorro.pendiente)} pendiente` : ''}` },
             // Con saldo arrastrado, el resultado de este mes y lo que viene del anterior van por separado
             ...(conAnterior ? [

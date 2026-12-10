@@ -1,5 +1,8 @@
 'use client';
 
+import { mensualHucha } from '@/lib/huchas';
+import { formatEUR } from '@/lib/format';
+
 import { useState } from 'react';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
@@ -18,6 +21,8 @@ export interface Cuenta {
   id: number; nombre: string; color: string; tipo: TipoCuenta;
   saldo_inicial: number; fecha_saldo: string | null; principal: number; alias?: string | null; suma_en_total?: number;
   saldo_actual?: number; saldo_proyectado?: number; movimientos?: number;
+  /** Cuenta de ahorro: lo que quieres juntar y para cuándo (AAAA-MM) */
+  objetivo?: number | null; fecha_objetivo?: string | null;
 }
 
 export const hoyIso = () => {
@@ -117,8 +122,8 @@ export function ModalCuenta({ form, setForm, onClose, onSave, onDelete, saving, 
           <span>
             <span className="block text-sm font-medium">Cuenta principal</span>
             <span className="block text-[13px]" style={{ color: 'var(--text-muted)' }}>{scope === 'hogar'
-              ? 'Aquí entran las aportaciones de cada persona y de aquí salen por defecto las aportaciones a huchas que están en otra cuenta.'
-              : 'De aquí salen por defecto las aportaciones a huchas que están en otra cuenta, y es la cuenta por defecto de los ingresos nuevos.'}</span>
+              ? 'Aquí entran las aportaciones de cada persona y de aquí salen por defecto las aportaciones a cuentas de ahorro.'
+              : 'De aquí salen por defecto las aportaciones a cuentas de ahorro, y es la cuenta por defecto de los ingresos nuevos.'}</span>
           </span>
         </label>
         <button type="submit" hidden />
@@ -211,4 +216,26 @@ export function useGuardando() {
   const [saving, setSaving] = useState(false);
   const conGuardando = async <T,>(fn: () => Promise<T>) => { setSaving(true); try { return await fn(); } finally { setSaving(false); } };
   return { saving, conGuardando };
+}
+
+// ── Objetivo de una cuenta de ahorro ─────────────────────────────────────
+
+/** Barra de lo que se lleva juntado y cuánto aportar al mes para llegar a la fecha */
+export function ObjetivoCuenta({ c }: { c: Cuenta }) {
+  if (!c.objetivo || c.objetivo <= 0) return null;
+  const saldo = c.saldo_actual ?? 0;
+  const pct = Math.max(0, Math.min(100, (saldo / c.objetivo) * 100));
+  const mensual = mensualHucha({ saldo, objetivo: c.objetivo, fecha_objetivo: c.fecha_objetivo ?? null });
+  const fecha = c.fecha_objetivo ? new Date(`${c.fecha_objetivo.slice(0, 7)}-01T00:00:00`).toLocaleDateString('es-ES', { month: 'short', year: 'numeric' }) : null;
+  return (
+    <span className="block mt-1.5">
+      <span className="block h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--row-hover)' }} role="progressbar"
+        aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label={`Objetivo: ${Math.round(pct)} %`}>
+        <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: 'var(--saving)' }} />
+      </span>
+      <span className="block text-[12px] mt-1" style={{ color: 'var(--text-muted)' }}>
+        {Math.round(pct)} % de {formatEUR(c.objetivo)}{fecha ? ` para ${fecha}` : ''}{saldo >= c.objetivo ? ' · conseguido' : mensual ? ` · aporta ${formatEUR(mensual)} al mes` : ''}
+      </span>
+    </span>
+  );
 }

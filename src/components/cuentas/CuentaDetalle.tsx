@@ -19,7 +19,7 @@ import { GastoFormModal, IngresoFormModal, gastoVacio, ingresoVacio, type GastoF
 import { MonthYearInput } from '@/components/MonthYearInput';
 import { formatEUR, formatFechaCorta } from '@/lib/format';
 import {
-  ModalCuenta, ModalTransferencia, TIPO_LABEL, cuentaAForm, guardarCuenta, guardarTransferencia, transfVacia, enviar, hoyIso, useGuardando,
+  ModalCuenta, ModalTransferencia, ObjetivoCuenta, TIPO_LABEL, cuentaAForm, guardarCuenta, guardarTransferencia, transfVacia, enviar, hoyIso, useGuardando,
   type Ambito, type Cuenta, type FormCuenta, type FormTransf,
 } from './comunes';
 
@@ -44,7 +44,7 @@ const PERIODOS: { id: Periodo; label: string }[] = [
   { id: 'anio', label: 'Este año' }, { id: 'todo', label: 'Todo' }, { id: 'custom', label: 'Personalizado' },
 ];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-const TIPO_MOV: Record<TipoMov, string> = { gasto: 'Gasto', ingreso: 'Ingreso', transferencia: 'Transferencia', hucha: 'Hucha' };
+const TIPO_MOV: Record<TipoMov, string> = { gasto: 'Gasto', ingreso: 'Ingreso', transferencia: 'Transferencia', hucha: 'Ahorro' };
 
 const ym = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 /** Último día del mes YYYY-MM */
@@ -261,7 +261,7 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
     });
   }
 
-  const enlace = (m: Mov) => (m.tipo === 'hucha' ? `/${scope}/modulos/huchas` : `/${scope}/mes/${m.anio}/${m.mes}`);
+  const enlace = (m: Mov) => (m.tipo === 'hucha' ? `/${scope}/ahorro` : `/${scope}/mes/${m.anio}/${m.mes}`);
   /** El ingreso que inicia el mes siguiente (solo en la cuenta principal) */
   const esNomina = (m: Mov) => !!cuenta.principal && m.tipo === 'ingreso' && m.conFecha && datos?.cortes?.[m.fecha.slice(0, 7)] === m.fecha.slice(0, 10);
   const mesSiguiente = (f: string) => { const mm = Number(f.slice(5, 7)); return MESES[mm % 12]; };
@@ -321,6 +321,9 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
     }
   }
   const accion = (m: Mov) => (!canEdit || m.tipo === 'hucha' || m.clave.startsWith('g-') ? undefined : () => abrir(m));
+  // Una cuenta de ahorro (antes «hucha»): se aporta desde la principal y se retira a ella
+  const ahorro = cuenta.tipo === 'ahorro';
+  const principal = cuentas.find(c => c.principal && c.id !== cuenta.id);
   const etiquetaPeriodo = PERIODOS.find(p => p.id === periodo)!.label.toLowerCase();
   const years = [...new Set([...(datos.meses ?? []).map(x => x.anio), new Date().getFullYear()])].sort();
   const lista = [...enPeriodo].reverse();
@@ -336,10 +339,14 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
           <Button size="sm" icon={<UploadIcon />} onClick={() => setImportar(true)}>Importar extracto</Button>
           {scope === 'personal' && <Button size="sm" icon={<Minus aria-hidden="true" />} onClick={() => setFormGasto({ ...gastoVacio(), banco: cuenta.nombre })}>Gasto</Button>}
           {scope === 'personal' && <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={() => setFormIngreso({ ...ingresoVacio(cuenta.nombre), fecha: hoyIso() })}>Ingreso</Button>}
-          {cuentas.length > 1 && <Button size="sm" icon={<ArrowLeftRight aria-hidden="true" />} onClick={() => setFormTransf(transfVacia(cuenta.id, cuentas))}>Transferencia</Button>}
+          {ahorro && principal ? <>
+            <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={() => setFormTransf({ ...transfVacia(principal.id, cuentas), destino_id: String(cuenta.id), concepto: `Aportar a ${cuenta.nombre}` })}>Aportar</Button>
+            <Button size="sm" icon={<Minus aria-hidden="true" />} onClick={() => setFormTransf({ ...transfVacia(cuenta.id, cuentas), destino_id: String(principal.id), concepto: `Retirar de ${cuenta.nombre}` })}>Retirar</Button>
+          </> : cuentas.length > 1 && <Button size="sm" icon={<ArrowLeftRight aria-hidden="true" />} onClick={() => setFormTransf(transfVacia(cuenta.id, cuentas))}>Transferencia</Button>}
           <Button size="sm" icon={<Scale aria-hidden="true" />} onClick={() => setCuadrar(true)}>Cuadrar</Button>
           <Button size="sm" icon={<PencilIcon />} onClick={() => setFormCuenta(cuentaAForm(cuenta))}>Editar</Button>
         </>} />
+      {ahorro && cuenta.objetivo ? <div className="mb-5 max-w-md"><ObjetivoCuenta c={cuenta} /></div> : null}
 
       {/* ── Periodo de la gráfica y los movimientos, a la vista (como en Estadísticas) ── */}
       <div className="flex flex-col gap-3 mb-5">

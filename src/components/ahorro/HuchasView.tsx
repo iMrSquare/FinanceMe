@@ -50,7 +50,7 @@ function HuchaModal({ form, setForm, cuentas, onClose, onSave, saving }: {
   const desde = Math.min(hoy, Number(form.fecha_objetivo.slice(0, 4)) || hoy);
   const years = Array.from({ length: hoy + 16 - desde }, (_, i) => desde + i);
   return (
-    <Modal title={form.id ? 'Editar hucha' : 'Nueva hucha'} onClose={onClose}
+    <Modal title={form.id ? 'Editar cuenta de ahorro' : 'Nueva cuenta de ahorro'} onClose={onClose}
       footer={<>
         <Button onClick={onClose}>Cancelar</Button>
         <Button variant="primary" onClick={onSave} disabled={saving || !valido}>{saving ? 'Guardando…' : 'Guardar'}</Button>
@@ -67,7 +67,7 @@ function HuchaModal({ form, setForm, cuentas, onClose, onSave, saving }: {
         <div className="mb-3.5">
           <label htmlFor="hucha-saldo" className="fm-label">Saldo inicial (€)</label>
           <input id="hucha-saldo" className="fm-input" type="number" step="0.01" inputMode="decimal" value={form.saldo_inicial} onChange={e => setForm({ ...form, saldo_inicial: e.target.value })} placeholder="0,00" />
-          <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>Lo que había en la hucha antes de apuntar movimientos. Lo que aportes o retires después se apunta en el Mes.</p>
+          <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>Lo que había en la cuenta antes de apuntar movimientos. Lo que aportes o retires después se apunta como traspaso.</p>
         </div>
         {cuentas && cuentas.length > 0 && (
           <div className="mb-3.5">
@@ -129,7 +129,7 @@ function MetaAnual({ anio, ahorrado, meta, canEdit, onEditar }: { anio: number; 
           {ahorrado >= meta ? 'Meta del año conseguida' : `Faltan ${formatEUR(meta - ahorrado)}; cuenta lo aportado menos lo retirado en los meses de ${anio}.`}
         </p>
       </> : (
-        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Lo aportado menos lo retirado de todas las huchas en los meses de {anio}. Pon una meta para ver cuánto te falta.</p>
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Lo aportado menos lo retirado de todas las cuentas de ahorro en los meses de {anio}. Pon una meta para ver cuánto te falta.</p>
       )}
     </div>
   );
@@ -249,7 +249,7 @@ function MovimientosHucha({ hucha, huchas, api, canEdit, cuentas, onClose, onCam
           )}
         </div>
         {datos === null ? <SkeletonRows rows={3} /> : movs.length === 0 ? (
-          <EmptyState icon={<PiggyIcon />} title="Esta hucha aún no tiene movimientos" text={canEdit ? 'Aporta o retira dinero en el mes que quieras.' : undefined} />
+          <EmptyState icon={<PiggyIcon />} title="Esta cuenta aún no tiene aportaciones" text={canEdit ? 'Aporta o retira dinero en el mes que quieras.' : undefined} />
         ) : (
           <div className="flex flex-col gap-4">
             {grupos.map(g => {
@@ -353,14 +353,14 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
     };
     const res = await fetch(form.id ? `${api}/${form.id}` : api, { method: form.id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     setSaving(false);
-    if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? 'No se pudo guardar la hucha', 'error'); return; }
+    if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? 'No se pudo guardar la cuenta', 'error'); return; }
     setForm(null); toast('Hucha guardada'); cargar();
   }
   async function eliminar(h: Hucha) {
     const res = await fetch(`${api}/${h.id}`, { method: 'DELETE' });
     setBorrar(null);
-    if (!res.ok) { toast('No se pudo eliminar la hucha', 'error'); return; }
-    toast('Hucha eliminada'); cargar();
+    if (!res.ok) { toast('No se pudo eliminar la cuenta', 'error'); return; }
+    toast('Cuenta de ahorro eliminada'); cargar();
   }
 
   const lista = items ?? [];
@@ -373,13 +373,13 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
   return (
     <div>
       <div className="mb-3 lg:hidden"><BackToModulos href={`/${scope}/modulos`} /></div>
-      <PageHeader title="Huchas" subtitle={scope === 'personal' ? 'Tu dinero apartado, separado por huchas' : 'El dinero apartado de la casa, separado por huchas'}
-        actions={canEdit ? <Button variant="add" icon={<PlusIcon />} onClick={nueva} compactOnMobile>Nueva hucha</Button> : undefined} />
+      <PageHeader title="Ahorro" subtitle={scope === 'personal' ? 'Tu dinero apartado, en cuentas de ahorro' : 'El dinero apartado de la casa, en cuentas de ahorro'}
+        actions={canEdit ? <Button variant="add" icon={<PlusIcon />} onClick={nueva} compactOnMobile>Nueva cuenta de ahorro</Button> : undefined} />
 
       {lista.length > 0 && (
-        <Summary label="Total en huchas" value={formatEUR(total)} tone="saving"
+        <Summary label="Total ahorrado" value={formatEUR(total)} tone="saving"
           stats={[
-            { label: 'Huchas', value: String(lista.length), sub: conObjetivo.length ? `${conObjetivo.length} con objetivo` : 'Ninguna con objetivo' },
+            { label: 'Cuentas de ahorro', value: String(lista.length), sub: conObjetivo.length ? `${conObjetivo.length} con objetivo` : 'Ninguna con objetivo' },
             { label: 'Aportación mensual', value: formatEUR(mensualTotal), tone: 'saving', sub: 'para cumplir los objetivos a tiempo' },
           ]} />
       )}
@@ -388,9 +388,9 @@ export default function HuchasView({ canEdit = true, scope = 'hogar' }: { canEdi
 
       {items === null ? <div className="fm-card"><SkeletonRows rows={3} /></div> : lista.length === 0 ? (
         <div className="fm-card">
-          <EmptyState icon={<PiggyIcon />} title="Aún no hay huchas"
-            text="Crea una hucha por cada dinero que tengas apartado e indica cuánto hay hoy en ella."
-            action={canEdit ? <Button variant="primary" icon={<PlusIcon />} onClick={nueva}>Nueva hucha</Button> : undefined} />
+          <EmptyState icon={<PiggyIcon />} title="Aún no hay cuentas de ahorro"
+            text="Crea una cuenta de ahorro por cada dinero que tengas apartado e indica cuánto hay hoy en ella."
+            action={canEdit ? <Button variant="primary" icon={<PlusIcon />} onClick={nueva}>Nueva cuenta de ahorro</Button> : undefined} />
         </div>
       ) : (
         <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
