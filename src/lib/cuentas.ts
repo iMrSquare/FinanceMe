@@ -1,5 +1,6 @@
 import { getDb, getCuentas, getCuenta, idAmbito, idMes, insertarMovimiento, actualizarMovimiento, borrarMovimiento, type PersonalBanco } from './db';
 import { movimientosPorCuenta, saldosDeAmbito } from './modelo/saldos';
+import { saldosBanco } from './saldosBanco';
 
 /** Personal de un usuario o Hogar (null) */
 export type AmbitoCuentas = { userId: number } | null;
@@ -94,6 +95,41 @@ export function getCuentaDetalle(a: AmbitoCuentas, cuentaId: number): { cuenta: 
   let saldo = cuenta.saldo_inicial;
   const movimientos = lista.map(m => { saldo += m.importe; return { ...m, saldo: redondea(saldo) }; });
   return { cuenta, movimientos };
+}
+
+/**
+ * Saldo de la cuenta en la app al acabar el día `fecha`: el inicial más lo realizado hasta ese día (incluido).
+ * Es lo que se compara con el saldo del banco.
+ */
+export function saldoEnFecha(a: AmbitoCuentas, cuentaId: number, fecha: string, listas = movimientosPorCuenta(getDb(), idAmbito(a))): number {
+  const c = getCuenta(cuentaId, a);
+  if (!c) return 0;
+  const lista = listas.get(cuentaId) ?? [];
+  return redondea(c.saldo_inicial + lista.filter(m => m.realizado && m.fecha <= fecha).reduce((t, m) => t + m.importe, 0));
+}
+
+export interface Cuadre {
+  fecha: string;
+  banco: number;
+  app: number;
+  /** banco − app: positivo, en el banco hay más */
+  diferencia: number;
+  /** Último día anterior con saldo del banco que cuadraba (null: ninguno) */
+  cuadrabaEl: string | null;
+}
+
+/** «Cuadrar»: compara el saldo real con el de la app ese día y busca desde cuándo no cuadra */
+export function cuadrarCuenta(a: AmbitoCuentas, cuentaId: number, fecha: string, banco: number): Cuadre | null {
+  const c = getCuenta(cuentaId, a);
+  if (!c) return null;
+  const listas = movimientosPorCuenta(getDb(), idAmbito(a));
+  const app = saldoEnFecha(a, cuentaId, fecha, listas);
+  let cuadrabaEl: string | null = null;
+  for (const s of saldosBanco(cuentaId, undefined, fecha).reverse()) {
+    if (s.fecha === fecha) continue;
+    if (Math.abs(saldoEnFecha(a, cuentaId, s.fecha, listas) - s.saldo) < 0.005) { cuadrabaEl = s.fecha; break; }
+  }
+  return { fecha, banco: redondea(banco), app, diferencia: redondea(banco - app), cuadrabaEl };
 }
 
 /** Gastos e ingresos que no están en ninguna cuenta */

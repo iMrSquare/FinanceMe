@@ -16,7 +16,7 @@ export const TIPO_LABEL: Record<TipoCuenta, string> = {
 
 export interface Cuenta {
   id: number; nombre: string; color: string; tipo: TipoCuenta;
-  saldo_inicial: number; fecha_saldo: string | null; principal: number; alias?: string | null;
+  saldo_inicial: number; fecha_saldo: string | null; principal: number; alias?: string | null; suma_en_total?: number;
   saldo_actual?: number; saldo_proyectado?: number; movimientos?: number;
 }
 
@@ -30,10 +30,14 @@ export const enviar = (url: string, method: string, body?: unknown) =>
 
 // ── Alta y edición de una cuenta ─────────────────────────────────────────
 
-export interface FormCuenta { id?: number; nombre: string; color: string; tipo: TipoCuenta; saldo_inicial: string; fecha_saldo: string; principal: boolean; alias: string }
-export const cuentaVacia = (): FormCuenta => ({ nombre: '', color: PALETA[0], tipo: 'corriente', saldo_inicial: '', fecha_saldo: hoyIso(), principal: false, alias: '' });
+export interface FormCuenta {
+  id?: number; nombre: string; color: string; tipo: TipoCuenta; saldo_inicial: string; fecha_saldo: string; principal: boolean; alias: string; suma_en_total: boolean;
+}
+/** `fecha`: la del saldo inicial por defecto (la da el servidor; nunca hoy, para no dejar fuera lo anterior) */
+export const cuentaVacia = (fecha: string): FormCuenta => ({ nombre: '', color: PALETA[0], tipo: 'corriente', saldo_inicial: '', fecha_saldo: fecha, principal: false, alias: '', suma_en_total: true });
 export const cuentaAForm = (c: Cuenta): FormCuenta => ({
   id: c.id, nombre: c.nombre, color: c.color, tipo: c.tipo, saldo_inicial: String(c.saldo_inicial), fecha_saldo: c.fecha_saldo ?? hoyIso(), principal: !!c.principal, alias: c.alias ?? '',
+  suma_en_total: c.suma_en_total !== 0,
 });
 
 export function ModalCuenta({ form, setForm, onClose, onSave, onDelete, saving, esPrincipal, scope = 'personal' }: {
@@ -42,8 +46,10 @@ export function ModalCuenta({ form, setForm, onClose, onSave, onDelete, saving, 
   esPrincipal?: boolean;
   scope?: Ambito;
 }) {
-  const saldoOk = form.saldo_inicial === '' || Number.isFinite(Number(form.saldo_inicial));
+  // Al crearla, el saldo inicial es obligatorio (0 vale)
+  const saldoOk = form.saldo_inicial === '' ? !!form.id : Number.isFinite(Number(form.saldo_inicial));
   const valido = form.nombre.trim() && saldoOk && /^\d{4}-\d{2}-\d{2}$/.test(form.fecha_saldo);
+  const principal = form.principal || !!esPrincipal;
   const set = (k: keyof FormCuenta) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
   return (
     <Modal title={form.id ? 'Editar cuenta' : 'Nueva cuenta'} onClose={onClose} width="520px"
@@ -70,7 +76,7 @@ export function ModalCuenta({ form, setForm, onClose, onSave, onDelete, saving, 
           </div>
           <div className="mb-4">
             <label htmlFor="cu-saldo" className="fm-label">Saldo inicial (€)</label>
-            <input id="cu-saldo" className="fm-input" type="number" step="0.01" inputMode="decimal" value={form.saldo_inicial} onChange={set('saldo_inicial')} placeholder="0,00" aria-invalid={!saldoOk} />
+            <input id="cu-saldo" className="fm-input" type="number" step="0.01" inputMode="decimal" value={form.saldo_inicial} onChange={set('saldo_inicial')} placeholder="0,00" aria-invalid={form.saldo_inicial !== '' && !saldoOk} required={!form.id} />
           </div>
           <div className="mb-4">
             <label htmlFor="cu-fecha" className="fm-label">Al empezar el día</label>
@@ -78,7 +84,7 @@ export function ModalCuenta({ form, setForm, onClose, onSave, onDelete, saving, 
           </div>
         </div>
         <p className="-mt-2 mb-4 text-[13px]" style={{ color: 'var(--text-muted)' }}>
-          Lo que había en la cuenta ese día. Desde esa fecha, los gastos e ingresos con esta cuenta, las transferencias y las huchas mueven su saldo.
+          Lo que había en la cuenta al empezar ese día (escribe 0 si estaba vacía). Lo anterior a esa fecha no cuenta en el saldo.
         </p>
         <div className="mb-4">
           <label htmlFor="cu-alias" className="fm-label">Otros nombres en el banco</label>
@@ -95,8 +101,18 @@ export function ModalCuenta({ form, setForm, onClose, onSave, onDelete, saving, 
             ))}
           </div>
         </fieldset>
+        <label className="flex items-start gap-3 cursor-pointer mb-4">
+          <input type="checkbox" className="mt-1 w-4 h-4" checked={principal || form.suma_en_total} disabled={principal}
+            onChange={e => setForm({ ...form, suma_en_total: e.target.checked })} />
+          <span>
+            <span className="block text-sm font-medium">Suma en Dinero en cuentas</span>
+            <span className="block text-[13px]" style={{ color: 'var(--text-muted)' }}>{principal
+              ? 'La cuenta principal siempre suma.'
+              : 'Desmárcala para dinero que no tocas, como un plan de pensiones: sigue con su saldo, pero no entra en el total del Resumen.'}</span>
+          </span>
+        </label>
         <label className="flex items-start gap-3 cursor-pointer">
-          <input type="checkbox" className="mt-1 w-4 h-4" checked={form.principal || !!esPrincipal} disabled={esPrincipal}
+          <input type="checkbox" className="mt-1 w-4 h-4" checked={principal} disabled={esPrincipal}
             onChange={e => setForm({ ...form, principal: e.target.checked })} />
           <span>
             <span className="block text-sm font-medium">Cuenta principal</span>
@@ -184,7 +200,8 @@ export async function guardarTransferencia(f: FormTransf, scope: Ambito = 'perso
 
 /** Guardar una cuenta (alta o edición); devuelve el error o null */
 export async function guardarCuenta(f: FormCuenta, scope: Ambito = 'personal'): Promise<string | null> {
-  const body = { nombre: f.nombre.trim(), color: f.color, tipo: f.tipo, saldo_inicial: f.saldo_inicial === '' ? 0 : Number(f.saldo_inicial), fecha_saldo: f.fecha_saldo, principal: f.principal, alias: f.alias };
+  const body = { nombre: f.nombre.trim(), color: f.color, tipo: f.tipo, saldo_inicial: f.saldo_inicial === '' ? null : Number(f.saldo_inicial), fecha_saldo: f.fecha_saldo, principal: f.principal, alias: f.alias,
+    suma_en_total: f.principal || f.suma_en_total };
   const res = await enviar(f.id ? `/api/${scope}/bancos/${f.id}` : `/api/${scope}/bancos`, f.id ? 'PUT' : 'POST', body);
   if (res.ok) return null;
   return (await res.json().catch(() => ({}))).error ?? 'No se pudo guardar la cuenta';

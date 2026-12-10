@@ -2550,10 +2550,15 @@ export interface PersonalBanco {
   objetivo?: number | null; fecha_objetivo?: string | null; icono?: string | null;
   /** Otros nombres con los que sale en los extractos, separados por comas */
   alias?: string | null;
+  /** 1: entra en «Dinero en cuentas» del Resumen (la principal siempre) */
+  suma_en_total: number;
 }
-export interface DatosCuenta { nombre: string; color: string; tipo?: TipoCuenta; saldo_inicial?: number; fecha_saldo?: string | null; principal?: boolean; alias?: string | null }
+export interface DatosCuenta {
+  nombre: string; color: string; tipo?: TipoCuenta; saldo_inicial?: number; fecha_saldo?: string | null; principal?: boolean; alias?: string | null;
+  suma_en_total?: boolean;
+}
 
-const SELECT_CUENTA = `SELECT c.id, a.user_id, c.nombre, c.color, c.tipo, c.saldo_inicial, c.fecha_saldo, c.principal, c.objetivo, c.fecha_objetivo, c.icono, c.alias
+const SELECT_CUENTA = `SELECT c.id, a.user_id, c.nombre, c.color, c.tipo, c.saldo_inicial, c.fecha_saldo, c.principal, c.objetivo, c.fecha_objetivo, c.icono, c.alias, c.suma_en_total
   FROM cuentas c JOIN ambitos a ON a.id = c.ambito_id`;
 const tipoValido = (t: unknown): TipoCuenta => (TIPOS_CUENTA.includes(t as TipoCuenta) ? t as TipoCuenta : 'corriente');
 
@@ -2566,17 +2571,40 @@ export function getCuenta(id: number, a: Ambito): PersonalBanco | undefined {
 export function getCuentaPrincipal(a: Ambito): PersonalBanco | undefined {
   return getCuentas(a).find(c => c.principal);
 }
+/**
+ * Fecha por defecto del saldo inicial: nunca hoy, para no dejar fuera lo anterior. La más antigua entre el primer
+ * movimiento de la cuenta (si ya tiene) y el día 1 del primer mes con datos del ámbito; sin datos, el día 1 de este mes.
+ */
+export function fechaSaldoPorDefecto(a: Ambito, cuentaId?: number): string {
+  const db = getDb();
+  const amb = idAmbito(a);
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const candidatas: string[] = [];
+  const primerMes = db.prepare(`SELECT m.anio, m.mes FROM meses m WHERE m.ambito_id = ? AND EXISTS (SELECT 1 FROM movimientos mv WHERE mv.mes_id = m.id)
+    ORDER BY m.anio, m.mes LIMIT 1`).get(amb) as { anio: number; mes: number } | undefined;
+  if (primerMes) candidatas.push(`${primerMes.anio}-${pad2(primerMes.mes)}-01`);
+  if (cuentaId != null) {
+    const r = db.prepare(`SELECT MIN(substr(fecha, 1, 10)) AS f FROM movimientos WHERE ambito_id = ? AND fecha IS NOT NULL AND (cuenta_id = ? OR contracuenta_id = ?)`)
+      .get(amb, cuentaId, cuentaId) as { f: string | null };
+    if (r.f) candidatas.push(r.f);
+  }
+  if (!candidatas.length) { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-01`; }
+  return candidatas.sort()[0];
+}
+
 export function createCuenta(a: Ambito, d: DatosCuenta & { objetivo?: number | null; fecha_objetivo?: string | null; icono?: string | null; sinFechaSaldo?: boolean }): number {
   const db = getDb();
   const amb = idAmbito(a);
   return db.transaction(() => {
     const hay = db.prepare('SELECT 1 FROM cuentas WHERE ambito_id = ?').get(amb);
     const principal = d.principal || !hay;
-    if (principal) db.prepare('UPDATE cuentas SET principal = 0 WHERE ambito_id = ?').run(amb);
+    if (principal) db.prepare('UPDATE cuentas SET principal = 0, suma_en_total = 1 WHERE ambito_id = ? AND principal = 1').run(amb);
     const { m } = db.prepare('SELECT COALESCE(MAX(orden), 0) AS m FROM cuentas WHERE ambito_id = ?').get(amb) as { m: number };
-    return Number(db.prepare(`INSERT INTO cuentas (ambito_id, nombre, color, tipo, saldo_inicial, fecha_saldo, principal, objetivo, fecha_objetivo, icono, orden, alias)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(amb, d.nombre, d.color, tipoValido(d.tipo), d.saldo_inicial ?? 0, d.sinFechaSaldo ? null : d.fecha_saldo || todayIso(), principal ? 1 : 0,
-      d.objetivo ?? null, d.fecha_objetivo ?? null, d.icono ?? null, m + 1, d.alias || null).lastInsertRowid);
+    const suma = principal || d.suma_en_total !== false ? 1 : 0;
+    return Number(db.prepare(`INSERT INTO cuentas (ambito_id, nombre, color, tipo, saldo_inicial, fecha_saldo, principal, objetivo, fecha_objetivo, icono, orden, alias, suma_en_total)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(amb, d.nombre, d.color, tipoValido(d.tipo), d.saldo_inicial ?? 0,
+      d.sinFechaSaldo ? null : d.fecha_saldo || fechaSaldoPorDefecto(a), principal ? 1 : 0,
+      d.objetivo ?? null, d.fecha_objetivo ?? null, d.icono ?? null, m + 1, d.alias || null, suma).lastInsertRowid);
   })();
 }
 /** Lo apuntado guarda el id de la cuenta: cambiarle el nombre no toca nada más */
@@ -2587,9 +2615,12 @@ export function updateCuenta(id: number, a: Ambito, d: DatosCuenta): void {
     const prev = getCuenta(id, a);
     if (!prev) return;
     if (d.principal) db.prepare('UPDATE cuentas SET principal = 0 WHERE ambito_id = ?').run(amb);
-    db.prepare('UPDATE cuentas SET nombre = ?, color = ?, tipo = ?, saldo_inicial = ?, fecha_saldo = ?, principal = ?, alias = ? WHERE id = ? AND ambito_id = ?')
+    const principal = d.principal === undefined ? prev.principal : d.principal || prev.principal ? 1 : 0;
+    // La principal siempre suma en «Dinero en cuentas»
+    const suma = principal ? 1 : d.suma_en_total === undefined ? prev.suma_en_total : d.suma_en_total ? 1 : 0;
+    db.prepare('UPDATE cuentas SET nombre = ?, color = ?, tipo = ?, saldo_inicial = ?, fecha_saldo = ?, principal = ?, alias = ?, suma_en_total = ? WHERE id = ? AND ambito_id = ?')
       .run(d.nombre, d.color, tipoValido(d.tipo ?? prev.tipo), d.saldo_inicial ?? prev.saldo_inicial, d.fecha_saldo ?? prev.fecha_saldo,
-        d.principal === undefined ? prev.principal : d.principal || prev.principal ? 1 : 0, d.alias === undefined ? prev.alias ?? null : d.alias || null, id, amb);
+        principal, d.alias === undefined ? prev.alias ?? null : d.alias || null, suma, id, amb);
   })();
 }
 /** Borra la cuenta y sus traspasos (lo demás queda sin cuenta); si era la principal, pasa a serlo otra */

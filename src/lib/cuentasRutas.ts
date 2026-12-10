@@ -1,15 +1,16 @@
 import { NextResponse } from 'next/server';
 import { requireEditor, requireHogar, requireSession, type SessionUser } from './auth';
-import { createCuenta, deleteCuenta, getCuenta, getCuentas, getCategorias, getHuchas, getMeses, getPersonalCategorias, getPersonalMeses, updateCuenta } from './db';
+import { createCuenta, deleteCuenta, fechaSaldoPorDefecto, getCuenta, getCuentas, getCategorias, getHuchas, getMeses, getPersonalCategorias, getPersonalMeses, updateCuenta } from './db';
 import { aplicarPorCuenta, proponerPorCuenta, type AccionImport, type LineaImport, type TipoExistente } from './importacion';
 import type { MovimientoExtracto, SaldoDia } from './extractos';
 import { getCortes, getInicioMes, describirInicioMes } from './inicioMes';
 import { desmarcarInicioMes, marcarInicioMes, planInicioMes } from './nomina';
 import {
-  asignarSinCuenta, createTransferencia, deleteTransferencia, getCuentaDetalle, getResumenCuentas, getSinCuenta, getTransferencia,
+  asignarSinCuenta, cuadrarCuenta, createTransferencia, deleteTransferencia, getCuentaDetalle, getResumenCuentas, getSinCuenta, getTransferencia,
   updateTransferencia, validarTransferencia, type AmbitoCuentas,
 } from './cuentas';
 import { leerCuenta, leerTransferencia } from './cuentasApi';
+import { borrarSaldoBanco, guardarSaldoManual, saldosBanco } from './saldosBanco';
 import { conBloqueoTodas } from './conBloqueo';
 
 /**
@@ -32,7 +33,7 @@ export function rutasCuentas(scope: Scope) {
     /** Cuentas con su saldo actual y proyectado, y lo que aún no está en ninguna cuenta */
     async listar() {
       const s = await sesion(scope, false); if (s instanceof NextResponse) return s;
-      return NextResponse.json({ cuentas: getResumenCuentas(s.a), sinCuenta: getSinCuenta(s.a) });
+      return NextResponse.json({ cuentas: getResumenCuentas(s.a), sinCuenta: getSinCuenta(s.a), fechaPorDefecto: fechaSaldoPorDefecto(s.a) });
     },
     /** { asignar: 'gastos' | 'ingresos', cuenta_id }: pone en esa cuenta lo que no tiene */
     async asignar(req: Request) {
@@ -99,6 +100,30 @@ export function rutasCuentas(scope: Scope) {
         cuentas: getCuentas(s.a).map(c => ({ id: c.id, nombre: c.nombre })),
       });
     },
+    /**
+     * «Cuadrar»: { fecha, saldo } compara el saldo real con el de la app ese día; con { guardar: true } lo guarda
+     * como saldo del banco. { borrar: fecha } quita un saldo del banco.
+     */
+    async cuadrar(req: Request, { params }: Ctx) {
+      const s = await sesion(scope, true); if (s instanceof NextResponse) return s;
+      const cuenta = getCuenta(Number((await params).id), s.a);
+      if (!cuenta) return noEncontrada();
+      const b = await json(req);
+      if (typeof b.borrar === 'string') return NextResponse.json({ ok: borrarSaldoBanco(cuenta.id, b.borrar) });
+      const fecha = typeof b.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.fecha) ? b.fecha : '';
+      const saldo = b.saldo === '' || b.saldo == null ? NaN : Number(b.saldo);
+      if (!fecha) return NextResponse.json({ error: 'Pon la fecha' }, { status: 400 });
+      if (!Number.isFinite(saldo)) return NextResponse.json({ error: 'Escribe el saldo que dice el banco' }, { status: 400 });
+      if (b.guardar === true) guardarSaldoManual(cuenta.id, fecha, saldo);
+      return NextResponse.json({ ...cuadrarCuenta(s.a, cuenta.id, fecha, saldo), saldos: saldosBanco(cuenta.id).slice(-12).reverse() });
+    },
+    /** Los saldos del banco guardados de la cuenta (los últimos primero) */
+    async saldosBanco(_req: Request, { params }: Ctx) {
+      const s = await sesion(scope, false); if (s instanceof NextResponse) return s;
+      const cuenta = getCuenta(Number((await params).id), s.a);
+      if (!cuenta) return noEncontrada();
+      return NextResponse.json({ saldos: saldosBanco(cuenta.id).slice(-12).reverse() });
+    },
     /** Las cuentas sin saldo (para los selectores) */
     async opciones() {
       const s = await sesion(scope, false); if (s instanceof NextResponse) return s;
@@ -106,7 +131,7 @@ export function rutasCuentas(scope: Scope) {
     },
     async crear(req: Request) {
       const s = await sesion(scope, true); if (s instanceof NextResponse) return s;
-      const d = leerCuenta(await json(req));
+      const d = leerCuenta(await json(req), true);
       if (typeof d === 'string') return NextResponse.json({ error: d }, { status: 400 });
       if (getCuentas(s.a).some(b => b.nombre.toLowerCase() === d.nombre.toLowerCase())) {
         return NextResponse.json({ error: 'Ya existe una cuenta con ese nombre' }, { status: 409 });
@@ -122,6 +147,10 @@ export function rutasCuentas(scope: Scope) {
       if (!cuentas.some(b => b.id === id)) return noEncontrada();
       if (cuentas.some(b => b.id !== id && b.nombre.toLowerCase() === d.nombre.toLowerCase())) {
         return NextResponse.json({ error: 'Ya existe una cuenta con ese nombre' }, { status: 409 });
+      }
+      const prev = cuentas.find(b => b.id === id)!;
+      if (d.suma_en_total === false && (prev.principal || d.principal)) {
+        return NextResponse.json({ error: 'La cuenta principal siempre suma en «Dinero en cuentas»' }, { status: 400 });
       }
       updateCuenta(id, s.a, d);
       return NextResponse.json({ ok: true });

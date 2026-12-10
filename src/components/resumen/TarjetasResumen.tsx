@@ -47,6 +47,7 @@ export default function TarjetasResumen(p: Props) {
     return f.length ? f.map((x, i) => <span key={i}>{i > 0 && ' · '}{x}</span>) : null;
   };
   const hayFrente = !p.cargando && p.hayMes;
+  const sinContar = cuentas?.fuera?.n ? ` Sin contar ${cuentas.fuera.n} cuenta${cuentas.fuera.n !== 1 ? 's' : ''} (${formatEUR(cuentas.fuera.saldo)}).` : '';
 
   return (
     <Summary
@@ -57,8 +58,8 @@ export default function TarjetasResumen(p: Props) {
       note={p.cargando || !cuentas ? 'Cargando…'
         : !cuentas.n ? 'Aún no tienes cuentas'
         : Math.abs(cuentas.proyectado - cuentas.saldo) >= 0.005
-          ? `Hoy, en ${cuentas.n} cuenta${cuentas.n !== 1 ? 's' : ''}. Con lo pendiente, ${formatEUR(cuentas.proyectado)}`
-          : `Hoy, en ${cuentas.n} cuenta${cuentas.n !== 1 ? 's' : ''}. No hay nada pendiente`}
+          ? `Hoy, en ${cuentas.n} cuenta${cuentas.n !== 1 ? 's' : ''}. Con lo pendiente, ${formatEUR(cuentas.proyectado)}.${sinContar}`
+          : `Hoy, en ${cuentas.n} cuenta${cuentas.n !== 1 ? 's' : ''}. No hay nada pendiente.${sinContar}`}
       href={`${base}/cuentas`}
       stats={[
         { label: 'Ingresos', value: vm(formatEUR(p.ingresos)), tone: 'in', href: mesHref,

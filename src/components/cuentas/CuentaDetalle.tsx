@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeftRight, Minus, Plus } from 'lucide-react';
+import { ArrowLeftRight, Minus, Plus, Scale } from 'lucide-react';
 import { Chart, LineController, LineElement, PointElement, CategoryScale, LinearScale, Tooltip, Filler } from 'chart.js';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PencilIcon, UploadIcon } from '@/components/icons';
 import ImportarExtracto from './ImportarExtracto';
+import Cuadrar from './Cuadrar';
 import Button from '@/components/ui/Button';
 import PageHeader from '@/components/ui/PageHeader';
 import Summary from '@/components/ui/Summary';
@@ -127,6 +128,7 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
   const [formGasto, setFormGasto] = useState<GastoForm | null>(null);
   const [formIngreso, setFormIngreso] = useState<IngresoForm | null>(null);
   const [importar, setImportar] = useState(false);
+  const [cuadrar, setCuadrar] = useState(false);
   const [confirm, setConfirm] = useState<{ msg: string; detail?: string; label?: string; fn: () => void } | null>(null);
   const { saving, conGuardando } = useGuardando();
 
@@ -335,6 +337,7 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
           {scope === 'personal' && <Button size="sm" icon={<Minus aria-hidden="true" />} onClick={() => setFormGasto({ ...gastoVacio(), banco: cuenta.nombre })}>Gasto</Button>}
           {scope === 'personal' && <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={() => setFormIngreso({ ...ingresoVacio(cuenta.nombre), fecha: hoyIso() })}>Ingreso</Button>}
           {cuentas.length > 1 && <Button size="sm" icon={<ArrowLeftRight aria-hidden="true" />} onClick={() => setFormTransf(transfVacia(cuenta.id, cuentas))}>Transferencia</Button>}
+          <Button size="sm" icon={<Scale aria-hidden="true" />} onClick={() => setCuadrar(true)}>Cuadrar</Button>
           <Button size="sm" icon={<PencilIcon />} onClick={() => setFormCuenta(cuentaAForm(cuenta))}>Editar</Button>
         </>} />
 
@@ -438,6 +441,7 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
         )}
       </Section>
 
+      {cuadrar && <Cuadrar scope={scope} cuenta={{ id: cuenta.id, nombre: cuenta.nombre }} onClose={() => setCuadrar(false)} />}
       {importar && <ImportarExtracto scope={scope} cuenta={{ id: cuenta.id, nombre: cuenta.nombre }} onClose={() => setImportar(false)}
         onDone={msg => { setImportar(false); toast(msg); cargar(); }} />}
       {formCuenta && <ModalCuenta scope={scope} form={formCuenta} setForm={setFormCuenta} onClose={() => setFormCuenta(null)} onSave={onGuardarCuenta} onDelete={borrarCuenta} saving={saving} esPrincipal={!!cuenta.principal} />}

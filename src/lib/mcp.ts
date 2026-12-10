@@ -5,7 +5,7 @@ import {
   createMovimiento, updateMovimiento, deleteMovimiento, getMovimiento, getMovimientosHucha, setMovimientoHecho, getHucha, isMesBloqueado,
   isHogarActivated, getNombreMes, getHogarRecurrentes, getPersonalSuscripciones, type Ambito, type DbUser,
   idAmbito, idCategoria, idCuenta, insertarMovimiento, actualizarMovimiento, borrarMovimiento, miembroDeConcepto,
-  enlazarConHogar, desenlazarDeHogar, miembroQueEnlaza, bloqueoEnlace, mesDeFechaAmbito, MesBloqueadoError, CategoriaDesconocidaError,
+  enlazarConHogar, desenlazarDeHogar, miembroQueEnlaza, bloqueoEnlace, mesDeFechaAmbito, MesBloqueadoError, CategoriaDesconocidaError, updateCuenta,
 } from './db';
 import { leerEnlace, TEXTO_ENLACE } from './enlaces';
 import { getResumenCuentas, getCuentaDetalle, validarTransferencia, createTransferencia } from './cuentas';
@@ -118,7 +118,7 @@ const HERRAMIENTAS: Herramienta[] = [
   },
   {
     name: 'listar_cuentas', title: 'Cuentas y saldos', nivel: 0,
-    description: 'Cuentas (bancos, tarjetas, efectivo) con su saldo actual y el proyectado con lo pendiente de cobrar y pagar. Con «cuenta» devuelve además sus últimos movimientos.',
+    description: 'Cuentas (bancos, tarjetas, efectivo) con su saldo actual y el proyectado con lo pendiente de cobrar y pagar. saldo_total es «Dinero en cuentas»: solo las que tienen suma_en_total. Con «cuenta» devuelve además sus últimos movimientos.',
     inputSchema: { type: 'object', properties: {
       ambito: AMBITO,
       cuenta: { type: ['integer', 'string'], description: 'Id o nombre de una cuenta para ver sus movimientos' },
@@ -508,6 +508,18 @@ const HERRAMIENTAS: Herramienta[] = [
     run: guardarReglaMcp,
   },
   {
+    name: 'editar_cuenta', title: 'Cambiar el saldo inicial o si suma en el total', nivel: 2,
+    description: 'Cambia el saldo inicial de una cuenta, la fecha de ese saldo (lo anterior no cuenta) o si suma en «Dinero en cuentas» (la principal siempre suma). Sin confirmar=true solo devuelve lo que cambiaría y cómo queda el saldo: enséñaselo al usuario y pídele confirmación antes de repetir la llamada con confirmar=true.',
+    inputSchema: { type: 'object', required: ['cuenta'], properties: {
+      ambito: AMBITO, cuenta: CUENTA,
+      saldo_inicial: { type: 'number', description: 'Saldo de la cuenta al empezar el día fecha_saldo' },
+      fecha_saldo: { type: 'string', description: 'YYYY-MM-DD' },
+      suma_en_total: { type: 'boolean', description: 'false: la cuenta no entra en «Dinero en cuentas» (p. ej. un plan de pensiones)' },
+      confirmar: { type: 'boolean', description: 'true para aplicar el cambio, después de que el usuario lo haya confirmado' },
+    } },
+    run: editarCuentaMcp,
+  },
+  {
     name: 'borrar_regla', title: 'Olvidar una regla de importación', nivel: 2,
     description: 'Olvida una regla: esas líneas volverán a proponerse sin ella. No cambia lo ya importado.',
     inputSchema: { type: 'object', required: ['id'], properties: { ambito: AMBITO, id: { type: 'integer' } } },
@@ -590,12 +602,14 @@ function cuentaDe(a: Ambito, v: unknown) {
 function listarCuentas(args: Args, ctx: Contexto) {
   const { a } = ambitoDe(args, ctx, false);
   const resumen = (c: ReturnType<typeof getResumenCuentas>[number]) => ({
-    id: c.id, nombre: c.nombre, tipo: c.tipo, principal: !!c.principal,
+    id: c.id, nombre: c.nombre, tipo: c.tipo, principal: !!c.principal, suma_en_total: !!(c.principal || c.suma_en_total),
+    saldo_inicial: redondea(c.saldo_inicial), fecha_saldo: c.fecha_saldo,
     saldo_actual: redondea(c.saldo_actual), saldo_proyectado: redondea(c.saldo_proyectado),
   });
   if (args.cuenta == null || args.cuenta === '') {
     const cuentas = getResumenCuentas(a).map(resumen);
-    return { cuentas, saldo_total: redondea(cuentas.reduce((s, c) => s + c.saldo_actual, 0)) };
+    // «Dinero en cuentas» del Resumen: sin las cuentas que no suman en el total
+    return { cuentas, saldo_total: redondea(cuentas.filter(c => c.suma_en_total).reduce((s, c) => s + c.saldo_actual, 0)) };
   }
   const det = getCuentaDetalle(a, cuentaDe(a, args.cuenta).id)!;
   const limite = Math.min(200, Math.max(1, entero(args.limite) ?? 30));
@@ -606,6 +620,44 @@ function listarCuentas(args: Args, ctx: Contexto) {
       concepto: m.concepto, categoria: m.categoria, contraparte: m.contraparte, importe: redondea(m.importe),
       pendiente: !m.realizado, saldo: redondea(m.saldo), comentario: m.comentario,
     })),
+  };
+}
+
+function editarCuentaMcp(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, true);
+  const c = cuentaDe(a, args.cuenta);
+  const cambios: { saldo_inicial?: number; fecha_saldo?: string; suma_en_total?: boolean } = {};
+  if (args.saldo_inicial != null && args.saldo_inicial !== '') {
+    const n = Number(args.saldo_inicial);
+    if (!Number.isFinite(n)) fallo('Saldo inicial no válido');
+    cambios.saldo_inicial = redondea(n);
+  }
+  if (args.fecha_saldo != null && args.fecha_saldo !== '') {
+    const f = String(args.fecha_saldo);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || Number.isNaN(Date.parse(f))) fallo('Fecha no válida: usa YYYY-MM-DD');
+    cambios.fecha_saldo = f;
+  }
+  if (typeof args.suma_en_total === 'boolean') {
+    if (!args.suma_en_total && c.principal) fallo('La cuenta principal siempre suma en «Dinero en cuentas»');
+    cambios.suma_en_total = args.suma_en_total;
+  }
+  if (!Object.keys(cambios).length) fallo('Indica qué cambiar: saldo_inicial, fecha_saldo o suma_en_total');
+  const antes = getResumenCuentas(a).find(x => x.id === c.id)!;
+  const describe = (x: { saldo_inicial: number; fecha_saldo: string | null; suma_en_total: number | boolean; principal: number }) => ({
+    saldo_inicial: redondea(x.saldo_inicial), fecha_saldo: x.fecha_saldo, suma_en_total: !!(x.principal || x.suma_en_total),
+  });
+  if (args.confirmar !== true) {
+    return {
+      confirmado: false, cuenta: c.nombre, ahora: describe(antes), quedaria: describe({ ...antes, ...cambios }),
+      mensaje: 'No he cambiado nada. Enseña el cambio al usuario y, si lo confirma, repite la llamada con confirmar=true.',
+    };
+  }
+  updateCuenta(c.id, a, { nombre: c.nombre, color: c.color, ...cambios });
+  const despues = getResumenCuentas(a).find(x => x.id === c.id)!;
+  return {
+    confirmado: true, cuenta: c.nombre, antes: describe(antes), ahora: describe(despues),
+    saldo_actual: { antes: redondea(antes.saldo_actual), ahora: redondea(despues.saldo_actual) },
+    mensaje: `Cuenta ${c.nombre} cambiada.`,
   };
 }
 
