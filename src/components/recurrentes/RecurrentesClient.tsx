@@ -197,7 +197,7 @@ function RecurrenteModal({ form, setForm, onClose, onSave, saving, placeholder, 
           <label className="flex items-start gap-3 mb-3.5 cursor-pointer">
             <input type="checkbox" className="mt-1 w-4 h-4" checked={form.aparte} onChange={e => setForm({ ...form, aparte: e.target.checked })} />
             <span>
-              <span className="block text-sm font-medium">En su propia línea en el Mes</span>
+              <span className="block text-sm font-medium">En su propia línea en el Plan</span>
               <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>Con su categoría y su cuenta, en vez de ir sumado en la línea «Recurrentes».</span>
             </span>
           </label>
@@ -337,7 +337,7 @@ export default function RecurrentesClient({ scope, canEdit = true }: { scope: 'p
       <section className="fm-card p-4 sm:p-5 mb-7" aria-labelledby="rec-modo">
         <div className="flex flex-col md:flex-row md:items-center gap-3 md:gap-6">
           <div className="flex-1 min-w-0">
-            <h2 id="rec-modo" className="font-semibold" style={{ color: 'var(--text-primary)' }}>En el Previsto y el Mes</h2>
+            <h2 id="rec-modo" className="font-semibold" style={{ color: 'var(--text-primary)' }}>En el Plan</h2>
             <p className="text-[13px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
               {desglose === null ? 'Cargando…' : desglose
                 ? 'Una línea por recurrente, con su fecha, categoría y cuenta, solo en los meses en que se cobra.'

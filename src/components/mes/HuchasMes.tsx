@@ -181,7 +181,7 @@ export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAporta
   const toggle = (m: MesMovimientoRow) => (puedeEditar ? () => onToggleHecho(m) : undefined);
   const { neto } = totalesAhorro(movimientos);
   return (
-    <Section id="sec-huchas" className="fm-cq" title="Huchas" count={movimientos.length} total={movimientos.length ? signo(neto) : formatEUR(0)} tone="saving" toneTotal
+    <Section id="sec-huchas" className="fm-cq" title="Ahorro" count={movimientos.length} total={movimientos.length ? signo(neto) : formatEUR(0)} tone="saving" toneTotal
       actions={puedeEditar && hayHuchas ? (
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" icon={<MinusIcon />} onClick={onRetirar} compactOnMobile>Retirar</Button>
@@ -192,7 +192,7 @@ export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAporta
         <EmptyState icon={<PiggyIcon />} title={hayHuchas ? 'Este mes no has movido dinero de tu ahorro' : 'Aún no tienes cuentas de ahorro'}
           text={hayHuchas
             ? (puedeEditar ? 'Apunta lo que apartas en una cuenta de ahorro o lo que sacas de ella para cubrir un gasto.' : undefined)
-            : <>Crea tus huchas en <Link href={huchasHref} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Módulos › Huchas</Link> para apuntar aquí lo que ahorras y lo que retiras.</>} />
+            : <>Crea tus cuentas de ahorro en <Link href={huchasHref} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Más › Ahorro</Link> para apuntar aquí lo que ahorras y lo que retiras.</>} />
       ) : (
         <>
           <table className="fm-table">

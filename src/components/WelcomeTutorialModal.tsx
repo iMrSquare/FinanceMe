@@ -4,7 +4,8 @@ import { useRouter } from 'next/navigation';
 import type { SessionUser } from '@/lib/auth-edge';
 import Modal from './ui/Modal';
 import Button from './ui/Button';
-import { CalendarIcon, GridIcon, ModulesIcon, BellIcon, BankIcon, SettingsIcon, RepeatIcon, PiggyIcon, ReceiptIcon } from './icons';
+import { CheckCircle2 } from 'lucide-react';
+import { CalendarIcon, GridIcon, ModulesIcon, BellIcon, BankIcon, SettingsIcon, ReceiptIcon, TagsIcon, UploadIcon } from './icons';
 import { useAppearance, ThemePicker, ColorModePicker, ModoInicioPicker } from './AppearanceControls';
 
 interface Props {
@@ -163,18 +164,18 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
     {
       titulo: 'Prepara la base',
       contenido: (
-        <PasoParte icon={<BankIcon />} donde="Ajustes › Cuentas y Categorías · Módulos · Menú › Previsto">
-          <p><strong>Cuentas</strong>: tus bancos, con su saldo; la principal es donde cobras. Pasar dinero de una a otra es una transferencia, no un gasto. <strong>Categorías</strong>: en qué gastas (súper, coche, ocio…).</p>
-          <p><strong>Recurrentes</strong> y <strong>Ahorro</strong>: los pagos que se repiten y tu dinero apartado.</p>
-          <p><strong>Previsto</strong>: lo que entra y sale cada mes sin falta. Se rellena en buena parte con tus recurrentes y tu ahorro.</p>
+        <PasoParte icon={<BankIcon />} donde="Menú › Configuración: Cuentas, Categorías y reglas, Plan">
+          <p><strong>Cuentas</strong>: tus bancos, cada uno con su saldo de un día; la principal es donde cobras. Pasar dinero de una a otra es una transferencia, no un gasto. <strong>Categorías</strong>: en qué gastas (súper, coche, ocio…).</p>
+          <p><strong>Plan</strong>: lo que entra y sale cada mes sin falta, y cuánto apartas. Te dice cuánto mover a cada cuenta al cobrar.</p>
         </PasoParte>
       ),
     },
     {
-      titulo: 'El Mes',
+      titulo: 'Cada mes',
       contenido: (
-        <PasoParte icon={<CalendarIcon />} donde="Menú › Mes">
-          <p>Cada mes empieza con tu Previsto ya apuntado. Lo demás lo añades a mano o, más fácil, <strong>importando el extracto del banco</strong> desde cada cuenta: lo reparte en su mes y recuerda cómo clasificaste cada movimiento.</p>
+        <PasoParte icon={<UploadIcon />} donde="Menú › Importar, Mes y Conciliar">
+          <p><strong>Importa el extracto</strong> de cada banco: el Mes se llena solo y aprende cómo clasificas cada movimiento.</p>
+          <p>Al acabar el mes, <strong>Conciliar</strong> comprueba que todo cuadra con el banco y lo cierra.</p>
           <p>Lo que apartas va a tus <strong>cuentas de ahorro</strong>: el ahorro no cuenta como gasto.</p>
         </PasoParte>
       ),
@@ -183,8 +184,8 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
       titulo: 'Y además',
       contenido: (
         <PasoLista items={[
-          { icon: <ModulesIcon />, nombre: 'Módulos', texto: 'Presupuesto por categoría, Ahorro, Recurrentes y, en Hogar, Suministros.' },
-          { icon: <GridIcon />, nombre: 'Resumen y Estadísticas', texto: 'cómo va el mes y en qué gastas más.' },
+          { icon: <GridIcon />, nombre: 'Resumen', texto: 'cómo va el mes, tus cuentas y los próximos pagos.' },
+          { icon: <ModulesIcon />, nombre: 'Más', texto: 'Ahorro, Estadísticas y, en Hogar, Suministros.' },
           { icon: <BellIcon />, nombre: 'Avisos', texto: 'los próximos pagos, con notificaciones si las activas.' },
           { icon: <SettingsIcon />, nombre: 'Integraciones', texto: 'conecta Claude u otra IA para preguntarle o que apunte por ti.' },
         ]} />
@@ -199,11 +200,12 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
           </p>
           <ol className="space-y-3">
             {[
-              { icon: <BankIcon />, nombre: 'Cuentas y categorías', texto: 'tus bancos con su saldo de hoy y en qué gastas.' },
-              { icon: <RepeatIcon />, nombre: 'Recurrentes', texto: 'suscripciones, seguros, préstamos…' },
-              { icon: <PiggyIcon />, nombre: 'Ahorro', texto: 'con lo que ya tienes ahorrado.' },
-              { icon: <ReceiptIcon />, nombre: 'Previsto', texto: 'ya casi hecho; añade tu nómina y tus gastos fijos.' },
-              { icon: <CalendarIcon />, nombre: 'Mes', texto: 'créalo con el Previsto e importa tus extractos.' },
+              { icon: <BankIcon />, nombre: 'Cuentas', texto: 'cada banco con su saldo de un día.' },
+              { icon: <TagsIcon />, nombre: 'Categorías', texto: 'en qué gastas.' },
+              { icon: <CalendarIcon />, nombre: 'Inicio de mes', texto: 'un día fijo o al cobrar la nómina.' },
+              { icon: <ReceiptIcon />, nombre: 'Plan', texto: 'tu nómina, tus gastos fijos y tu ahorro.' },
+              { icon: <UploadIcon />, nombre: 'Importar', texto: 'los extractos de tus bancos.' },
+              { icon: <CheckCircle2 aria-hidden="true" />, nombre: 'Conciliar', texto: 'al acabar cada mes.' },
             ].map((it, n) => (
               <li key={it.nombre} className="flex items-center gap-3">
                 <span className="fm-caticon shrink-0" style={{ ['--fm-c' as string]: 'var(--text-primary)' }} aria-hidden="true">{it.icon}</span>

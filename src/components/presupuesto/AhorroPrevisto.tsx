@@ -124,12 +124,12 @@ export default function AhorroPrevistoSection({ lineas, huchas, canEdit, onChang
         actions={canEdit && huchas.length > 0 ? <Button size="sm" variant="add" icon={<PlusIcon />} onClick={nueva} compactOnMobile>Añadir</Button> : undefined}>
         {huchas.length === 0 ? (
           <EmptyState icon={<PiggyIcon />} title="Aún no tienes cuentas de ahorro"
-            text={<>Crea tus cuentas de ahorro en <Link href={`/${scope}/modulos/huchas`} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Módulos › Huchas</Link> y aquí indicas cuánto va a cada una al mes.</>} />
+            text={<>Crea tus cuentas de ahorro en <Link href={`/${scope}/modulos/huchas`} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Más › Ahorro</Link> y aquí indicas cuánto va a cada una al mes.</>} />
         ) : (
           <>
             {lineas.length === 0 ? (
               <EmptyState icon={<PiggyIcon />} title="Sin ahorro previsto"
-                text="Indica cuánto quieres apartar en cada cuenta de ahorro al mes. Al crear un Mes entrará como aportación pendiente, que marcas cuando la hagas."
+                text="Indica cuánto quieres apartar en cada cuenta de ahorro al mes. Sale en el Reparto y se comprueba al conciliar el mes."
                 action={canEdit ? <Button variant="primary" icon={<PlusIcon />} onClick={nueva}>Añadir ahorro previsto</Button> : undefined} />
             ) : (
               <>

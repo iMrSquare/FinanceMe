@@ -128,7 +128,7 @@ export default function PresupuestoView(p: Props) {
     <div>
       <PageHeader
         title="Previsto"
-        subtitle="Lo que entra y sale cada mes, y lo que apartas para ahorrar; se copia en cada Mes nuevo"
+        subtitle="Lo que entra y sale cada mes, y lo que apartas para ahorrar; se comprueba al conciliar"
         actions={<>
           {p.onGestion && (
             <button type="button" className="fm-res-btn" onClick={p.onGestion} aria-label="Categorías"><TagsIcon /><span>Categorías</span></button>
