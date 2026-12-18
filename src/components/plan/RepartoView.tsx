@@ -39,7 +39,7 @@ export default function RepartoView({ scope, canEdit = true }: { scope: 'persona
       {datos.grupos.map(g => (
         <section key={g.nombre} className="fm-card mb-4" aria-label={g.nombre}>
           <div className="flex items-center gap-3 px-4 py-3 border-b rounded-t-[inherit]"
-            style={{ borderColor: 'var(--divider)', background: `color-mix(in srgb, ${g.color ?? 'var(--accent-mode)'} 9%, transparent)`, boxShadow: `inset 3px 0 0 ${g.color ?? 'var(--accent-mode)'}` }}>
+            style={{ borderColor: 'var(--divider)', background: `color-mix(in srgb, ${g.color ?? 'var(--accent-mode)'} 9%, transparent)` }}>
             <span className="fm-caticon" style={{ ['--fm-c' as string]: g.color ?? 'var(--accent-mode)' }} aria-hidden="true">
               {g.clase === 'hogar' ? <HomeIcon /> : g.clase === 'ahorro' ? <PiggyIcon /> : <BankIcon />}
             </span>
