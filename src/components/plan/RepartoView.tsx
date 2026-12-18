@@ -5,6 +5,7 @@ import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import { SkeletonRows, useToast } from '@/components/ui/Feedback';
 import { formatEUR } from '@/lib/format';
+import { BankIcon, HomeIcon, PiggyIcon } from '@/components/icons';
 import type { LineaReparto, Reparto } from '@/lib/reparto';
 
 const PERIODO: Record<string, string> = { mensual: '', bimensual: 'cada 2 meses', trimestral: 'cada 3 meses', semestral: 'cada 6 meses', anual: 'al año' };
@@ -37,9 +38,19 @@ export default function RepartoView({ scope, canEdit = true }: { scope: 'persona
 
       {datos.grupos.map(g => (
         <section key={g.nombre} className="fm-card mb-4" aria-label={g.nombre}>
-          <div className="flex items-center gap-3 px-4 min-h-12 border-b" style={{ borderColor: 'var(--divider)' }}>
-            <h2 className="flex-1 font-semibold">{g.queda ? g.nombre : `A ${g.nombre}`}</h2>
-            <span className="font-semibold tabular-nums">{euros(g.total, g.estimado)}</span>
+          <div className="flex items-center gap-3 px-4 py-3 border-b rounded-t-[inherit]"
+            style={{ borderColor: 'var(--divider)', background: `color-mix(in srgb, ${g.color ?? 'var(--accent-mode)'} 9%, transparent)`, boxShadow: `inset 3px 0 0 ${g.color ?? 'var(--accent-mode)'}` }}>
+            <span className="fm-caticon" style={{ ['--fm-c' as string]: g.color ?? 'var(--accent-mode)' }} aria-hidden="true">
+              {g.clase === 'hogar' ? <HomeIcon /> : g.clase === 'ahorro' ? <PiggyIcon /> : <BankIcon />}
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-[12px] font-medium uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>{g.queda ? 'Se queda en' : 'Mover a'}</span>
+              <h2 className="font-semibold text-[15px] truncate">{g.queda ? g.nombre.replace(/^Se queda en /, '') : g.nombre}</h2>
+            </span>
+            <span className="text-right">
+              <span className="block text-[12px]" style={{ color: 'var(--text-muted)' }}>{g.lineas.length} {g.lineas.length === 1 ? 'línea' : 'líneas'}</span>
+              <span className="font-semibold tabular-nums text-[15px]">{euros(g.total, g.estimado)}</span>
+            </span>
           </div>
           <ul>
             {g.lineas.map(l => (

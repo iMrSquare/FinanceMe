@@ -36,6 +36,9 @@ export interface GrupoReparto {
   nombre: string;
   /** Se queda en la cuenta principal: no hay que pasarlo a ningún sitio */
   queda: boolean;
+  /** Qué es el destino, para pintar su cabecera: una cuenta (con su color), el Hogar u otro sitio */
+  clase: 'cuenta' | 'ahorro' | 'hogar' | 'otro';
+  color: string | null;
   total: number;
   estimado: boolean;
   lineas: LineaReparto[];
@@ -109,10 +112,19 @@ export function getReparto(a: Ambito, hoy = new Date()): Reparto {
 
   const porGrupo = new Map<string, LineaReparto[]>();
   for (const l of lineas) porGrupo.set(l.grupo, [...(porGrupo.get(l.grupo) ?? []), l]);
-  const grupos: GrupoReparto[] = [...porGrupo].map(([nombreGrupo, ls]) => ({
+  const cuentaDe = (g: string) => {
+    const n = g.toLowerCase();
+    return cuentas.find(c => c.nombre.toLowerCase() === n) ?? (principal && g === `Se queda en ${principal.nombre}` ? principal : null);
+  };
+  const grupos: GrupoReparto[] = [...porGrupo].map(([nombreGrupo, ls]) => {
+    const c = cuentaDe(nombreGrupo);
+    return {
     nombre: nombreGrupo, queda: !!principal && nombreGrupo === `Se queda en ${principal.nombre}`,
+    clase: c ? (c.tipo === 'ahorro' ? 'ahorro' : 'cuenta') : nombreGrupo.toLowerCase() === 'hogar' ? 'hogar' : 'otro',
+    color: c?.color ?? null,
     total: r2(ls.reduce((t, l) => t + l.mensual, 0)), estimado: ls.some(l => l.estimado), lineas: ls,
-  })).sort((x, y) => Number(x.queda) - Number(y.queda) || y.total - x.total);
+  } satisfies GrupoReparto;
+  }).sort((x, y) => Number(x.queda) - Number(y.queda) || y.total - x.total);
 
   const ingresos = filas.filter(p => p.tipo === 'ingreso').map(p => ({ concepto: p.concepto, mensual: mensual(p) })).filter(i => i.mensual > 0);
   const totalIngresos = r2(ingresos.reduce((t, i) => t + i.mensual, 0));
