@@ -196,7 +196,7 @@ export const GRUPOS: Grupo[] = [
           {
             parrafos: [
               'Es la primera pestaña del **Plan**. Junta todo lo del Previsto y los Recurrentes por la cuenta en que **se aparta** el dinero, y te da el total de cada una: lo que tienes que mover a cada cuenta al cobrar.',
-              'Cada línea va sola a su sitio: una transferencia, a su cuenta de destino; la aportación al Hogar, a Hogar; un gasto que se paga desde otra cuenta, a esa cuenta; lo demás **se queda en la principal**.',
+              'Cada línea va sola a su sitio: una transferencia, a su cuenta de destino si sale de la principal, o a la cuenta de la que sale si no (por ejemplo, un plan de pensiones que se cobra en otro banco); la aportación al Hogar, a Hogar; un gasto que se paga desde otra cuenta, a esa cuenta; lo demás **se queda en la principal**.',
               'Lo que no es mensual cuenta por su parte de cada mes: un pago trimestral, entre 3; uno anual, entre 12.',
               'Toca una línea para cambiar **Se aparta en** o para marcar **Importe estimado: la media de lo gastado**, para gastos que varían (gasolina, súper…). Entonces el importe es la media de los últimos meses y sale con «~».',
             ],

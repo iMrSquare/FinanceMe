@@ -58,7 +58,7 @@ export default function RepartoView({ scope, canEdit = true }: { scope: 'persona
                 <span className="flex-1 min-w-0">
                   <span className="block truncate text-sm">{l.concepto}</span>
                   <span className="block text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                    {l.estimado ? `Media de ${l.estimado_meses} meses` : PERIODO[l.periodicidad] ? `${formatEUR(l.importe)} ${PERIODO[l.periodicidad]}` : l.tipo === 'traspaso' ? 'Traspaso' : 'Cada mes'}
+                    {l.estimado ? `Media de ${l.estimado_meses} meses` : PERIODO[l.periodicidad] ? `${formatEUR(l.importe)} ${PERIODO[l.periodicidad]}` : l.tipo === 'traspaso' ? (l.destino ? `Traspaso a ${l.destino}` : 'Traspaso') : 'Cada mes'}
                     {l.apartado ? ' · se aparta a mano' : ''}
                   </span>
                 </span>

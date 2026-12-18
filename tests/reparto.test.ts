@@ -46,6 +46,19 @@ describe('reparto del Plan', () => {
     expect(r.totalFijo).toBe(390);
   });
 
+  it('un traspaso que sale de otra cuenta se aparta en la de origen, con su destino', () => {
+    const db = getDb();
+    const bbva = Number(db.prepare("INSERT INTO cuentas (ambito_id, nombre, tipo, saldo_inicial, fecha_saldo) VALUES (?, 'BBVA', 'corriente', 0, '2026-01-01')").run(amb).lastInsertRowid);
+    db.prepare(`INSERT INTO plan (ambito_id, tipo, concepto, importe, periodicidad, dia_cobro, clase, cuenta_id, contracuenta_id)
+      VALUES (?, 'traspaso', 'Plan de pensiones', 200, 'mensual', '2026-01-10', 'ahorro', ?, ?)`).run(amb, bbva, p.cuentas.ahorro);
+    const r = getReparto(p.a);
+    const pia = r.grupos.flatMap(g => g.lineas).find(l => l.concepto === 'Plan de pensiones')!;
+    expect(pia).toEqual(expect.objectContaining({ grupo: 'BBVA', destino: 'Ahorro' }));
+    // El que sale de la principal sigue yendo a su destino
+    expect(r.grupos.flatMap(g => g.lineas).find(l => l.concepto === 'Viaje')).toEqual(expect.objectContaining({ grupo: 'Ahorro', destino: null }));
+    db.prepare("DELETE FROM plan WHERE ambito_id = ? AND concepto = 'Plan de pensiones'").run(amb);
+  });
+
   it('«Se aparta en» manda sobre lo deducido', () => {
     guardarReparto(p.a, idDe('Seguro'), { apartado: 'Pocket Seguros', estimado: false, estimado_meses: null });
     const r = getReparto(p.a);

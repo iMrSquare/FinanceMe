@@ -30,6 +30,8 @@ export interface LineaReparto {
   apartado: string | null;
   /** Dónde se aparta, escrito o deducido */
   grupo: string;
+  /** Traspaso que sale de otra cuenta que no es la principal: adónde va (se aparta en la de origen) */
+  destino: string | null;
 }
 
 export interface GrupoReparto {
@@ -94,6 +96,8 @@ export function getReparto(a: Ambito, hoy = new Date()): Reparto {
   const mensual = (p: FilaPlan) => r2(monthlyEquivalent({ cobro: p.dia_cobro, periodicidad: p.periodicidad, meses: p.meses, importe: p.importe }));
   const grupoDe = (p: FilaPlan): string => {
     if (p.apartado?.trim()) return p.apartado.trim();
+    // Un traspaso se aparta en la cuenta de la que sale; si sale de la principal, en la de destino
+    if (p.tipo === 'traspaso' && p.cuenta_id != null && p.cuenta_id !== principal?.id) return nombre.get(p.cuenta_id) ?? 'Otra cuenta';
     if (p.tipo === 'traspaso' && p.contracuenta_id != null) return nombre.get(p.contracuenta_id) ?? 'Otra cuenta';
     if (a && alHogar.has(p.concepto.toLowerCase())) return 'Hogar';
     if (p.cuenta_id != null && p.cuenta_id !== principal?.id) return nombre.get(p.cuenta_id) ?? 'Otra cuenta';
@@ -107,6 +111,7 @@ export function getReparto(a: Ambito, hoy = new Date()): Reparto {
       id: p.id, tipo: p.tipo as 'gasto' | 'traspaso', concepto: p.concepto, clase: p.clase, importe: p.importe, periodicidad: p.periodicidad,
       mensual: estimado ? mediaGastada(a, p.categoria_id!, p.cuenta_id, n, hoy) : mensual(p),
       estimado, estimado_meses: estimado ? n : null, con_categoria: p.categoria_id != null, apartado: p.apartado?.trim() || null, grupo: grupoDe(p),
+      destino: p.tipo === 'traspaso' && p.contracuenta_id != null && p.cuenta_id != null && p.cuenta_id !== principal?.id ? nombre.get(p.contracuenta_id) ?? null : null,
     };
   }).filter(l => Math.abs(l.mensual) >= 0.005 || l.estimado);
 
