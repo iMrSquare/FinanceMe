@@ -14,8 +14,12 @@ export interface MovimientoExtracto {
 export interface SaldoDia { fecha: string; saldo: number }
 
 export type FormatoExtracto = 'revolut' | 'bbva' | 'cajamar' | 'generico';
-export interface Extracto { formato: FormatoExtracto; movimientos: MovimientoExtracto[]; saldos: SaldoDia[] }
-type Lectura = { movimientos: MovimientoExtracto[]; saldos: SaldoDia[] };
+export interface Extracto {
+  formato: FormatoExtracto; movimientos: MovimientoExtracto[]; saldos: SaldoDia[];
+  /** Revolut: los pockets (producto «Ahorros»), con su saldo conjunto; van a otra cuenta */
+  pockets?: { movimientos: MovimientoExtracto[]; saldos: SaldoDia[] };
+}
+type Lectura = Omit<Extracto, 'formato'>;
 
 export const NOMBRE_FORMATO: Record<FormatoExtracto, string> = {
   revolut: 'Revolut', bbva: 'BBVA', cajamar: 'Cajamar', generico: 'Formato no reconocido',
@@ -114,23 +118,27 @@ function revolut(filas: Celda[][]): Lectura | null {
   if (!h) return null;
   const [cProd, cFecha, cDesc, cImp, cCom, cEstado, cTipo, cFin, cSaldo] =
     ['producto', 'fecha de inicio', 'descripcion', 'importe', 'comision', 'state', 'tipo', 'fecha de finalizacion', 'saldo'].map(h.col);
-  const out: MovimientoExtracto[] = [];
-  const saldos: { inicio: string; fin: string; saldo: number | null }[] = [];
-  for (const f of filas.slice(h.fila + 1)) {
-    // Solo la cuenta corriente: las filas «Depósito» repiten desde el otro lado los pasos al ahorro
-    if (sinTildes(limpio(f[cProd])) !== 'actual') continue;
-    // Se omiten los pendientes y los devueltos
-    if (cEstado >= 0 && !['completado', 'completed'].includes(sinTildes(limpio(f[cEstado])))) continue;
-    const d = fecha(f[cFecha]); const imp = importe(f[cImp]);
-    if (!d || imp == null) continue;
-    const comision = cCom >= 0 ? importe(f[cCom]) ?? 0 : 0;
-    out.push({ fecha: d, concepto: limpio(f[cDesc]), detalle: cTipo >= 0 ? limpio(f[cTipo]) : '', importe: Math.round((imp - comision) * 100) / 100 });
-    if (cSaldo >= 0) {
-      const inicio = marcaDeTiempo(f[cFecha]) ?? d;
-      saldos.push({ inicio, fin: (cFin >= 0 ? marcaDeTiempo(f[cFin]) : null) ?? inicio, saldo: importe(f[cSaldo]) });
+  const leer = (producto: string) => {
+    const out: MovimientoExtracto[] = [];
+    const saldos: { inicio: string; fin: string; saldo: number | null }[] = [];
+    for (const f of filas.slice(h.fila + 1)) {
+      // Cada producto es un saldo aparte: «Actual» (la cuenta) y «Ahorros» (los pockets); «Depósito» no se lee
+      if (sinTildes(limpio(f[cProd])) !== producto) continue;
+      // Se omiten los pendientes y los devueltos
+      if (cEstado >= 0 && !['completado', 'completed'].includes(sinTildes(limpio(f[cEstado])))) continue;
+      const d = fecha(f[cFecha]); const imp = importe(f[cImp]);
+      if (!d || imp == null) continue;
+      const comision = cCom >= 0 ? importe(f[cCom]) ?? 0 : 0;
+      out.push({ fecha: d, concepto: limpio(f[cDesc]), detalle: cTipo >= 0 ? limpio(f[cTipo]) : '', importe: Math.round((imp - comision) * 100) / 100 });
+      if (cSaldo >= 0) {
+        const inicio = marcaDeTiempo(f[cFecha]) ?? d;
+        saldos.push({ inicio, fin: (cFin >= 0 ? marcaDeTiempo(f[cFin]) : null) ?? inicio, saldo: importe(f[cSaldo]) });
+      }
     }
-  }
-  return { movimientos: out, saldos: saldosRevolut(saldos) };
+    return { movimientos: out, saldos: saldosRevolut(saldos) };
+  };
+  const pockets = leer('ahorros');
+  return { ...leer('actual'), ...(pockets.movimientos.length ? { pockets } : {}) };
 }
 
 function bbva(filas: Celda[][]): Lectura | null {

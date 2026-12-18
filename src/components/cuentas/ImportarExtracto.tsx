@@ -69,13 +69,21 @@ interface MesImp { clave: string; anio: number; mes: number; estado: 'abierto' |
  * propone qué hacer con cada movimiento (cruzándolo con el Mes de su fecha) y aquí se revisa antes de aplicarlo.
  * Los meses que no existen se crean con su Previsto; los bloqueados se saltan.
  */
-export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
+export default function ImportarExtracto({ scope, cuenta: cuentaInicial, onClose, onDone }: {
   scope: 'personal' | 'hogar';
   cuenta: { id: number; nombre: string };
   onClose: () => void;
   onDone: (msg: string) => void;
 }) {
+  /** La cuenta que se importa: la elegida y, después, la de los pockets si el extracto los trae */
+  const [cuenta, setCuenta] = useState(cuentaInicial);
   const url = `/api/${scope}/cuentas/${cuenta.id}/importar`;
+  /** Revolut: los movimientos de los pockets, que se importan después en otra cuenta */
+  const [pockets, setPockets] = useState<{ movimientos: MovimientoExtracto[]; saldos: SaldoDia[] } | null>(null);
+  /** Ya importada la cuenta principal: se pregunta a qué cuenta van los pockets */
+  const [preguntaPockets, setPreguntaPockets] = useState<{ hecho: string; cuentaId: string } | null>(null);
+  /** Lo importado en la cuenta principal, para el mensaje final */
+  const [hechoAntes, setHechoAntes] = useState<string | null>(null);
   const [fichero, setFichero] = useState<{ nombre: string; formato: FormatoExtracto; total: number } | null>(null);
   const [filas, setFilas] = useState<Fila[] | null>(null);
   const [meses, setMeses] = useState<MesImp[]>([]);
@@ -105,6 +113,7 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
       const movs = [...ext.movimientos].sort((a, b) => a.fecha.localeCompare(b.fecha));
       setFichero({ nombre: f.name, formato: ext.formato, total: movs.length });
       setSaldos(ext.saldos);
+      setPockets(ext.pockets ?? null);
       if (!movs.length) { setError('No se han encontrado movimientos en el fichero. ¿Es un extracto en CSV o Excel?'); return; }
 
       await proponer(movs);
@@ -116,8 +125,8 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
   }
 
   /** Pide al servidor qué hacer con cada movimiento, ya repartidos por meses */
-  async function proponer(movs: MovimientoExtracto[]) {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paso: 'proponer', movimientos: movs }) }).catch(() => null);
+  async function proponer(movs: MovimientoExtracto[], cuentaId = cuenta.id) {
+    const res = await fetch(`/api/${scope}/cuentas/${cuentaId}/importar`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paso: 'proponer', movimientos: movs }) }).catch(() => null);
     const data = await res?.json().catch(() => null);
     if (!res?.ok || !data) { setError(data?.error ?? 'No se pudo preparar la importación'); return; }
     setHuchas(data.huchas); setCategorias(data.categorias); setCuentas(data.cuentas ?? []); setMeses(data.meses ?? []);
@@ -202,15 +211,41 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
       data.mesesCreados?.length && `${data.mesesCreados.length} mes${data.mesesCreados.length !== 1 ? 'es' : ''} creado${data.mesesCreados.length !== 1 ? 's' : ''}`,
       data.saldos && `saldo del banco de ${data.saldos} día${data.saldos !== 1 ? 's' : ''}`,
     ].filter(Boolean);
-    onDone(partes.length ? `Extracto importado: ${partes.join(', ')}` : 'No había nada que importar');
+    const hecho = partes.length ? `${cuenta.nombre}: ${partes.join(', ')}` : `${cuenta.nombre}: nada que importar`;
+    if (pockets?.movimientos.length) {
+      // Se propone la cuenta que se llame «…pocket…»
+      const sugerida = cuentas.find(c => c.id !== cuenta.id && /pocket/i.test(c.nombre));
+      setPreguntaPockets({ hecho, cuentaId: sugerida ? String(sugerida.id) : '' });
+      setFilas(null);
+      return;
+    }
+    onDone(`Extracto importado. ${[hechoAntes, hecho].filter(Boolean).join('. ')}`);
+  }
+
+  /** Pasa a importar los pockets en la cuenta elegida, con el mismo asistente */
+  async function importarPockets() {
+    if (!preguntaPockets || !pockets) return;
+    const destino = cuentas.find(c => String(c.id) === preguntaPockets.cuentaId);
+    if (!destino) return;
+    const movs = [...pockets.movimientos].sort((a, b) => a.fecha.localeCompare(b.fecha));
+    setHechoAntes(preguntaPockets.hecho); setPreguntaPockets(null);
+    setCuenta({ id: destino.id, nombre: destino.nombre });
+    setFichero(f => f && { ...f, total: movs.length });
+    setSaldos(pockets.saldos); setPockets(null); setFuera([]); setMeses([]);
+    setLeyendo(true);
+    await proponer(movs, destino.id);
+    setLeyendo(false);
   }
 
   return (
     <>
     <Modal title={`Importar extracto · ${cuenta.nombre}`} onClose={onClose} width={filas?.length ? '980px' : '560px'}
       footer={<>
-        <Button onClick={onClose}>Cancelar</Button>
-        {!!filas?.length && (
+        {preguntaPockets ? <>
+          <Button onClick={() => onDone(`Extracto importado. ${preguntaPockets.hecho}`)}>Terminar sin los pockets</Button>
+          <Button variant="primary" onClick={importarPockets} disabled={!preguntaPockets.cuentaId || leyendo}>Revisar los pockets</Button>
+        </> : <Button onClick={onClose}>Cancelar</Button>}
+        {!preguntaPockets && !!filas?.length && (
           <Button variant="primary" onClick={aplicar} disabled={aplicando || resumen.sinHucha > 0 || resumen.sinCuenta > 0}>
             {aplicando ? 'Importando…' : `Importar ${filas.length - resumen.ignorados} movimiento${filas.length - resumen.ignorados !== 1 ? 's' : ''}`}
           </Button>
@@ -230,6 +265,26 @@ export default function ImportarExtracto({ scope, cuenta, onClose, onDone }: {
           </p>
         )}
       </div>
+
+      {preguntaPockets && pockets && (
+        <div className="flex flex-col gap-3 text-sm" role="status">
+          <p><strong>{preguntaPockets.hecho}.</strong></p>
+          <p style={{ color: 'var(--text-secondary)' }}>
+            El extracto también trae {pockets.movimientos.length} movimiento{pockets.movimientos.length !== 1 ? 's' : ''} de los pockets
+            {pockets.saldos.length ? ` (saldo de los pockets el ${pockets.saldos[pockets.saldos.length - 1].fecha.split('-').reverse().join('/')}: ${formatEUR(pockets.saldos[pockets.saldos.length - 1].saldo)})` : ''}.
+            Se importan en otra cuenta, que tiene su propio saldo.
+          </p>
+          {cuentas.some(c => c.id !== cuenta.id) ? (
+            <div>
+              <label htmlFor="imp-pockets" className="fm-label">Los pockets van a</label>
+              <select id="imp-pockets" className="fm-input" value={preguntaPockets.cuentaId} onChange={e => setPreguntaPockets({ ...preguntaPockets, cuentaId: e.target.value })}>
+                <option value="" disabled>Elige una cuenta</option>
+                {cuentas.filter(c => c.id !== cuenta.id).map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+              </select>
+            </div>
+          ) : <p>Crea antes en Cuentas una cuenta para los pockets (por ejemplo «Revolut Pockets»).</p>}
+        </div>
+      )}
 
       {!fichero && !error && (
         <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
