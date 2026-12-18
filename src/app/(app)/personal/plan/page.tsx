@@ -11,8 +11,8 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   const ver = verPlan((await searchParams).ver);
   return (
     <div>
-      {ver === 'reparto' && <PageHeader title="Plan" subtitle="Lo que apartas cada mes al cobrar, y dónde" />}
       <PlanTabs scope="personal" ver={ver} />
+      {ver === 'reparto' && <PageHeader title="Reparto por cuenta" subtitle="Lo que apartas cada mes al cobrar, y dónde" />}
       {ver === 'reparto' && <RepartoView scope="personal" />}
       {ver === 'previsto' && <PresupuestoClient />}
       {ver === 'recurrentes' && <RecurrentesClient scope="personal" />}

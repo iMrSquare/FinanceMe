@@ -14,8 +14,8 @@ export default async function PlanHogarPage({ searchParams }: { searchParams: Pr
   const editable = canEdit(session?.role ?? 'visor');
   return (
     <div>
-      {ver === 'reparto' && <PageHeader title="Plan" subtitle="Lo que se aparta cada mes, por cuenta" />}
       <PlanTabs scope="hogar" ver={ver} />
+      {ver === 'reparto' && <PageHeader title="Reparto por cuenta" subtitle="Lo que se aparta cada mes, por cuenta" />}
       {ver === 'reparto' && <RepartoView scope="hogar" canEdit={editable} />}
       {ver === 'previsto' && <PrevistoHogar />}
       {ver === 'recurrentes' && <RecurrentesClient scope="hogar" canEdit={editable} />}
