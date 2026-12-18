@@ -56,8 +56,8 @@ export const GRUPOS: Grupo[] = [
             titulo: 'El menú',
             lista: [
               'Arriba, lo de cada mes: **Resumen**, **Mes**, **Importar** y **Conciliar**.',
-              '**Configuración**: tus **Cuentas**, **Categorías y reglas**, y el **Plan**.',
-              '**Más**: **Ahorro**, **Estadísticas** y, en Hogar, **Suministros**.',
+              '**Ajustes**: tus **Cuentas**, **Categorías y reglas**, y el **Plan**.',
+              '**Módulos**: **Ahorro**, **Estadísticas** y, en Hogar, **Suministros**.',
               'Abajo, **Avisos**, **Configuración** (tu perfil y la aplicación) y esta **Ayuda**. El botón junto al logo contrae el menú y deja solo los iconos.',
               'En el móvil, la barra de abajo tiene Resumen, Mes, Importar, Conciliar y **Más**, donde está todo lo demás. El cambio entre Personal y Hogar está en el menú de tu avatar.',
             ],
@@ -73,7 +73,7 @@ export const GRUPOS: Grupo[] = [
           {
             parrafos: ['Sigue este orden: cada paso usa lo que preparaste en el anterior.'],
             pasos: [
-              '**Cuentas.** En Configuración › Cuentas crea cada cuenta con su saldo de un día, anterior a lo primero que vayas a importar. Marca la **principal** (donde cobras). Las cuentas donde guardas tus ahorros, del tipo **Ahorro**.',
+              '**Cuentas.** En Ajustes › Cuentas crea cada cuenta con su saldo de un día, anterior a lo primero que vayas a importar. Marca la **principal** (donde cobras). Las cuentas donde guardas tus ahorros, del tipo **Ahorro**.',
               '**Categorías.** En Categorías y reglas crea en qué gastas (súper, coche, ocio…).',
               '**Inicio de mes.** En Configuración › Inicio de mes elige si tu mes empieza un día fijo o **al cobrar la nómina**. Decide a qué mes va cada movimiento.',
               '**Plan.** Apunta lo que entra y sale cada mes sin falta (nómina, alquiler, suscripciones…) con su cuenta, y lo que apartas para ahorrar. En **Reparto por cuenta** ves cuánto mover a cada cuenta al cobrar.',
@@ -254,7 +254,7 @@ export const GRUPOS: Grupo[] = [
   },
   {
     id: 'ajustes',
-    titulo: 'Configuración',
+    titulo: 'Ajustes',
     temas: [
       {
         id: 'cuentas',
@@ -284,7 +284,7 @@ export const GRUPOS: Grupo[] = [
         bloques: [
           {
             parrafos: [
-              'Una cuenta de ahorro es una cuenta del tipo **Ahorro**: un pocket, un depósito o una cuenta remunerada. Las tienes todas en **Más › Ahorro**, con su saldo.',
+              'Una cuenta de ahorro es una cuenta del tipo **Ahorro**: un pocket, un depósito o una cuenta remunerada. Las tienes todas en **Módulos › Ahorro**, con su saldo.',
               'Puede tener un **objetivo** con importe y, si quieres, fecha. Con fecha, lo que toca aportar al mes aparece en el Plan.',
               'Aportar o retirar es una **transferencia** entre la principal (o la cuenta que elijas) y la de ahorro, así que no cuenta como gasto. Hazlo con **Aportar** y **Retirar** en la cuenta o en el bloque Ahorro del Mes; al importar, márcalo como transferencia a esa cuenta.',
               'Un gasto pagado desde una cuenta de ahorro necesita su **categoría**: si no la tiene, al conciliar te pregunta si era una retirada.',
@@ -328,8 +328,8 @@ export const GRUPOS: Grupo[] = [
     ],
   },
   {
-    id: 'mas',
-    titulo: 'Más',
+    id: 'modulos',
+    titulo: 'Módulos',
     temas: [
       {
         id: 'estadisticas',

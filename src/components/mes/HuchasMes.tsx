@@ -192,7 +192,7 @@ export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAporta
         <EmptyState icon={<PiggyIcon />} title={hayHuchas ? 'Este mes no has movido dinero de tu ahorro' : 'Aún no tienes cuentas de ahorro'}
           text={hayHuchas
             ? (puedeEditar ? 'Apunta lo que apartas en una cuenta de ahorro o lo que sacas de ella para cubrir un gasto.' : undefined)
-            : <>Crea tus cuentas de ahorro en <Link href={huchasHref} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Más › Ahorro</Link> para apuntar aquí lo que ahorras y lo que retiras.</>} />
+            : <>Crea tus cuentas de ahorro en <Link href={huchasHref} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Módulos › Ahorro</Link> para apuntar aquí lo que ahorras y lo que retiras.</>} />
       ) : (
         <>
           <table className="fm-table">

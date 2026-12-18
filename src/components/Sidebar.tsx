@@ -73,12 +73,12 @@ function gruposEscritorio(base: '/hogar' | '/personal'): { titulo: string | null
       { href: `${base}/importar`, label: 'Importar', icon: <UploadIcon className={ico} /> },
       { href: `${base}/conciliar`, label: 'Conciliar', icon: <CheckCircle2 aria-hidden="true" className={ico} /> },
     ] },
-    { titulo: 'Configuración', items: [
+    { titulo: 'Ajustes', items: [
       { href: `${base}/cuentas`, label: 'Cuentas', icon: <BankIcon className={ico} /> },
       { href: `${base}/gestion`, label: 'Categorías y reglas', icon: <TagsIcon className={ico} /> },
       { href: `${base}/plan`, label: 'Plan', icon: <ReceiptIcon className={ico} /> },
     ] },
-    { titulo: 'Más', items: [
+    { titulo: 'Módulos', items: [
       ...(base === '/hogar' ? [{ href: '/hogar/modulos/registros', label: 'Suministros', icon: <ClipboardIcon className={ico} /> }] : []),
       { href: `${base}/estadisticas`, label: 'Estadísticas', icon: <StatsIcon className={ico} /> },
       { href: `${base}/modulos/huchas`, label: 'Ahorro', icon: <PiggyIcon className={ico} /> },

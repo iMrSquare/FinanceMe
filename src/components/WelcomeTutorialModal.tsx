@@ -164,7 +164,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
     {
       titulo: 'Prepara la base',
       contenido: (
-        <PasoParte icon={<BankIcon />} donde="Menú › Configuración: Cuentas, Categorías y reglas, Plan">
+        <PasoParte icon={<BankIcon />} donde="Menú › Ajustes: Cuentas, Categorías y reglas, Plan">
           <p><strong>Cuentas</strong>: tus bancos, cada uno con su saldo de un día; la principal es donde cobras. Pasar dinero de una a otra es una transferencia, no un gasto. <strong>Categorías</strong>: en qué gastas (súper, coche, ocio…).</p>
           <p><strong>Plan</strong>: lo que entra y sale cada mes sin falta, y cuánto apartas. Te dice cuánto mover a cada cuenta al cobrar.</p>
         </PasoParte>
@@ -185,7 +185,7 @@ export default function WelcomeTutorialModal({ session, hogarDisponible, onClose
       contenido: (
         <PasoLista items={[
           { icon: <GridIcon />, nombre: 'Resumen', texto: 'cómo va el mes, tus cuentas y los próximos pagos.' },
-          { icon: <ModulesIcon />, nombre: 'Más', texto: 'Ahorro, Estadísticas y, en Hogar, Suministros.' },
+          { icon: <ModulesIcon />, nombre: 'Módulos', texto: 'Ahorro, Estadísticas y, en Hogar, Suministros.' },
           { icon: <BellIcon />, nombre: 'Avisos', texto: 'los próximos pagos, con notificaciones si las activas.' },
           { icon: <SettingsIcon />, nombre: 'Integraciones', texto: 'conecta Claude u otra IA para preguntarle o que apunte por ti.' },
         ]} />
