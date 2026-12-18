@@ -3,7 +3,7 @@ import Link from 'next/link';
 /** Pestañas que son enlaces (cada una, una página) */
 export default function Pestanas({ etiqueta, items }: { etiqueta: string; items: { href: string; label: string; activa: boolean }[] }) {
   return (
-    <nav aria-label={etiqueta} className="flex gap-1 mb-5 overflow-x-auto border-b" style={{ borderColor: 'var(--divider)' }}>
+    <nav aria-label={etiqueta} className="flex gap-1 mb-5 overflow-x-auto overflow-y-hidden border-b" style={{ borderColor: 'var(--divider)' }}>
       {items.map(p => (
         <Link key={p.href} href={p.href} aria-current={p.activa ? 'page' : undefined}
           className="px-3 min-h-11 inline-flex items-center whitespace-nowrap text-sm font-medium border-b-2 -mb-px"

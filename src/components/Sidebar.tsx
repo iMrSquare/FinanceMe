@@ -265,7 +265,9 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
     if (href === '/hogar') return pathname === '/hogar';
     if (href === '/personal') return pathname === '/personal';
     if (pathname.startsWith(href)) return true;
-    const [, base, seccion] = href.split('/');
+    const partes = href.split('/');
+    if (partes.length !== 3) return false;
+    const [, base, seccion] = partes;
     return (TAMBIEN_ACTIVA[seccion] ?? []).some(x => pathname.startsWith(`/${base}/${x}`));
   }
   const isActiveMobile = (href: string) => (pendingHref ? pendingHref === href : isActive(href));
