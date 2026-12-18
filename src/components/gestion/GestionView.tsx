@@ -177,7 +177,7 @@ function Etiqueta({ children, color }: { children: React.ReactNode; color?: stri
   );
 }
 
-function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
+function Categorias({ scope, canEdit, subtitulo }: { scope: Scope; canEdit: boolean; subtitulo: string }) {
   const r = rutas(scope);
   const toast = useToast();
   const [cats, setCats] = useState<Cat[] | null>(null);
@@ -273,19 +273,15 @@ function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
   if (sinGrupo.length) bloques.push({ key: 'sin', grupo: null, items: sinGrupo });
 
   return (
-    <section className="fm-card fm-section" aria-labelledby="gestion-categorias">
-      <div className="fm-section-head flex-wrap gap-2">
-        <h2 id="gestion-categorias" className="fm-section-title">
-          Categorías
-          {cats && <span className="text-sm font-normal" style={{ color: 'var(--text-muted)' }}>{cats.length}</span>}
-        </h2>
-        {canEdit && (
-          <span className="flex gap-2">
-            <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={nuevoGrupo}>Grupo</Button>
-            <Button size="sm" variant="add" icon={<Plus aria-hidden="true" />} onClick={() => nuevaCat(null)}>Categoría</Button>
-          </span>
-        )}
-      </div>
+    <>
+    <PageHeader title="Categorías" subtitle={subtitulo}
+      actions={canEdit ? (
+        <span className="flex gap-2">
+          <Button icon={<Plus aria-hidden="true" />} onClick={nuevoGrupo}>Grupo</Button>
+          <Button variant="add" icon={<Plus aria-hidden="true" />} onClick={() => nuevaCat(null)}>Categoría</Button>
+        </span>
+      ) : undefined} />
+    <section className="fm-card fm-section" aria-label="Categorías">
       {cats === null ? <SkeletonRows rows={5} /> : cats.length === 0 && grupos.length === 0 ? (
         <EmptyState title="Sin categorías" text="Crea categorías para clasificar tus gastos; los filtros y las estadísticas se basan en ellas."
           action={canEdit ? <Button variant="primary" icon={<Plus aria-hidden="true" />} onClick={() => nuevaCat(null)}>Nueva categoría</Button> : undefined} />
@@ -378,6 +374,7 @@ function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
       )}
       {borrarGrupo && <ConfirmDialog message={`¿Eliminar el grupo «${borrarGrupo.nombre}»? Sus categorías quedan sin grupo.`} onConfirm={() => eliminarGrupo(borrarGrupo)} onCancel={() => setBorrarGrupo(null)} />}
     </section>
+    </>
   );
 }
 
@@ -389,10 +386,9 @@ export default function GestionView({ scope, canEdit = true }: { scope: Scope; c
         Volver a Previsto
       </Link>
       {/* Los bancos son Cuentas, con su propia página */}
-      <PageHeader title="Categorías" subtitle={scope === 'personal'
+      <Categorias scope={scope} canEdit={canEdit} subtitulo={scope === 'personal'
         ? 'Clasifica tus gastos en grupos y categorías para seguirlos en el Mes, el Plan y las Estadísticas'
         : 'Clasifica los gastos de la casa en grupos y categorías para seguirlos en el Mes, el Plan y las Estadísticas'} />
-      <Categorias scope={scope} canEdit={canEdit} />
     </div>
   );
 }
