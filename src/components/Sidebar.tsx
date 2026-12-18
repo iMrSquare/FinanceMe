@@ -93,7 +93,7 @@ const navFor = (base: '/hogar' | '/personal'): NavItem[] => [
   { href: `${base}/mes`, label: 'Mes', icon: <CalendarIcon className={iconCls} /> },
   { href: `${base}/importar`, label: 'Importar', icon: <UploadIcon className={iconCls} /> },
   { href: `${base}/conciliar`, label: 'Conciliar', icon: <CheckCircle2 aria-hidden="true" className={iconCls} /> },
-  { href: `${base}/modulos`, label: 'Más', icon: <ModulesIcon className={iconCls} /> },
+  { href: `${base}/modulos`, label: 'Módulos', icon: <ModulesIcon className={iconCls} /> },
 ];
 /** Otras páginas que marcan como activa una entrada del menú */
 const TAMBIEN_ACTIVA: Record<string, string[]> = {

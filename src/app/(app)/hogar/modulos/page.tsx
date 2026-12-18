@@ -5,7 +5,7 @@ import { getPresupuestoMes } from '@/lib/presupuestoCategorias';
 import ModulosHub, { type Modulo } from '@/components/modulos/ModulosHub';
 import { BankIcon, BellIcon, ClipboardIcon, PieIcon, PiggyIcon, ReceiptIcon, RepeatIcon, TagsIcon } from '@/components/icons';
 
-export const metadata = { title: 'Hogar · Más' };
+export const metadata = { title: 'Hogar · Módulos' };
 
 const fmt = (n: number) => n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
 

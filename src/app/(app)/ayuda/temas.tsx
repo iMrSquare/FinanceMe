@@ -59,7 +59,7 @@ export const GRUPOS: Grupo[] = [
               '**Ajustes**: tus **Cuentas**, **Categorías y reglas**, y el **Plan**.',
               '**Módulos**: **Ahorro**, **Estadísticas** y, en Hogar, **Suministros**.',
               'Abajo, **Avisos**, **Configuración** (tu perfil y la aplicación) y esta **Ayuda**. El botón junto al logo contrae el menú y deja solo los iconos.',
-              'En el móvil, la barra de abajo tiene Resumen, Mes, Importar, Conciliar y **Más**, donde está todo lo demás. El cambio entre Personal y Hogar está en el menú de tu avatar.',
+              'En el móvil, la barra de abajo tiene Resumen, Mes, Importar, Conciliar y **Módulos**, donde está todo lo demás. El cambio entre Personal y Hogar está en el menú de tu avatar.',
             ],
           },
         ],
