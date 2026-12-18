@@ -1,122 +1,70 @@
-import { getAppSetting, setAppSetting, getFijos, getPersonalIngresosFijos, type Ambito } from './db';
+import { getDb, setAjusteAmbito, idAmbito, type Ambito } from './db';
 import type { MovimientoExtracto } from './extractos';
+import {
+  claveMesDeFecha, corteDelMes, esNomina, leerCortes, leerInicioMes, validarInicioMes, INICIO_POR_DEFECTO, type InicioMes,
+} from './modelo/mesDeFecha';
 
 /**
- * Cuándo empieza el mes al importar extractos. Por defecto, el día 1. Quien cobra a final de mes
- * puede hacer que empiece al cobrar un ingreso (la nómina): desde ese movimiento, todo va al mes siguiente.
- * Si ese mes no aparece el cobro, se usa el que se vio en el extracto de otra cuenta o el día de respaldo.
- * Solo afecta a la importación.
+ * Inicio de mes de cada ámbito (Configuración): «el día N» o «al cobrar la nómina, con día de respaldo».
+ * El cálculo está en `modelo/mesDeFecha.ts` y vale para todo: importación, alta a mano, IA y edición de fecha.
  */
 
-export interface InicioMes {
-  modo: 'natural' | 'ingreso';
-  /** Concepto del ingreso fijo del Previsto que marca el inicio del mes */
-  ingreso: string | null;
-  /** Día desde el que empieza el mes siguiente si no aparece el cobro */
-  respaldo: number;
+export type { InicioMes };
+export { INICIO_POR_DEFECTO, validarInicioMes };
+
+export function getInicioMes(a: Ambito): InicioMes {
+  return leerInicioMes(getDb(), idAmbito(a));
+}
+export function setInicioMes(a: Ambito, v: InicioMes): void {
+  setAjusteAmbito(a, 'inicio_mes', v);
 }
 
-export const INICIO_NATURAL: InicioMes = { modo: 'natural', ingreso: null, respaldo: 28 };
-/** El cobro se busca desde este día del mes */
-const DIA_DESDE = 20;
-
-const clave = (a: Ambito) => (a ? `inicio_mes:user:${a.userId}` : 'inicio_mes:hogar');
-const claveCortes = (a: Ambito) => `${clave(a)}:cortes`;
-
-/**
- * Los cobros ya vistos en un extracto (mes natural YYYY-MM → fecha del cobro): así el extracto de otra cuenta,
- * donde no entra la nómina, corta el mes el mismo día.
- */
+/** Los cobros de nómina ya vistos (mes natural YYYY-MM → fecha): así el extracto de otra cuenta corta el mes el mismo día */
 export function getCortes(a: Ambito): Record<string, string> {
-  try { return JSON.parse(getAppSetting(claveCortes(a)) ?? '{}') as Record<string, string>; } catch { return {}; }
+  return leerCortes(getDb(), idAmbito(a));
 }
 export function guardarCortes(a: Ambito, nuevos: Record<string, string>): void {
-  if (Object.keys(nuevos).length) setAppSetting(claveCortes(a), JSON.stringify({ ...getCortes(a), ...nuevos }));
+  if (Object.keys(nuevos).length) setAjusteAmbito(a, 'cortes', { ...getCortes(a), ...nuevos });
 }
 /** Olvida el cobro de un mes natural (YYYY-MM) */
 export function quitarCorte(a: Ambito, mes: string): void {
-  const c = getCortes(a);
+  const c = { ...getCortes(a) };
   delete c[mes];
-  setAppSetting(claveCortes(a), JSON.stringify(c));
+  setAjusteAmbito(a, 'cortes', c);
 }
 
-export function getInicioMes(a: Ambito): InicioMes {
-  try {
-    const v = JSON.parse(getAppSetting(clave(a)) ?? 'null') as Partial<InicioMes> | null;
-    if (!v) return INICIO_NATURAL;
-    return leerInicioMes(v) ?? INICIO_NATURAL;
-  } catch {
-    return INICIO_NATURAL;
-  }
+/** El mes (YYYY-MM) al que va un movimiento de ese ámbito con esa fecha */
+export function claveMes(a: Ambito, fecha: string): string {
+  return claveMesDeFecha(getDb(), idAmbito(a), fecha);
 }
 
-/** Valida lo que llega de la petición; null si no vale */
-export function leerInicioMes(v: Partial<InicioMes> | null | undefined): InicioMes | null {
-  if (!v) return null;
-  const respaldo = Number(v.respaldo ?? 28);
-  if (!Number.isInteger(respaldo) || respaldo < DIA_DESDE || respaldo > 31) return null;
-  if (v.modo === 'natural') return { modo: 'natural', ingreso: null, respaldo };
-  if (v.modo === 'ingreso' && typeof v.ingreso === 'string' && v.ingreso.trim()) return { modo: 'ingreso', ingreso: v.ingreso.trim().slice(0, 120), respaldo };
-  return null;
+/** Texto para la interfaz: «Empieza el día 1» / «Empieza al cobrar «Nomina» (o el día 28)» */
+export function describirInicioMes(v: InicioMes): string {
+  if (v.modo === 'dia') return v.dia === 1 ? 'El mes natural, del día 1 al último' : `Empieza el día ${v.dia}`;
+  return `Empieza al cobrar «${v.concepto}» (si no llega, el día ${v.respaldo})`;
 }
-
-export function setInicioMes(a: Ambito, v: InicioMes): void {
-  setAppSetting(clave(a), JSON.stringify(v));
-}
-
-/** Los ingresos fijos del Previsto, para elegir cuál marca el inicio del mes */
-export function ingresosFijos(a: Ambito): { concepto: string; importe: number }[] {
-  return a
-    ? getPersonalIngresosFijos(a.userId).map(i => ({ concepto: i.concepto, importe: i.importe }))
-    : getFijos('ingreso').map(f => ({ concepto: f.gasto, importe: f.importe }));
-}
-
-const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const palabras = (s: string) => new Set(norm(s).replace(/[^a-z]+/g, ' ').split(' ').filter(w => w.length >= 4));
-const VACIAS = new Set(['transferencia', 'recibida', 'abono', 'ingreso', 'pago']);
-
-const siguiente = (clave: string) => {
-  const [y, m] = clave.split('-').map(Number);
-  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
-};
-const ultimoDia = (clave: string) => {
-  const [y, m] = clave.split('-').map(Number);
-  return new Date(y, m, 0).getDate();
-};
 
 /**
- * El mes (YYYY-MM) al que va cada movimiento, y la fecha en que empieza cada mes que no empieza el día 1.
- * El cobro es la entrada a partir del día 20 que más se parece al ingreso: por el concepto o por un importe
- * que no se aleja más de un 35 % del previsto.
+ * El mes (YYYY-MM) al que va cada movimiento de un extracto, y la fecha en que empieza cada mes que no empieza el día 1.
+ * Los cobros de nómina que aparecen en el extracto cortan el mes aunque aún no estén apuntados, y se guardan
+ * para los extractos de otras cuentas.
  */
 export function asignarMeses(a: Ambito, movs: MovimientoExtracto[], cfg: InicioMes = getInicioMes(a)): { claves: string[]; inicios: Record<string, string> } {
-  const natural = movs.map(m => m.fecha.slice(0, 7));
-  const fijo = cfg.modo === 'ingreso' ? ingresosFijos(a).find(i => norm(i.concepto) === norm(cfg.ingreso ?? '')) : null;
-  if (cfg.modo !== 'ingreso' || !fijo) return { claves: natural, inicios: {} };
-
-  const clavesFijo = [...palabras(fijo.concepto)].filter(w => !VACIAS.has(w));
-  const puntuacion = (m: MovimientoExtracto) => {
-    if (m.importe <= 0 || Number(m.fecha.slice(8, 10)) < DIA_DESDE) return 0;
-    const p = palabras(`${m.concepto} ${m.detalle}`);
-    const porConcepto = clavesFijo.some(w => p.has(w));
-    const porImporte = fijo.importe > 0 && Math.abs(m.importe - fijo.importe) <= fijo.importe * 0.35;
-    return (porConcepto ? 2 : 0) + (porImporte ? 1 : 0);
-  };
-
-  // El día en que empieza el mes siguiente a cada mes natural del extracto: el cobro, el que ya se vio
-  // en el extracto de otra cuenta o, si no, el día de respaldo
-  const corte = new Map<string, string>();
-  const vistos = getCortes(a);
-  const encontrados: Record<string, string> = {};
-  for (const c of new Set(natural)) {
-    const candidatos = movs.filter(m => m.fecha.startsWith(c)).map(m => ({ m, s: puntuacion(m) })).filter(x => x.s > 0)
-      .sort((x, y) => y.s - x.s || x.m.fecha.localeCompare(y.m.fecha));
-    const dia = Math.min(cfg.respaldo, ultimoDia(c));
-    if (candidatos[0]) encontrados[c] = candidatos[0].m.fecha;
-    corte.set(c, candidatos[0]?.m.fecha ?? vistos[c] ?? `${c}-${String(dia).padStart(2, '0')}`);
+  const db = getDb();
+  const amb = idAmbito(a);
+  const vistos: Record<string, string> = {};
+  for (const m of [...movs].sort((x, y) => x.fecha.localeCompare(y.fecha))) {
+    const natural = m.fecha.slice(0, 7);
+    if (!vistos[natural] && esNomina(cfg, `${m.concepto} ${m.detalle}`, m.fecha, m.importe)) vistos[natural] = m.fecha.slice(0, 10);
   }
-  guardarCortes(a, encontrados);
+  guardarCortes(a, vistos);
   const inicios: Record<string, string> = {};
-  for (const [c, f] of corte) inicios[siguiente(c)] = f;
-  return { claves: movs.map((m, i) => (m.fecha >= corte.get(natural[i])! ? siguiente(natural[i]) : natural[i])), inicios };
+  for (const natural of new Set(movs.map(m => m.fecha.slice(0, 7)))) {
+    const corte = corteDelMes(db, amb, natural, cfg, vistos);
+    if (corte) {
+      const [y, mm] = natural.split('-').map(Number);
+      inicios[mm === 12 ? `${y + 1}-01` : `${y}-${String(mm + 1).padStart(2, '0')}`] = corte;
+    }
+  }
+  return { claves: movs.map(m => claveMesDeFecha(db, amb, m.fecha, cfg, vistos)), inicios };
 }

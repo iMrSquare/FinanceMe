@@ -3,13 +3,14 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { type ModoAhorro } from './ahorro';
-import { lineasRecurrentesMes, REGISTRO_LABEL, type RegistroTipo } from './recurrentes';
+import { REGISTRO_LABEL, type RegistroTipo } from './recurrentes';
 import { sugerirIcono } from './categoryIcons';
 import type { SessionUser } from './auth-edge';
 import { modeloUnicoMigrado } from './modelo/esquema';
 import { migrarAlArrancar, migracionesModeloUnico } from './migraciones/arranque';
 import { convertirGastosAhorro, convertirGastosAhorroPersonal, pasarFijosConVencimientoARecurrentesLegado } from './migraciones/ahorroLegado';
 import { cuentasDeAmbito, movimientosPorCuenta, saldosDeAmbito, totalesPorMes } from './modelo/saldos';
+import { claveMesDeFecha } from './modelo/mesDeFecha';
 
 // FINANCEME_DB_PATH permite usar otra base de datos (los tests usan una temporal)
 const DB_PATH = process.env.FINANCEME_DB_PATH || path.join(process.cwd(), 'data', 'financeme.db');
@@ -1218,14 +1219,39 @@ function cuentaPorNombre(ambitoId: number, nombre: string | null | undefined): n
   return r?.id ?? null;
 }
 /** Categoría del ámbito por nombre; si no existe, se crea para no perder lo escrito */
-function categoriaPorNombre(ambitoId: number, nombre: string | null | undefined): number | null {
-  if (!nombre?.trim()) return null;
+/** Una categoría que no existe: las categorías solo se crean en Categorías (Ajustes) */
+export class CategoriaDesconocidaError extends Error {
+  constructor(public nombre: string, public validas: string[], prefijo = `La categoría «${nombre}» no existe`) {
+    super(`${prefijo}. Categorías: ${validas.join(', ') || 'ninguna'}`);
+    this.name = 'CategoriaDesconocidaError';
+  }
+}
+
+/** Nombres de las categorías del ámbito (sin las ocultas) */
+export function nombresCategorias(ambitoId: number): string[] {
+  return (getDb().prepare('SELECT nombre FROM categorias WHERE ambito_id = ? AND oculta = 0 ORDER BY nombre').all(ambitoId) as { nombre: string }[]).map(c => c.nombre);
+}
+
+/** Id de la categoría por su nombre (sin distinguir mayúsculas), o undefined si no existe */
+function buscarCategoria(ambitoId: number, nombre: string): number | undefined {
   const db = getDb();
   const r = (db.prepare('SELECT id FROM categorias WHERE ambito_id = ? AND nombre = ?').get(ambitoId, nombre.trim())
     ?? db.prepare('SELECT id FROM categorias WHERE ambito_id = ? AND lower(nombre) = lower(?)').get(ambitoId, nombre.trim())) as { id: number } | undefined;
-  if (r) return r.id;
-  return Number(db.prepare('INSERT INTO categorias (ambito_id, nombre, color, icono) VALUES (?, ?, ?, ?)')
-    .run(ambitoId, nombre.trim(), '#94a3b8', sugerirIcono(nombre.trim())).lastInsertRowid);
+  return r?.id;
+}
+
+/** Id de la categoría por su nombre; si no existe, CategoriaDesconocidaError con las válidas (no se crea) */
+function categoriaPorNombre(ambitoId: number, nombre: string | null | undefined): number | null {
+  if (!nombre?.trim()) return null;
+  const id = buscarCategoria(ambitoId, nombre);
+  if (id == null) throw new CategoriaDesconocidaError(nombre.trim(), nombresCategorias(ambitoId));
+  return id;
+}
+
+/** Las categorías del sistema (Luz, Agua) que usan los registros: esas sí se crean si faltan */
+function categoriaSistema(ambitoId: number, nombre: string): number {
+  return buscarCategoria(ambitoId, nombre) ?? Number(getDb().prepare('INSERT INTO categorias (ambito_id, nombre, color, icono) VALUES (?, ?, ?, ?)')
+    .run(ambitoId, nombre, '#94a3b8', sugerirIcono(nombre)).lastInsertRowid);
 }
 
 // ── Movimientos (gastos, ingresos y traspasos de los dos ámbitos) ─────────────
@@ -1235,26 +1261,63 @@ export interface DatosMovimiento {
   fecha?: string | null; cuenta_id?: number | null; contracuenta_id?: number | null; categoria_id?: number | null;
   miembro_id?: number | null; realizado?: boolean | number; comentario?: string | null; origen?: string;
   registro_tipo?: string | null; registro_id?: number | null; importe_previsto?: number | null;
-  enlace_id?: number | null; enlace_tipo?: string | null; huella?: string | null;
+  enlace_id?: number | null; enlace_tipo?: string | null; huella?: string | null; huella_contra?: string | null;
+  /** No es una columna: deja escribir en un mes bloqueado (desde la página de una hucha, tras avisar) */
+  permitir_bloqueado?: boolean;
 }
 
+/** Escribir en un mes bloqueado: las rutas lo devuelven como 409 */
+export class MesBloqueadoError extends Error {
+  constructor(public anio: number, public mes: number) { super(`${getNombreMes(mes, anio)} está bloqueado`); }
+}
+
+/**
+ * El mes del ámbito al que va un movimiento con esa fecha según su inicio de mes (se crea vacío si falta).
+ * Un mes pasado creado así nace desbloqueado, como al crearlo a mano.
+ */
+export function mesDeFechaAmbito(ambitoId: number, fecha: string): { id: number; anio: number; mes: number; bloqueado: boolean } {
+  const db = getDb();
+  const [anio, mes] = claveMesDeFecha(db, ambitoId, fecha).split('-').map(Number);
+  db.prepare('INSERT OR IGNORE INTO meses (ambito_id, anio, mes, autobloqueado) VALUES (?, ?, ?, ?)').run(ambitoId, anio, mes, esMesVencido(mes, anio) ? 1 : 0);
+  const m = autoLockMes(db, db.prepare(`${SELECT_MES} WHERE ambito_id = ? AND anio = ? AND mes = ?`).get(ambitoId, anio, mes) as MesFila);
+  return { id: m.id, anio, mes, bloqueado: !!m.bloqueado };
+}
+
+/** El mes que toca por la fecha; si está bloqueado (y no se permite), MesBloqueadoError */
+function mesPorFecha(ambitoId: number, fecha: string, permitirBloqueado = false): number {
+  const m = mesDeFechaAmbito(ambitoId, fecha);
+  if (m.bloqueado && !permitirBloqueado) throw new MesBloqueadoError(m.anio, m.mes);
+  return m.id;
+}
+
+/**
+ * Inserta un movimiento. Si tiene fecha, su mes sale de ella (el `mes_id` dado solo vale para lo que no tiene fecha).
+ * Lanza MesBloqueadoError si ese mes está bloqueado.
+ */
 export function insertarMovimiento(ambitoId: number, d: DatosMovimiento): number {
+  if (d.fecha) d = { ...d, mes_id: mesPorFecha(ambitoId, d.fecha, d.permitir_bloqueado) };
   return Number(getDb().prepare(`INSERT INTO movimientos (ambito_id, mes_id, tipo, cuenta_id, contracuenta_id, fecha, importe, concepto, categoria_id,
-      miembro_id, realizado, comentario, origen, registro_tipo, registro_id, importe_previsto, enlace_id, enlace_tipo, huella)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      miembro_id, realizado, comentario, origen, registro_tipo, registro_id, importe_previsto, enlace_id, enlace_tipo, huella, huella_contra)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     ambitoId, d.mes_id, d.tipo, d.cuenta_id ?? null, d.contracuenta_id ?? null, d.fecha || null, d.importe, d.concepto ?? '', d.categoria_id ?? null,
     d.miembro_id ?? null, d.realizado === undefined ? 1 : d.realizado ? 1 : 0, d.comentario ?? null, d.origen ?? 'manual',
-    d.registro_tipo ?? null, d.registro_id ?? null, d.importe_previsto ?? null, d.enlace_id ?? null, d.enlace_tipo ?? null, d.huella ?? null,
+    d.registro_tipo ?? null, d.registro_id ?? null, d.importe_previsto ?? null, d.enlace_id ?? null, d.enlace_tipo ?? null, d.huella ?? null, d.huella_contra ?? null,
   ).lastInsertRowid);
 }
 
-/** Cambia las columnas dadas de un movimiento del ámbito; devuelve si existía. Lo que comparten los enlazados cambia también en ellos */
+/**
+ * Cambia las columnas dadas de un movimiento del ámbito; devuelve si existía. Lo que comparten los enlazados cambia también en ellos.
+ * Si cambia la fecha, el movimiento pasa al mes que le toca (MesBloqueadoError si está bloqueado).
+ */
 export function actualizarMovimiento(ambitoId: number, id: number, d: Partial<DatosMovimiento>): boolean {
+  const { permitir_bloqueado, ...resto } = d;
+  d = resto;
+  if (d.fecha) d = { ...d, mes_id: mesPorFecha(ambitoId, d.fecha, permitir_bloqueado) };
   const cols = Object.entries(d).filter(([, v]) => v !== undefined)
     .map(([k, v]) => [k, typeof v === 'boolean' ? (v ? 1 : 0) : v] as const);
   if (!cols.length) return !!getDb().prepare('SELECT 1 FROM movimientos WHERE id = ? AND ambito_id = ?').get(id, ambitoId);
   const permitidas = new Set(['mes_id', 'tipo', 'concepto', 'importe', 'fecha', 'cuenta_id', 'contracuenta_id', 'categoria_id', 'miembro_id', 'realizado',
-    'comentario', 'origen', 'registro_tipo', 'registro_id', 'importe_previsto', 'enlace_id', 'enlace_tipo', 'huella']);
+    'comentario', 'origen', 'registro_tipo', 'registro_id', 'importe_previsto', 'enlace_id', 'enlace_tipo', 'huella', 'huella_contra']);
   const validas = cols.filter(([k]) => permitidas.has(k));
   const db = getDb();
   return db.transaction(() => {
@@ -1315,22 +1378,28 @@ function propagarEnlace(id: number, cambios: Record<string, unknown>): void {
     const o = db.prepare('SELECT ambito_id, tipo FROM movimientos WHERE id = ?').get(otro) as { ambito_id: number; tipo: string };
     const set: Record<string, unknown> = {};
     for (const k of ['importe', 'fecha', 'realizado'] as const) if (k in cambios) set[k] = cambios[k];
-    if ('mes_id' in cambios) set.mes_id = mesEquivalente(o.ambito_id, Number(cambios.mes_id));
+    // Cada gemelo va al mes que le toca por su fecha en su ámbito
+    if (typeof cambios.fecha === 'string' && cambios.fecha) set.mes_id = mesPorFecha(o.ambito_id, cambios.fecha);
+    else if ('mes_id' in cambios) set.mes_id = mesEquivalente(o.ambito_id, Number(cambios.mes_id));
     // El gasto del Hogar pagado por mí lleva el concepto y la categoría del de Personal
     if (otro !== g.raiz && o.tipo === 'gasto' && id === g.raiz) {
       if ('concepto' in cambios) set.concepto = cambios.concepto;
-      if ('categoria_id' in cambios) set.categoria_id = categoriaEquivalente(o.ambito_id, cambios.categoria_id as number | null);
+      // Si el Hogar no tiene esa categoría, el gasto del Hogar conserva la suya
+      if ('categoria_id' in cambios) {
+        const eq = categoriaEquivalente(o.ambito_id, cambios.categoria_id as number | null);
+        if (eq !== undefined) set.categoria_id = eq;
+      }
     }
     const ks = Object.keys(set);
     if (ks.length) db.prepare(`UPDATE movimientos SET ${ks.map(k => `${k} = ?`).join(', ')} WHERE id = ?`).run(...ks.map(k => set[k] as never), otro);
   }
 }
 
-/** La categoría con el mismo nombre en otro ámbito (se crea si no existe) */
-function categoriaEquivalente(ambitoId: number, categoriaId: number | null): number | null {
+/** La categoría con el mismo nombre en otro ámbito; undefined si allí no existe (no se crea) */
+function categoriaEquivalente(ambitoId: number, categoriaId: number | null): number | null | undefined {
   if (categoriaId == null) return null;
   const c = getDb().prepare('SELECT nombre FROM categorias WHERE id = ?').get(categoriaId) as { nombre: string } | undefined;
-  return c ? categoriaPorNombre(ambitoId, c.nombre) : null;
+  return c ? buscarCategoria(ambitoId, c.nombre) : null;
 }
 
 /** Mensaje de error si algún movimiento enlazado con este está en un mes bloqueado (con mesNuevo: o si lo estaría el mes al que pasa) */
@@ -1365,7 +1434,9 @@ export function miembroQueEnlaza(userId: number): Miembro | string {
  * Enlaza un gasto de Personal con el Hogar (o lo vuelve a enlazar con otro tipo): crea sus gemelos en el mes del Hogar con el mismo año y número.
  * Devuelve un mensaje de error, o null si se ha hecho.
  */
-export function enlazarConHogar(userId: number, personalId: number, tipo: TipoEnlace): string | null {
+export function enlazarConHogar(userId: number, personalId: number, tipo: TipoEnlace,
+  /** Pagado por mí: la categoría del Hogar, si no se quiere (o no existe allí) la del mismo nombre */
+  categoriaHogar?: string | null): string | null {
   const miembro = miembroQueEnlaza(userId);
   if (typeof miembro === 'string') return miembro;
   const db = getDb();
@@ -1376,6 +1447,21 @@ export function enlazarConHogar(userId: number, personalId: number, tipo: TipoEn
   const hogar = idAmbito(HOGAR);
   const mesHogar = mesEquivalente(hogar, p.mes_id);
   if (isMesBloqueado(mesHogar, HOGAR)) return `${getNombreMes(p.mes, p.anio)} está bloqueado en el Hogar`;
+  let catHogar: number | null = null;
+  if (tipo === 'pagado_por_mi') {
+    if (categoriaHogar?.trim()) {
+      const id = buscarCategoria(hogar, categoriaHogar);
+      if (id == null) return new CategoriaDesconocidaError(categoriaHogar.trim(), nombresCategorias(hogar), `El Hogar no tiene la categoría «${categoriaHogar.trim()}»`).message;
+      catHogar = id;
+    } else {
+      const eq = categoriaEquivalente(hogar, p.categoria_id ?? null);
+      if (eq === undefined) {
+        const nombre = (db.prepare('SELECT nombre FROM categorias WHERE id = ?').get(p.categoria_id) as { nombre: string }).nombre;
+        return new CategoriaDesconocidaError(nombre, nombresCategorias(hogar), `El Hogar no tiene la categoría «${nombre}»: elige una del Hogar`).message;
+      }
+      catHogar = eq;
+    }
+  }
   return db.transaction(() => {
     const g = grupoEnlace(personalId);
     if (g) for (const x of g.gemelos) db.prepare('DELETE FROM movimientos WHERE id = ?').run(x);
@@ -1388,7 +1474,7 @@ export function enlazarConHogar(userId: number, personalId: number, tipo: TipoEn
       primero = aportacion(getCuentaPrincipal(HOGAR)?.id ?? null);
     } else {
       // Pagado por mí: el gasto es del Hogar, pero el dinero no sale de ninguna de sus cuentas (y la aportación tampoco entra en ellas)
-      primero = insertarMovimiento(hogar, { ...comun, tipo: 'gasto', concepto: p.concepto, categoria_id: categoriaEquivalente(hogar, p.categoria_id ?? null), cuenta_id: null });
+      primero = insertarMovimiento(hogar, { ...comun, tipo: 'gasto', concepto: p.concepto, categoria_id: catHogar, cuenta_id: null });
       aportacion(null);
     }
     db.prepare('UPDATE movimientos SET enlace_id = ?, enlace_tipo = ? WHERE id = ?').run(primero, tipo, personalId);
@@ -1445,13 +1531,16 @@ export function getMes(mes: number, anio: number): Mes | undefined {
   const m = mesDe(HOGAR, mes, anio);
   return m ? conNombre(m) : undefined;
 }
+/** El mes del Hogar; si no existe lo crea vacío (solo entran los Registros de luz y agua ya apuntados con cobro en él) */
 export function getOrCreateMes(mes: number, anio: number): Mes {
+  const nuevo = !getMes(mes, anio);
   idMes(HOGAR, mes, anio);
+  if (nuevo) vincularRegistrosPendientesMes(mes, anio);
   return getMes(mes, anio)!;
 }
 export function setMesBloqueado(mesId: number, bloqueado: boolean): void {
-  // Desbloquear a mano reabre el cierre: al volver a bloquearlo se decide otra vez con lo que quede
-  getDb().prepare(`UPDATE meses SET bloqueado = ?, autobloqueado = 1${bloqueado ? '' : ', cierre = 0'} WHERE id = ?`).run(bloqueado ? 1 : 0, mesId);
+  // Desbloquear a mano reabre el cierre y borra la conciliación guardada: hay que volver a conciliarlo
+  getDb().prepare(`UPDATE meses SET bloqueado = ?, autobloqueado = 1${bloqueado ? '' : ', cierre = 0, conciliacion = NULL'} WHERE id = ?`).run(bloqueado ? 1 : 0, mesId);
 }
 
 // ── Cierre del mes y «Saldo del mes anterior» (Hogar y Personal) ─────────────
@@ -1490,64 +1579,6 @@ export function getCuentaMeses(a: Ambito = HOGAR): Map<number, CuentaMes> {
     prev = { ...c, clave };
   }
   return out;
-}
-
-/**
- * Mes anterior bloqueado sin decidir qué hacer con lo que quedó en cuenta.
- * Si no quedó nada, se da por cerrado sin preguntar.
- */
-export function getCierrePendiente(mes: number, anio: number, a: Ambito = HOGAR): CuentaMes | null {
-  const clave = claveMes(mes, anio) - 1;
-  const prev = [...getCuentaMeses(a).values()].find(c => claveMes(c.mes, c.anio) === clave);
-  if (!prev || !prev.aplica || prev.cerrado || !prev.bloqueado) return null;
-  if (Math.abs(prev.queda) < 0.005) {
-    getDb().prepare('UPDATE meses SET cierre = 1 WHERE id = ?').run(prev.mes_id);
-    return null;
-  }
-  return prev;
-}
-
-/**
- * Cierra el mes: opcionalmente reparte el sobrante entre una o varias huchas (o retira de
- * ellas para cubrir el déficit) y lo que quede pasa al mes siguiente. También lo bloquea.
- */
-export function cerrarMes(mesId: number, repartos: { hucha_id: number; importe: number }[], a: Ambito = HOGAR): { ok: true } | { error: string } {
-  const db = getDb();
-  return db.transaction(() => {
-    const c = getCuentaMeses(a).get(mesId);
-    if (!c) return { error: 'Mes no encontrado' };
-    if (repartos.length) {
-      if (Math.abs(c.queda) < 0.005) return { error: 'No queda nada en cuenta' };
-      const vistos = new Set<number>();
-      const lineas: { h: Hucha; importe: number }[] = [];
-      for (const r of repartos) {
-        const h = getHucha(r.hucha_id, a);
-        if (!h) return { error: 'Hucha no encontrada' };
-        if (vistos.has(h.id)) return { error: `«${h.nombre}» está repetida` };
-        vistos.add(h.id);
-        const importe = Math.round(r.importe * 100) / 100;
-        if (!(importe > 0)) return { error: 'Cada importe debe ser mayor que 0' };
-        if (c.queda < 0 && importe > h.saldo + 0.005) return { error: `«${h.nombre}» solo tiene ${h.saldo.toFixed(2).replace('.', ',')} €` };
-        lineas.push({ h, importe });
-      }
-      const suma = lineas.reduce((t, l) => t + l.importe, 0);
-      if (c.queda > 0 && suma > c.queda + 0.005) return { error: `Solo quedan ${c.queda.toFixed(2).replace('.', ',')} € en cuenta` };
-      if (c.queda < 0 && suma > -c.queda + 0.005) return { error: 'No hace falta retirar más que el déficit' };
-      const { mes: mesHoy, anio: anioHoy } = getMesActual();
-      const esActual = c.mes === mesHoy && c.anio === anioHoy;
-      const ultimo = new Date(c.anio, c.mes, 0).getDate();
-      const dia = esActual ? new Date().getDate() : ultimo;
-      const fecha = `${c.anio}-${String(c.mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
-      for (const { h, importe } of lineas) {
-        createMovimiento(mesId, {
-          hucha_id: h.id, fecha, importe: c.queda > 0 ? importe : -importe,
-          comentario: c.queda > 0 ? 'Sobrante del mes' : 'Para cubrir el déficit del mes',
-        }, a);
-      }
-    }
-    db.prepare('UPDATE meses SET cierre = 1, bloqueado = 1, autobloqueado = 1 WHERE id = ?').run(mesId);
-    return { ok: true as const };
-  })();
 }
 
 export function isMesBloqueado(mesId: number, a: Ambito = HOGAR): boolean {
@@ -1720,51 +1751,6 @@ export function deleteMes(mesId: number): void {
     db.prepare('DELETE FROM movimientos WHERE mes_id = ? AND ambito_id = ?').run(mesId, idAmbito(HOGAR));
     db.prepare('DELETE FROM meses WHERE id = ? AND ambito_id = ?').run(mesId, idAmbito(HOGAR));
   })();
-}
-
-/** Vacía el mes de Hogar para rehacerlo con el Previsto. Los traspasos hechos se conservan; los previstos sin hacer, no */
-export function clearMesData(mesId: number) {
-  getDb().prepare("DELETE FROM movimientos WHERE mes_id = ? AND ambito_id = ? AND (tipo != 'traspaso' OR realizado = 0)").run(mesId, idAmbito(HOGAR));
-}
-
-export function applyFijosToMes(mesId: number, mes: number, anio: number) {
-  const amb = idAmbito(HOGAR);
-  borrarFijosVencidos(amb);
-  const isVencido = (fin: string | null): boolean => {
-    if (!fin) return false;
-    const [vAnio, vMes] = fin.split('T')[0].split('-').map(Number);
-    return vAnio < anio || (vAnio === anio && vMes < mes);
-  };
-  const cobroFecha = (cobro: string | null): string | null => {
-    if (!cobro) return null;
-    const day = Math.min(parseInt(cobro), new Date(anio, mes, 0).getDate());
-    return `${anio}-${String(mes).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-  };
-  // Línea prevista que completará un Registro: guarda la estimación en importe_previsto
-  const gasto = (l: { concepto: string; fecha: string | null; categoria: string | null; banco: string | null; importe: number; comentario: string | null }, reg: string | null) =>
-    createGasto(mesId, { gasto: l.concepto, fecha: l.fecha, categoria: l.categoria, banco: l.banco, importe: l.importe, comentario: l.comentario,
-      registro_tipo: reg, importe_previsto: reg ? l.importe : null, origen: 'previsto' });
-
-  for (const f of getFijos('gasto')) {
-    if (isVencido(f.vencimiento)) continue;
-    gasto({ concepto: f.gasto, fecha: cobroFecha(f.cobro), categoria: f.categoria, banco: f.banco, importe: f.importe, comentario: f.comentario },
-      f.registro_tipo ?? registroDeCategoria(f.categoria));
-  }
-  for (const f of getFijos('ingreso')) {
-    if (isVencido(f.vencimiento)) continue;
-    createIngreso(mesId, { inquilino: f.gasto, aportacion: f.importe, comentario: f.comentario, banco: f.banco, fecha: cobroFecha(f.cobro), origen: 'previsto' });
-  }
-
-  const recurrentesCfg = getPresupuestoAutoConfigsHogar().find(c => c.tipo === 'recurrentes') ?? { banco: null, categoria: null };
-  for (const l of lineasRecurrentesMes(getHogarRecurrentes(), recurrentesCfg, anio, mes)) {
-    gasto(l, l.registro_tipo ?? registroDeCategoria(l.categoria));
-  }
-
-  // El ahorro no es un gasto: lo previsto entra como aportación pendiente a cada hucha
-  insertarAhorroPrevistoMes(mesId, HOGAR);
-
-  // Registros ya apuntados con cobro en este mes: completan sus líneas (o crean la suya)
-  vincularRegistrosPendientesMes(mes, anio);
 }
 
 export interface MesBalance {
@@ -2058,7 +2044,7 @@ export function sincronizarRegistro(tipo: RegistroTipo, registroId: number): Est
 
     const amb = idAmbito(HOGAR);
     const catSistema = categoriaDeRegistro(tipo);
-    const catSistemaId = catSistema ? categoriaPorNombre(amb, catSistema) : null;
+    const catSistemaId = catSistema ? categoriaSistema(amb, catSistema) : null;
     let gastoId = 0;
     let creado = false;
     const bloqueado = enMesDesbloqueado(mesObj.id, () => {
@@ -2368,6 +2354,52 @@ export function updateCategoria(a: Ambito, id: number, nombre: string, color: st
   return ok;
 }
 /** Lo apuntado con ella queda sin categoría; las del sistema (Luz, Agua) no se borran */
+export interface ResultadoFusion { movimientos: number; presupuestos: number; reglas: number; plan: number }
+
+/**
+ * Fusiona una categoría con otra del mismo ámbito: sus movimientos, presupuestos (sumando si coinciden mes y año),
+ * reglas y Previsto pasan a la otra, y se borra. Todo o nada, comprobando que no se pierde ningún importe.
+ */
+export function fusionarCategoria(a: Ambito, origenId: number, destinoId: number): ResultadoFusion | string {
+  const db = getDb();
+  const amb = idAmbito(a);
+  if (origenId === destinoId) return 'Elige otra categoría';
+  const cat = (id: number) => db.prepare('SELECT id, nombre, sistema FROM categorias WHERE id = ? AND ambito_id = ?').get(id, amb) as { id: number; nombre: string; sistema: string | null } | undefined;
+  const origen = cat(origenId), destino = cat(destinoId);
+  if (!origen || !destino) return 'Categoría no encontrada';
+  if (origen.sistema) return `«${origen.nombre}» es del sistema: no se puede fusionar`;
+  const totales = () => ({
+    mov: db.prepare('SELECT COUNT(*) AS n, ROUND(COALESCE(SUM(importe), 0), 2) AS s FROM movimientos WHERE ambito_id = ? AND categoria_id IN (?, ?)').get(amb, origenId, destinoId),
+    pre: (db.prepare('SELECT ROUND(COALESCE(SUM(importe), 0), 2) AS s FROM presupuestos WHERE ambito_id = ? AND categoria_id IN (?, ?)').get(amb, origenId, destinoId) as { s: number }).s,
+  });
+  try {
+    return db.transaction(() => {
+      const antes = totales();
+      const r: ResultadoFusion = {
+        movimientos: db.prepare('UPDATE movimientos SET categoria_id = ? WHERE ambito_id = ? AND categoria_id = ?').run(destinoId, amb, origenId).changes,
+        presupuestos: 0,
+        reglas: db.prepare('UPDATE reglas SET categoria_id = ? WHERE ambito_id = ? AND categoria_id = ?').run(destinoId, amb, origenId).changes,
+        plan: db.prepare('UPDATE plan SET categoria_id = ? WHERE ambito_id = ? AND categoria_id = ?').run(destinoId, amb, origenId).changes,
+      };
+      db.prepare('UPDATE plan_auto SET categoria_id = ? WHERE ambito_id = ? AND categoria_id = ?').run(destinoId, amb, origenId);
+      for (const p of db.prepare('SELECT id, anio, mes, importe FROM presupuestos WHERE ambito_id = ? AND categoria_id = ?').all(amb, origenId) as { id: number; anio: number; mes: number; importe: number | null }[]) {
+        const ya = db.prepare('SELECT id, importe FROM presupuestos WHERE ambito_id = ? AND anio = ? AND mes = ? AND categoria_id = ?').get(amb, p.anio, p.mes, destinoId) as { id: number; importe: number | null } | undefined;
+        if (ya) {
+          if (p.importe != null) db.prepare('UPDATE presupuestos SET importe = ? WHERE id = ?').run(Math.round(((ya.importe ?? 0) + p.importe) * 100) / 100, ya.id);
+          db.prepare('DELETE FROM presupuestos WHERE id = ?').run(p.id);
+        } else db.prepare('UPDATE presupuestos SET categoria_id = ? WHERE id = ?').run(destinoId, p.id);
+        r.presupuestos++;
+      }
+      db.prepare('DELETE FROM categorias WHERE id = ? AND ambito_id = ?').run(origenId, amb);
+      const despues = totales();
+      if (JSON.stringify(antes) !== JSON.stringify(despues)) throw new Error('Los totales no cuadran después de fusionar: no se ha cambiado nada');
+      return r;
+    })();
+  } catch (e) {
+    return e instanceof Error ? e.message : 'No se pudo fusionar';
+  }
+}
+
 export function deleteCategoria(a: Ambito, id: number): boolean {
   return getDb().prepare('DELETE FROM categorias WHERE id = ? AND ambito_id = ? AND sistema IS NULL').run(id, idAmbito(a)).changes > 0;
 }
@@ -2458,10 +2490,17 @@ export interface PersonalBanco {
   /** 1: de aquí salen por defecto las aportaciones a huchas */
   principal: number;
   objetivo?: number | null; fecha_objetivo?: string | null; icono?: string | null;
+  /** Otros nombres con los que sale en los extractos, separados por comas */
+  alias?: string | null;
+  /** 1: entra en «Dinero en cuentas» del Resumen (la principal siempre) */
+  suma_en_total: number;
 }
-export interface DatosCuenta { nombre: string; color: string; tipo?: TipoCuenta; saldo_inicial?: number; fecha_saldo?: string | null; principal?: boolean }
+export interface DatosCuenta {
+  nombre: string; color: string; tipo?: TipoCuenta; saldo_inicial?: number; fecha_saldo?: string | null; principal?: boolean; alias?: string | null;
+  suma_en_total?: boolean;
+}
 
-const SELECT_CUENTA = `SELECT c.id, a.user_id, c.nombre, c.color, c.tipo, c.saldo_inicial, c.fecha_saldo, c.principal, c.objetivo, c.fecha_objetivo, c.icono
+const SELECT_CUENTA = `SELECT c.id, a.user_id, c.nombre, c.color, c.tipo, c.saldo_inicial, c.fecha_saldo, c.principal, c.objetivo, c.fecha_objetivo, c.icono, c.alias, c.suma_en_total
   FROM cuentas c JOIN ambitos a ON a.id = c.ambito_id`;
 const tipoValido = (t: unknown): TipoCuenta => (TIPOS_CUENTA.includes(t as TipoCuenta) ? t as TipoCuenta : 'corriente');
 
@@ -2474,17 +2513,40 @@ export function getCuenta(id: number, a: Ambito): PersonalBanco | undefined {
 export function getCuentaPrincipal(a: Ambito): PersonalBanco | undefined {
   return getCuentas(a).find(c => c.principal);
 }
+/**
+ * Fecha por defecto del saldo inicial: nunca hoy, para no dejar fuera lo anterior. La más antigua entre el primer
+ * movimiento de la cuenta (si ya tiene) y el día 1 del primer mes con datos del ámbito; sin datos, el día 1 de este mes.
+ */
+export function fechaSaldoPorDefecto(a: Ambito, cuentaId?: number): string {
+  const db = getDb();
+  const amb = idAmbito(a);
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const candidatas: string[] = [];
+  const primerMes = db.prepare(`SELECT m.anio, m.mes FROM meses m WHERE m.ambito_id = ? AND EXISTS (SELECT 1 FROM movimientos mv WHERE mv.mes_id = m.id)
+    ORDER BY m.anio, m.mes LIMIT 1`).get(amb) as { anio: number; mes: number } | undefined;
+  if (primerMes) candidatas.push(`${primerMes.anio}-${pad2(primerMes.mes)}-01`);
+  if (cuentaId != null) {
+    const r = db.prepare(`SELECT MIN(substr(fecha, 1, 10)) AS f FROM movimientos WHERE ambito_id = ? AND fecha IS NOT NULL AND (cuenta_id = ? OR contracuenta_id = ?)`)
+      .get(amb, cuentaId, cuentaId) as { f: string | null };
+    if (r.f) candidatas.push(r.f);
+  }
+  if (!candidatas.length) { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-01`; }
+  return candidatas.sort()[0];
+}
+
 export function createCuenta(a: Ambito, d: DatosCuenta & { objetivo?: number | null; fecha_objetivo?: string | null; icono?: string | null; sinFechaSaldo?: boolean }): number {
   const db = getDb();
   const amb = idAmbito(a);
   return db.transaction(() => {
     const hay = db.prepare('SELECT 1 FROM cuentas WHERE ambito_id = ?').get(amb);
     const principal = d.principal || !hay;
-    if (principal) db.prepare('UPDATE cuentas SET principal = 0 WHERE ambito_id = ?').run(amb);
+    if (principal) db.prepare('UPDATE cuentas SET principal = 0, suma_en_total = 1 WHERE ambito_id = ? AND principal = 1').run(amb);
     const { m } = db.prepare('SELECT COALESCE(MAX(orden), 0) AS m FROM cuentas WHERE ambito_id = ?').get(amb) as { m: number };
-    return Number(db.prepare(`INSERT INTO cuentas (ambito_id, nombre, color, tipo, saldo_inicial, fecha_saldo, principal, objetivo, fecha_objetivo, icono, orden)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(amb, d.nombre, d.color, tipoValido(d.tipo), d.saldo_inicial ?? 0, d.sinFechaSaldo ? null : d.fecha_saldo || todayIso(), principal ? 1 : 0,
-      d.objetivo ?? null, d.fecha_objetivo ?? null, d.icono ?? null, m + 1).lastInsertRowid);
+    const suma = principal || d.suma_en_total !== false ? 1 : 0;
+    return Number(db.prepare(`INSERT INTO cuentas (ambito_id, nombre, color, tipo, saldo_inicial, fecha_saldo, principal, objetivo, fecha_objetivo, icono, orden, alias, suma_en_total)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(amb, d.nombre, d.color, tipoValido(d.tipo), d.saldo_inicial ?? 0,
+      d.sinFechaSaldo ? null : d.fecha_saldo || fechaSaldoPorDefecto(a), principal ? 1 : 0,
+      d.objetivo ?? null, d.fecha_objetivo ?? null, d.icono ?? null, m + 1, d.alias || null, suma).lastInsertRowid);
   })();
 }
 /** Lo apuntado guarda el id de la cuenta: cambiarle el nombre no toca nada más */
@@ -2495,9 +2557,12 @@ export function updateCuenta(id: number, a: Ambito, d: DatosCuenta): void {
     const prev = getCuenta(id, a);
     if (!prev) return;
     if (d.principal) db.prepare('UPDATE cuentas SET principal = 0 WHERE ambito_id = ?').run(amb);
-    db.prepare('UPDATE cuentas SET nombre = ?, color = ?, tipo = ?, saldo_inicial = ?, fecha_saldo = ?, principal = ? WHERE id = ? AND ambito_id = ?')
+    const principal = d.principal === undefined ? prev.principal : d.principal || prev.principal ? 1 : 0;
+    // La principal siempre suma en «Dinero en cuentas»
+    const suma = principal ? 1 : d.suma_en_total === undefined ? prev.suma_en_total : d.suma_en_total ? 1 : 0;
+    db.prepare('UPDATE cuentas SET nombre = ?, color = ?, tipo = ?, saldo_inicial = ?, fecha_saldo = ?, principal = ?, alias = ?, suma_en_total = ? WHERE id = ? AND ambito_id = ?')
       .run(d.nombre, d.color, tipoValido(d.tipo ?? prev.tipo), d.saldo_inicial ?? prev.saldo_inicial, d.fecha_saldo ?? prev.fecha_saldo,
-        d.principal === undefined ? prev.principal : d.principal || prev.principal ? 1 : 0, id, amb);
+        principal, d.alias === undefined ? prev.alias ?? null : d.alias || null, suma, id, amb);
   })();
 }
 /** Borra la cuenta y sus traspasos (lo demás queda sin cuenta); si era la principal, pasa a serlo otra */
@@ -2821,15 +2886,16 @@ function traspasoHucha(a: Ambito, d: MovimientoDatos): Pick<DatosMovimiento, 'cu
   };
 }
 /** Quien llama comprueba antes que la hucha y el mes son del ámbito */
-export function createMovimiento(mesId: number, d: MovimientoDatos, a: Ambito = HOGAR): number {
-  return insertarMovimiento(idAmbito(a), { mes_id: mesId, tipo: 'traspaso', ...traspasoHucha(a, d), realizado: d.hecho !== false });
+/** Con fecha, va al mes que le toca por ella; `mesId` es para lo que no tiene fecha. `forzar` deja escribir en un mes bloqueado */
+export function createMovimiento(mesId: number, d: MovimientoDatos, a: Ambito = HOGAR, forzar = false): number {
+  return insertarMovimiento(idAmbito(a), { mes_id: mesId, tipo: 'traspaso', ...traspasoHucha(a, d), realizado: d.hecho !== false, permitir_bloqueado: forzar });
 }
-/** Con `mesId`, lo pasa también a ese mes (quien llama comprueba que es del ámbito y no está bloqueado) */
-export function updateMovimiento(id: number, d: MovimientoDatos, a: Ambito = HOGAR, mesId?: number): void {
+/** Si cambia la fecha, pasa al mes que le toca. `forzar` deja escribir en un mes bloqueado */
+export function updateMovimiento(id: number, d: MovimientoDatos, a: Ambito = HOGAR, forzar = false): void {
   const prev = getMovimiento(id, a);
   if (!prev) return;
   const cuenta_id = d.cuenta_id !== undefined ? d.cuenta_id : prev.cuenta_id;
-  actualizarMovimiento(idAmbito(a), id, { ...traspasoHucha(a, { ...d, cuenta_id }), ...(mesId ? { mes_id: mesId } : {}) });
+  actualizarMovimiento(idAmbito(a), id, { ...traspasoHucha(a, { ...d, cuenta_id }), permitir_bloqueado: forzar });
 }
 export function setMovimientoHecho(id: number, hecho: boolean, a: Ambito = HOGAR): void {
   actualizarMovimiento(idAmbito(a), id, { realizado: hecho });
@@ -2871,16 +2937,6 @@ export function updateAhorroPrevisto(id: number, d: PrevistoDatos, a: Ambito = H
 export function deleteAhorroPrevisto(id: number, a: Ambito = HOGAR): boolean {
   return getDb().prepare("DELETE FROM plan WHERE id = ? AND ambito_id = ? AND clase = 'ahorro'").run(id, idAmbito(a)).changes > 0;
 }
-/** Al crear (o sobrescribir) un Mes: cada línea del ahorro previsto entra como aportación pendiente */
-export function insertarAhorroPrevistoMes(mesId: number, a: Ambito = HOGAR): void {
-  const amb = idAmbito(a);
-  for (const l of getDb().prepare(SELECT_PREVISTO).all(amb) as (AhorroPrevisto & { cuenta_id: number | null })[]) {
-    if (!(l.importe > 0)) continue;
-    insertarMovimiento(amb, { mes_id: mesId, tipo: 'traspaso', cuenta_id: l.cuenta_id, contracuenta_id: l.hucha_id, importe: l.importe,
-      concepto: l.concepto || 'Aportación', realizado: false, origen: 'previsto' });
-  }
-}
-
 /** Aportado y retirado por hucha y mes (para la gráfica de Huchas) */
 export interface HuchaMesTotal { hucha_id: number; anio: number; mes: number; aportado: number; retirado: number }
 export function getHuchasPorMes(a: Ambito = HOGAR): HuchaMesTotal[] {
@@ -2974,11 +3030,6 @@ export function setPersonalMesBloqueado(userId: number, mes: number, anio: numbe
   getDb().prepare(`UPDATE meses SET bloqueado = ?, autobloqueado = 1${bloqueado ? '' : ', cierre = 0'} WHERE ambito_id = ? AND anio = ? AND mes = ?`)
     .run(bloqueado ? 1 : 0, idAmbito({ userId }), anio, mes);
 }
-/** Al sobrescribir un mes con el Previsto se quitan sus aportaciones aún pendientes */
-export function clearPersonalMesPrevistas(userId: number, mes: number, anio: number): void {
-  getDb().prepare(`DELETE FROM movimientos WHERE ambito_id = ? AND tipo = 'traspaso' AND realizado = 0 AND mes_id IN
-    (SELECT id FROM meses WHERE ambito_id = ? AND anio = ? AND mes = ?)`).run(idAmbito({ userId }), idAmbito({ userId }), anio, mes);
-}
 export function isPersonalMesBloqueado(userId: number, anio: number, mes: number): boolean {
   const row = getDb().prepare('SELECT bloqueado FROM meses WHERE ambito_id = ? AND anio = ? AND mes = ?').get(idAmbito({ userId }), anio, mes) as { bloqueado: number } | undefined;
   return !!row?.bloqueado;
@@ -2999,13 +3050,6 @@ export function deletePersonalMes(userId: number, mes: number, anio: number): vo
     db.prepare('DELETE FROM meses WHERE ambito_id = ? AND anio = ? AND mes = ?').run(amb, anio, mes);
   })();
 }
-function vaciarMesPersonal(userId: number, mes: number, anio: number, tipo: 'gasto' | 'ingreso'): void {
-  const amb = idAmbito({ userId });
-  getDb().prepare('DELETE FROM movimientos WHERE ambito_id = ? AND tipo = ? AND mes_id IN (SELECT id FROM meses WHERE ambito_id = ? AND anio = ? AND mes = ?)').run(amb, tipo, amb, anio, mes);
-}
-export function clearPersonalMesGastos(userId: number, mes: number, anio: number): void { vaciarMesPersonal(userId, mes, anio, 'gasto'); }
-export function clearPersonalMesIngresos(userId: number, mes: number, anio: number): void { vaciarMesPersonal(userId, mes, anio, 'ingreso'); }
-
 export interface PersonalIngresoMes {
   id: number;
   user_id: number;

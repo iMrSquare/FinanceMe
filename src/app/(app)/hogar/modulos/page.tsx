@@ -3,7 +3,7 @@ import { getResumenCuentas } from '@/lib/cuentas';
 import { totalMensualRecurrentes, vigentes } from '@/lib/recurrentes';
 import { getPresupuestoMes } from '@/lib/presupuestoCategorias';
 import ModulosHub, { type Modulo } from '@/components/modulos/ModulosHub';
-import { BankIcon, ClipboardIcon, PiggyIcon, PieIcon, RepeatIcon } from '@/components/icons';
+import { BankIcon, BellIcon, ClipboardIcon, PieIcon, PiggyIcon, ReceiptIcon, RepeatIcon, TagsIcon } from '@/components/icons';
 
 export const metadata = { title: 'Hogar · Módulos' };
 
@@ -21,8 +21,8 @@ export default async function HogarModulosPage() {
   const quedaPres = pres.reduce((s, c) => s + (c.importe ?? 0) - c.gastado, 0);
   const modulos: Modulo[] = [
     {
-      href: '/hogar/presupuesto',
-      titulo: 'Presupuesto',
+      href: '/hogar/plan?ver=limites',
+      titulo: 'Límites por categoría',
       descripcion: 'Cuánto gastar como máximo en cada categoría, mes a mes.',
       dato: pres.length ? `${pres.length} categoría${pres.length !== 1 ? 's' : ''} · quedan ${fmt(quedaPres)} este mes` : 'Sin presupuesto este mes',
       icon: <PieIcon className="w-5 h-5" />,
@@ -45,7 +45,7 @@ export default async function HogarModulosPage() {
       color: 'var(--accent-hogar)',
     },
     {
-      href: '/hogar/modulos/recurrentes',
+      href: '/hogar/plan?ver=recurrentes',
       titulo: 'Recurrentes',
       descripcion: 'Seguros, comunidad, impuestos y otros pagos periódicos.',
       dato: recurrentes.length ? `${recurrentes.length} recurrente${recurrentes.length !== 1 ? 's' : ''} · ${fmt(totalMensualRecurrentes(recurrentes))}/mes` : 'Sin recurrentes',
@@ -54,13 +54,41 @@ export default async function HogarModulosPage() {
     },
     {
       href: '/hogar/modulos/huchas',
-      titulo: 'Huchas',
+      titulo: 'Ahorro',
       descripcion: 'El dinero apartado de la casa: saldos, objetivos y meta anual.',
       dato: huchas.length
-        ? `${huchas.length} hucha${huchas.length !== 1 ? 's' : ''} · ${fmt(huchas.reduce((s, h) => s + h.saldo, 0))}`
-        : 'Sin huchas',
+        ? `${huchas.length} cuenta${huchas.length !== 1 ? 's' : ''} de ahorro · ${fmt(huchas.reduce((s, h) => s + h.saldo, 0))}`
+        : 'Sin cuentas de ahorro',
       icon: <PiggyIcon className="w-5 h-5" />,
       color: 'var(--saving)',
+    },
+    {
+      href: '/hogar/plan',
+      titulo: 'Plan',
+      descripcion: 'Lo que se aparta cada mes y dónde: fijos, recurrentes y ahorro.',
+      icon: <ReceiptIcon className="w-5 h-5" />,
+      color: 'var(--accent-mode)',
+    },
+    {
+      href: '/hogar/gestion',
+      titulo: 'Categorías y reglas',
+      descripcion: 'Las categorías y cómo se clasifica lo que importas.',
+      icon: <TagsIcon className="w-5 h-5" />,
+      color: 'var(--accent-mode)',
+    },
+    {
+      href: '/hogar/estadisticas',
+      titulo: 'Estadísticas',
+      descripcion: 'En qué se va el dinero, mes a mes.',
+      icon: <PieIcon className="w-5 h-5" />,
+      color: 'var(--accent-mode)',
+    },
+    {
+      href: '/hogar/avisos',
+      titulo: 'Avisos',
+      descripcion: 'Los próximos pagos.',
+      icon: <BellIcon className="w-5 h-5" />,
+      color: 'var(--accent-mode)',
     },
   ];
 

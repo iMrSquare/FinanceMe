@@ -39,7 +39,7 @@ function PrevistoModal({ form, setForm, huchas, onClose, onSave, saving }: {
         <div className="mb-3.5">
           <label htmlFor="ap-hucha" className="fm-label">Hucha</label>
           <select id="ap-hucha" className="fm-input" value={form.hucha_id} onChange={e => setForm({ ...form, hucha_id: e.target.value })}>
-            <option value="" disabled>Elige una hucha</option>
+            <option value="" disabled>Elige una cuenta de ahorro</option>
             {huchas.map(h => <option key={h.id} value={h.id}>{nombreHucha(h)}</option>)}
           </select>
         </div>
@@ -123,20 +123,20 @@ export default function AhorroPrevistoSection({ lineas, huchas, canEdit, onChang
       <Section id="sec-ahorro-previsto" title="Ahorro previsto" count={lineas.length} total={formatEUR(total)} tone="saving" toneTotal
         actions={canEdit && huchas.length > 0 ? <Button size="sm" variant="add" icon={<PlusIcon />} onClick={nueva} compactOnMobile>Añadir</Button> : undefined}>
         {huchas.length === 0 ? (
-          <EmptyState icon={<PiggyIcon />} title="Aún no tienes huchas"
-            text={<>Crea tus huchas en <Link href={`/${scope}/modulos/huchas`} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Módulos › Huchas</Link> y aquí indicas cuánto va a cada una al mes.</>} />
+          <EmptyState icon={<PiggyIcon />} title="Aún no tienes cuentas de ahorro"
+            text={<>Crea tus cuentas de ahorro en <Link href={`/${scope}/modulos/huchas`} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Módulos › Ahorro</Link> y aquí indicas cuánto va a cada una al mes.</>} />
         ) : (
           <>
             {lineas.length === 0 ? (
               <EmptyState icon={<PiggyIcon />} title="Sin ahorro previsto"
-                text="Indica cuánto quieres apartar en cada hucha al mes. Al crear un Mes entrará como aportación pendiente, que marcas cuando la hagas."
+                text="Indica cuánto quieres apartar en cada cuenta de ahorro al mes. Sale en el Reparto y se comprueba al conciliar el mes."
                 action={canEdit ? <Button variant="primary" icon={<PlusIcon />} onClick={nueva}>Añadir ahorro previsto</Button> : undefined} />
             ) : (
               <>
                 <table className="fm-table">
                   <thead>
                     <tr>
-                      <th>Hucha</th>
+                      <th>Cuenta de ahorro</th>
                       <th>Concepto</th>
                       <th className="fm-num" style={{ textAlign: 'right' }}>Al mes</th>
                       {canEdit && <th style={{ width: 96 }} aria-label="Acciones" />}

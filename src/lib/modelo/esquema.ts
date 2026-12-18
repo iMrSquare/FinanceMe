@@ -50,6 +50,8 @@ export const ESQUEMA_MODELO_UNICO = `
     fecha_objetivo TEXT,
     icono TEXT,
     orden INTEGER NOT NULL DEFAULT 0,
+    -- Otros nombres con los que sale en los extractos, separados por comas (p. ej. «Revolut Ltd, R. Conjunta»)
+    alias TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (ambito_id, nombre)
   );
@@ -110,7 +112,10 @@ export const ESQUEMA_MODELO_UNICO = `
     -- Movimiento gemelo en el otro ámbito y por qué ('aportacion' | 'pagado_por_mi')
     enlace_id INTEGER REFERENCES movimientos(id) ON DELETE SET NULL,
     enlace_tipo TEXT,
+    -- Importado: hash de cuenta, fecha, importe, texto del banco y orden entre iguales (ver importacion.ts)
     huella TEXT,
+    -- Traspaso importado desde las dos cuentas: la huella de la línea de la otra cuenta
+    huella_contra TEXT,
     origen TEXT NOT NULL DEFAULT 'manual',
     registro_tipo TEXT,
     registro_id INTEGER,
@@ -174,6 +179,7 @@ export const ESQUEMA_MODELO_UNICO = `
   CREATE TABLE IF NOT EXISTS reglas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ambito_id INTEGER NOT NULL REFERENCES ambitos(id) ON DELETE CASCADE,
+    -- Texto del banco normalizado (claveMovimiento) que debe aparecer en la línea
     clave TEXT NOT NULL,
     -- 'gasto' | 'ingreso' | 'traspaso' | 'ignorar'
     accion TEXT NOT NULL,
@@ -181,8 +187,35 @@ export const ESQUEMA_MODELO_UNICO = `
     categoria_id INTEGER REFERENCES categorias(id) ON DELETE SET NULL,
     -- Traspaso: la otra cuenta (también las antiguas huchas)
     cuenta_id INTEGER REFERENCES cuentas(id) ON DELETE SET NULL,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (ambito_id, clave)
+    -- Condiciones opcionales: importe (en positivo; iguales = exacto), día del mes (dia_min > dia_max da la vuelta: 28–3)
+    -- y sentido ('cargo' | 'abono')
+    importe_min REAL,
+    importe_max REAL,
+    dia_min INTEGER,
+    dia_max INTEGER,
+    sentido TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_reglas_ambito ON reglas(ambito_id, clave);
+
+  -- Fase 2: saldo de la cuenta en el banco al acabar un día (del extracto o escrito a mano), para conciliar
+  CREATE TABLE IF NOT EXISTS saldos_banco (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cuenta_id INTEGER NOT NULL REFERENCES cuentas(id) ON DELETE CASCADE,
+    fecha TEXT NOT NULL,
+    saldo REAL NOT NULL,
+    -- 'extracto' | 'manual'
+    origen TEXT NOT NULL DEFAULT 'manual',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (cuenta_id, fecha)
+  );
+
+  -- Fase 2: líneas del plan que ya no llegarán ese mes («Ya no llegará» en la conciliación)
+  CREATE TABLE IF NOT EXISTS plan_descartes (
+    plan_id INTEGER NOT NULL REFERENCES plan(id) ON DELETE CASCADE,
+    mes_id INTEGER NOT NULL REFERENCES meses(id) ON DELETE CASCADE,
+    PRIMARY KEY (plan_id, mes_id)
   );
 `;
 

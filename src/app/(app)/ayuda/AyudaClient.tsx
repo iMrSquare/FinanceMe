@@ -68,7 +68,7 @@ export default function AyudaClient() {
         <LupaIcon />
         <label htmlFor="ayuda-buscar" className="sr-only">Buscar en la ayuda</label>
         <input id="ayuda-buscar" type="search" value={busqueda} onChange={e => setBusqueda(e.target.value)} autoComplete="off"
-          placeholder="Busca en la ayuda: huchas, cierre, importar, contraseña…" />
+          placeholder="Busca en la ayuda: importar, conciliar, ahorro, contraseña…" />
       </div>
       <p className="sr-only" aria-live="polite">{q ? `${encontrados} tema${encontrados !== 1 ? 's' : ''} encontrado${encontrados !== 1 ? 's' : ''}` : ''}</p>
 

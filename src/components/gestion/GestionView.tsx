@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowDown, ArrowUp, ChevronDown, Eye, EyeOff, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, Eye, EyeOff, Merge, Plus } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PencilIcon, TrashIcon } from '@/components/icons';
 import Button, { IconButton } from '@/components/ui/Button';
@@ -177,7 +177,7 @@ function Etiqueta({ children, color }: { children: React.ReactNode; color?: stri
   );
 }
 
-function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
+function Categorias({ scope, canEdit, subtitulo }: { scope: Scope; canEdit: boolean; subtitulo: string }) {
   const r = rutas(scope);
   const toast = useToast();
   const [cats, setCats] = useState<Cat[] | null>(null);
@@ -188,6 +188,8 @@ function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
   const [saving, setSaving] = useState(false);
   const [borrarCat, setBorrarCat] = useState<Cat | null>(null);
   const [borrarGrupo, setBorrarGrupo] = useState<Grupo | null>(null);
+  /** «Fusionar con…»: la categoría que desaparece y la elegida para quedarse con lo suyo */
+  const [fusion, setFusion] = useState<{ cat: Cat; destino: string } | null>(null);
 
   const cargar = useCallback(() => Promise.all([fetch(r.cats).then(json), fetch(r.grupos).then(json)]).then(([c, g]) => {
     setCats(Array.isArray(c) ? c : []);
@@ -231,6 +233,15 @@ function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
     await resultado(await enviar(r.cat(c.id), 'DELETE'), 'Categoría eliminada');
   }
 
+  async function fusionar() {
+    if (!fusion?.destino) return;
+    setSaving(true);
+    const res = await enviar(`${r.cat(fusion.cat.id).split('?')[0]}/fusionar`, 'POST', { destino_id: Number(fusion.destino) });
+    setSaving(false);
+    const destino = cats?.find(c => c.id === Number(fusion.destino))?.nombre ?? '';
+    if (await resultado(res, `«${fusion.cat.nombre}» fusionada con «${destino}»`)) setFusion(null);
+  }
+
   async function guardarGrupo() {
     if (!formGrupo) return;
     setSaving(true);
@@ -262,19 +273,15 @@ function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
   if (sinGrupo.length) bloques.push({ key: 'sin', grupo: null, items: sinGrupo });
 
   return (
-    <section className="fm-card fm-section" aria-labelledby="gestion-categorias">
-      <div className="fm-section-head flex-wrap gap-2">
-        <h2 id="gestion-categorias" className="fm-section-title">
-          Categorías
-          {cats && <span className="text-sm font-normal" style={{ color: 'var(--text-muted)' }}>{cats.length}</span>}
-        </h2>
-        {canEdit && (
-          <span className="flex gap-2">
-            <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={nuevoGrupo}>Grupo</Button>
-            <Button size="sm" variant="add" icon={<Plus aria-hidden="true" />} onClick={() => nuevaCat(null)}>Categoría</Button>
-          </span>
-        )}
-      </div>
+    <>
+    <PageHeader title="Categorías" subtitle={subtitulo}
+      actions={canEdit ? (
+        <span className="flex gap-2">
+          <button type="button" className="fm-res-btn" onClick={nuevoGrupo}><Plus aria-hidden="true" /><span>Grupo</span></button>
+          <Button variant="add" icon={<Plus aria-hidden="true" />} onClick={() => nuevaCat(null)}>Categoría</Button>
+        </span>
+      ) : undefined} />
+    <section className="fm-card fm-section" aria-label="Categorías">
       {cats === null ? <SkeletonRows rows={5} /> : cats.length === 0 && grupos.length === 0 ? (
         <EmptyState title="Sin categorías" text="Crea categorías para clasificar tus gastos; los filtros y las estadísticas se basan en ellas."
           action={canEdit ? <Button variant="primary" icon={<Plus aria-hidden="true" />} onClick={() => nuevaCat(null)}>Nueva categoría</Button> : undefined} />
@@ -331,6 +338,7 @@ function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
                                   </IconButton>
                                 )}
                                 <IconButton label={`Editar ${c.nombre}`} onClick={() => setFormCat(aForm(c))}><PencilIcon /></IconButton>
+                                {!c.sistema && <IconButton label={`Fusionar ${c.nombre} con otra`} onClick={() => setFusion({ cat: c, destino: '' })}><Merge /></IconButton>}
                                 {!c.sistema && <IconButton label={`Eliminar ${c.nombre}`} onClick={() => setBorrarCat(c)} className="hover:!text-money-out"><TrashIcon /></IconButton>}
                               </span>
                             )}
@@ -348,23 +356,39 @@ function Categorias({ scope, canEdit }: { scope: Scope; canEdit: boolean }) {
       {formCat && <ModalCategoria form={formCat} setForm={setFormCat} grupos={grupos} onClose={() => setFormCat(null)} onSave={guardarCat} saving={saving} />}
       {formGrupo && <ModalGrupo form={formGrupo} setForm={setFormGrupo} onClose={() => setFormGrupo(null)} onSave={guardarGrupo} saving={saving} />}
       {borrarCat && <ConfirmDialog message={`¿Eliminar «${borrarCat.nombre}»? Lo ya apuntado conserva el nombre.`} onConfirm={() => eliminarCat(borrarCat)} onCancel={() => setBorrarCat(null)} />}
+      {fusion && (
+        <Modal title={`Fusionar «${fusion.cat.nombre}» con…`} onClose={() => setFusion(null)} width="460px"
+          footer={<>
+            <Button onClick={() => setFusion(null)}>Cancelar</Button>
+            <Button variant="primary" onClick={fusionar} disabled={saving || !fusion.destino}>{saving ? 'Fusionando…' : 'Fusionar'}</Button>
+          </>}>
+          <label htmlFor="fu-destino" className="fm-label">Categoría que se queda</label>
+          <select id="fu-destino" className="fm-input" value={fusion.destino} onChange={e => setFusion({ ...fusion, destino: e.target.value })}>
+            <option value="">Elige una</option>
+            {(cats ?? []).filter(c => c.id !== fusion.cat.id).map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+          </select>
+          <p className="text-sm mt-3" style={{ color: 'var(--text-secondary)' }}>
+            Sus gastos, presupuestos (se suman si coinciden en el mes), reglas y Previsto pasan a la elegida, y «{fusion.cat.nombre}» se borra.
+          </p>
+        </Modal>
+      )}
       {borrarGrupo && <ConfirmDialog message={`¿Eliminar el grupo «${borrarGrupo.nombre}»? Sus categorías quedan sin grupo.`} onConfirm={() => eliminarGrupo(borrarGrupo)} onCancel={() => setBorrarGrupo(null)} />}
     </section>
+    </>
   );
 }
 
 export default function GestionView({ scope, canEdit = true }: { scope: Scope; canEdit?: boolean }) {
   return (
     <div>
-      <Link href={`/${scope}/previsto`} className="inline-flex lg:hidden items-center gap-1.5 mb-3 text-sm font-medium min-h-11 hover:underline" style={{ color: 'var(--text-secondary)' }}>
+      <Link href={`/${scope}/plan?ver=previsto`} className="inline-flex lg:hidden items-center gap-1.5 mb-3 text-sm font-medium min-h-11 hover:underline" style={{ color: 'var(--text-secondary)' }}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
         Volver a Previsto
       </Link>
       {/* Los bancos son Cuentas, con su propia página */}
-      <PageHeader title="Categorías" subtitle={scope === 'personal'
-        ? 'Clasifica tus gastos en grupos y categorías para seguirlos en el Mes, el Presupuesto y las Estadísticas'
-        : 'Clasifica los gastos de la casa en grupos y categorías para seguirlos en el Mes, el Presupuesto y las Estadísticas'} />
-      <Categorias scope={scope} canEdit={canEdit} />
+      <Categorias scope={scope} canEdit={canEdit} subtitulo={scope === 'personal'
+        ? 'Clasifica tus gastos en grupos y categorías para seguirlos en el Mes, el Plan y las Estadísticas'
+        : 'Clasifica los gastos de la casa en grupos y categorías para seguirlos en el Mes, el Plan y las Estadísticas'} />
     </div>
   );
 }

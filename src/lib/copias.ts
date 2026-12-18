@@ -179,7 +179,10 @@ export function importarAmbito(a: Ambito, data: Record<string, unknown>, opts: {
     }
     for (const g of lista('reglas')) {
       const datos = { ...g, ambito_id: amb, categoria_id: tr(mapa.categorias, g.categoria_id), cuenta_id: tr(mapa.cuentas, g.cuenta_id) };
-      const ya = db.prepare('SELECT id FROM reglas WHERE ambito_id = ? AND clave = ?').get(amb, g.clave) as { id: number } | undefined;
+      // La misma regla: mismo texto y mismas condiciones (las copias de antes no traen condiciones)
+      const c = (k: string) => (g[k] ?? null) as never;
+      const ya = db.prepare(`SELECT id FROM reglas WHERE ambito_id = ? AND clave = ? AND importe_min IS ? AND importe_max IS ? AND dia_min IS ? AND dia_max IS ? AND sentido IS ?`)
+        .get(amb, g.clave, c('importe_min'), c('importe_max'), c('dia_min'), c('dia_max'), c('sentido')) as { id: number } | undefined;
       if (ya) {
         dup('reglas');
         if (opts.overwrite) { actualizar('reglas', ya.id, datos, ['accion', 'concepto', 'categoria_id', 'cuenta_id', 'updated_at']); r.importado++; }

@@ -11,11 +11,11 @@ import { CategoryBadge } from '@/components/ui/Chips';
 import { EmptyState, SkeletonRows, useToast } from '@/components/ui/Feedback';
 import { formatEUR } from '@/lib/format';
 import {
-  ModalCuenta, ModalTransferencia, TIPO_LABEL, cuentaVacia, guardarCuenta, guardarTransferencia, transfVacia, enviar, useGuardando,
+  ModalCuenta, ModalTransferencia, ObjetivoCuenta, TIPO_LABEL, cuentaVacia, guardarCuenta, guardarTransferencia, transfVacia, enviar, hoyIso, useGuardando,
   type Ambito, type Cuenta, type FormCuenta, type FormTransf,
 } from './comunes';
 
-interface Datos { cuentas: Cuenta[]; sinCuenta: { gastos: number; ingresos: number } }
+interface Datos { cuentas: Cuenta[]; sinCuenta: { gastos: number; ingresos: number }; fechaPorDefecto?: string }
 
 export default function CuentasView({ scope = 'personal', canEdit = true }: { scope?: Ambito; canEdit?: boolean }) {
   const toast = useToast();
@@ -47,8 +47,11 @@ export default function CuentasView({ scope = 'personal', canEdit = true }: { sc
   }
 
   const cuentas = datos?.cuentas ?? [];
-  const total = cuentas.reduce((s, c) => s + (c.saldo_actual ?? 0), 0);
-  const proyectado = cuentas.reduce((s, c) => s + (c.saldo_proyectado ?? 0), 0);
+  // El total, como en el Resumen: sin las cuentas que no suman en «Dinero en cuentas»
+  const suman = cuentas.filter(c => c.principal || c.suma_en_total !== 0);
+  const fuera = cuentas.length - suman.length;
+  const total = suman.reduce((s, c) => s + (c.saldo_actual ?? 0), 0);
+  const proyectado = suman.reduce((s, c) => s + (c.saldo_proyectado ?? 0), 0);
   const principal = cuentas.find(c => c.principal);
   const sin = datos?.sinCuenta;
 
@@ -63,20 +66,20 @@ export default function CuentasView({ scope = 'personal', canEdit = true }: { sc
               <ArrowLeftRight aria-hidden="true" /><span>Transferencia</span>
             </button>
           )}
-          <Button variant="add" icon={<Plus aria-hidden="true" />} onClick={() => setFormCuenta(cuentaVacia())} compactOnMobile>Nueva cuenta</Button>
+          <Button variant="add" icon={<Plus aria-hidden="true" />} onClick={() => setFormCuenta(cuentaVacia(datos?.fechaPorDefecto ?? hoyIso()))} compactOnMobile>Nueva cuenta</Button>
         </>} />
 
       {datos === null ? <SkeletonRows rows={4} /> : cuentas.length === 0 ? (
         <section className="fm-card">
-          <EmptyState title="Sin cuentas" text="Crea tus cuentas (banco, tarjeta, efectivo…) con el saldo que tienen hoy para ver cómo evoluciona."
-            action={canEdit ? <Button variant="add" icon={<Plus aria-hidden="true" />} onClick={() => setFormCuenta(cuentaVacia())}>Nueva cuenta</Button> : undefined} />
+          <EmptyState title="Sin cuentas" text="Crea tus cuentas (banco, tarjeta, efectivo…) con su saldo para ver cómo evoluciona."
+            action={canEdit ? <Button variant="add" icon={<Plus aria-hidden="true" />} onClick={() => setFormCuenta(cuentaVacia(datos?.fechaPorDefecto ?? hoyIso()))}>Nueva cuenta</Button> : undefined} />
         </section>
       ) : (
         <>
           <Summary label="Saldo total" value={formatEUR(total)} tone={total < 0 ? 'out' : 'neutral'}
             stats={[
               { label: 'Proyectado', value: formatEUR(proyectado), tone: proyectado < 0 ? 'out' : 'neutral', sub: 'con lo pendiente de cobrar y pagar' },
-              { label: 'Cuentas', value: String(cuentas.length), sub: principal ? `Principal: ${principal.nombre}` : undefined },
+              { label: 'Cuentas', value: String(cuentas.length), sub: [principal ? `Principal: ${principal.nombre}` : '', fuera ? `${fuera} sin sumar en el total` : ''].filter(Boolean).join(' · ') || undefined },
             ]} />
 
           {canEdit && sin && principal && (sin.gastos > 0 || sin.ingresos > 0) && (
@@ -92,7 +95,7 @@ export default function CuentasView({ scope = 'personal', canEdit = true }: { sc
             </div>
           )}
 
-          <Section id="cuentas-lista" title="Tus cuentas" count={cuentas.length} total={formatEUR(total)}>
+          <Section id="cuentas-lista" title="Tus cuentas" count={cuentas.length}>
             <ul className="fm-list fm-list-always">
               {cuentas.map(c => {
                 const pendiente = (c.saldo_proyectado ?? 0) - (c.saldo_actual ?? 0);
@@ -105,7 +108,8 @@ export default function CuentasView({ scope = 'personal', canEdit = true }: { sc
                           <span className="truncate">{c.nombre}</span>
                           {!!c.principal && <span className="px-2 py-0.5 rounded-full text-[11.5px] font-medium" style={{ background: 'var(--row-hover)', color: 'var(--text-muted)' }}>Principal</span>}
                         </span>
-                        <span className="fm-list-meta">{TIPO_LABEL[c.tipo] ?? 'Cuenta'}{Math.abs(pendiente) >= 0.005 ? ` · proyectado ${formatEUR(c.saldo_proyectado ?? 0)}` : ''}</span>
+                        <span className="fm-list-meta">{TIPO_LABEL[c.tipo] ?? 'Cuenta'}{c.suma_en_total === 0 && !c.principal ? ' · no suma en el total' : ''}{Math.abs(pendiente) >= 0.005 ? ` · proyectado ${formatEUR(c.saldo_proyectado ?? 0)}` : ''}</span>
+                        <ObjetivoCuenta c={c} />
                       </span>
                       <span className={`fm-list-amount ${(c.saldo_actual ?? 0) < 0 ? 'text-money-out' : ''}`}>{formatEUR(c.saldo_actual ?? 0)}</span>
                     </Link>

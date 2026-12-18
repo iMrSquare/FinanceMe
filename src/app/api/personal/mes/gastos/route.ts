@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { getPersonalGastosMes, createPersonalGastoMes, getPersonalCategorias, isPersonalMesBloqueado, getDb, enlazarConHogar, miembroQueEnlaza } from '@/lib/db';
 import { leerEnlace } from '@/lib/enlaces';
+import { conBloqueo } from '@/lib/conBloqueo';
 
 export async function GET(request: NextRequest) {
   const session = await getSession();
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function manejarPOST(request: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
 
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
       fecha: fecha || null,
       comentario: comentario || null,
     });
-    if (enlace) error = enlazarConHogar(session.id, id, enlace);
+    if (enlace) error = enlazarConHogar(session.id, id, enlace, typeof body.categoria_hogar === 'string' ? body.categoria_hogar : null);
     if (error) throw new Error(error);
     return id;
   });
@@ -61,3 +62,5 @@ export async function POST(request: NextRequest) {
     throw e;
   }
 }
+
+export const POST = conBloqueo(manejarPOST);

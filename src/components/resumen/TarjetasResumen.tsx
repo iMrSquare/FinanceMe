@@ -47,6 +47,7 @@ export default function TarjetasResumen(p: Props) {
     return f.length ? f.map((x, i) => <span key={i}>{i > 0 && ' · '}{x}</span>) : null;
   };
   const hayFrente = !p.cargando && p.hayMes;
+  const sinContar = cuentas?.fuera?.n ? ` Sin contar ${cuentas.fuera.n} cuenta${cuentas.fuera.n !== 1 ? 's' : ''} (${formatEUR(cuentas.fuera.saldo)}).` : '';
 
   return (
     <Summary
@@ -57,8 +58,8 @@ export default function TarjetasResumen(p: Props) {
       note={p.cargando || !cuentas ? 'Cargando…'
         : !cuentas.n ? 'Aún no tienes cuentas'
         : Math.abs(cuentas.proyectado - cuentas.saldo) >= 0.005
-          ? `Hoy, en ${cuentas.n} cuenta${cuentas.n !== 1 ? 's' : ''}. Con lo pendiente, ${formatEUR(cuentas.proyectado)}`
-          : `Hoy, en ${cuentas.n} cuenta${cuentas.n !== 1 ? 's' : ''}. No hay nada pendiente`}
+          ? `Hoy, en ${cuentas.n} cuenta${cuentas.n !== 1 ? 's' : ''}. Con lo pendiente, ${formatEUR(cuentas.proyectado)}.${sinContar}`
+          : `Hoy, en ${cuentas.n} cuenta${cuentas.n !== 1 ? 's' : ''}. No hay nada pendiente.${sinContar}`}
       href={`${base}/cuentas`}
       stats={[
         { label: 'Ingresos', value: vm(formatEUR(p.ingresos)), tone: 'in', href: mesHref,
@@ -69,17 +70,17 @@ export default function TarjetasResumen(p: Props) {
           sub: !p.hayMes ? 'Mes sin crear' : p.porVenir >= 0.005 ? `${formatEUR(p.porVenir)} aún por venir` : p.gastos > 0 ? 'Todo ha venido' : 'Sin gastos' },
         pres
           ? { label: 'Presupuesto', value: v(formatEUR(pres.gastado)), tone: pres.gastado > pres.limite + 0.005 ? 'out' : 'neutral', barra: pres.limite > 0 ? pres.gastado / pres.limite : 0,
-              href: `${base}/presupuesto`,
+              href: `${base}/plan?ver=limites`,
               sub: `de ${formatEUR(pres.limite)} · ${pres.pasadas ? `${pres.pasadas} categoría${pres.pasadas !== 1 ? 's' : ''} pasada${pres.pasadas !== 1 ? 's' : ''}` : 'todo dentro del límite'}` }
-          : { label: 'Presupuesto', value: '—', href: `${base}/presupuesto`, sub: p.cargando ? '' : `Sin presupuesto en ${p.mesNombre}: créalo` },
+          : { label: 'Presupuesto', value: '—', href: `${base}/plan?ver=limites`, sub: p.cargando ? '' : `Sin presupuesto en ${p.mesNombre}: créalo` },
         { label: 'Ahorro del mes', value: vm(formatEUR(ahorroHecho)), tone: 'saving', href: mesHref,
           barra: p.hayMes && p.ahorro.pendiente >= 0.005 ? ahorroHecho / ahorroPlan : undefined,
           sub: !p.hayMes ? 'Mes sin crear' : junta(
-            p.ahorro.pendiente >= 0.005 ? `de ${formatEUR(ahorroPlan)} previsto` : ahorroHecho > 0 ? 'Aportado a huchas' : 'Sin aportaciones',
+            p.ahorro.pendiente >= 0.005 ? `de ${formatEUR(ahorroPlan)} previsto` : ahorroHecho > 0 ? 'Aportado al ahorro' : 'Sin aportaciones',
             p.ahorro.retirado >= 0.005 ? `${formatEUR(p.ahorro.retirado)} retirado` : null) },
         { label: 'Total ahorrado', value: v(formatEUR(p.total.saldo)), tone: 'saving', href: `${base}/modulos/huchas`,
           barra: p.total.meta > 0 ? p.total.enElAnio / p.total.meta : undefined,
-          sub: `${p.total.huchas ? `${p.total.huchas} hucha${p.total.huchas !== 1 ? 's' : ''}` : 'Sin huchas'} · ${p.total.meta > 0 ? `${Math.round((p.total.enElAnio / p.total.meta) * 100)} % de la meta ${p.total.anio}` : `${formatEUR(p.total.enElAnio)} en ${p.total.anio}`}` },
+          sub: `${p.total.huchas ? `${p.total.huchas} cuenta${p.total.huchas !== 1 ? 's' : ''} de ahorro` : 'Sin cuentas de ahorro'} · ${p.total.meta > 0 ? `${Math.round((p.total.enElAnio / p.total.meta) * 100)} % de la meta ${p.total.anio}` : `${formatEUR(p.total.enElAnio)} en ${p.total.anio}`}` },
       ]}
     />
   );

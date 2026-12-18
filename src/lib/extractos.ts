@@ -10,8 +10,16 @@ export interface MovimientoExtracto {
   importe: number;
 }
 
+/** Saldo de la cuenta en el banco al acabar un día, según el extracto */
+export interface SaldoDia { fecha: string; saldo: number }
+
 export type FormatoExtracto = 'revolut' | 'bbva' | 'cajamar' | 'generico';
-export interface Extracto { formato: FormatoExtracto; movimientos: MovimientoExtracto[] }
+export interface Extracto {
+  formato: FormatoExtracto; movimientos: MovimientoExtracto[]; saldos: SaldoDia[];
+  /** Revolut: los pockets (producto «Ahorros»), con su saldo conjunto; van a otra cuenta */
+  pockets?: { movimientos: MovimientoExtracto[]; saldos: SaldoDia[] };
+}
+type Lectura = Omit<Extracto, 'formato'>;
 
 export const NOMBRE_FORMATO: Record<FormatoExtracto, string> = {
   revolut: 'Revolut', bbva: 'BBVA', cajamar: 'Cajamar', generico: 'Formato no reconocido',
@@ -26,7 +34,12 @@ const pad = (n: number) => String(n).padStart(2, '0');
 /** Fecha de una celda: Date de Excel, «dd/mm/aaaa», «aaaa-mm-dd[ hh:mm:ss]» */
 function fecha(v: Celda): string | null {
   if (v instanceof Date && !Number.isNaN(v.getTime())) {
-    // Excel guarda el día a medianoche local; sumar medio día evita que la zona horaria lo cambie
+    // Con hora (Revolut: «2026-11-30 20:15:38», que SheetJS lee en hora local): el día local
+    const medianoche = (h: number, m: number) => h === 0 && m === 0;
+    if (!medianoche(v.getHours(), v.getMinutes()) && !medianoche(v.getUTCHours(), v.getUTCMinutes())) {
+      return `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`;
+    }
+    // Solo el día: Excel lo guarda a medianoche (local o UTC); sumar medio día evita que la zona horaria lo cambie
     const d = new Date(v.getTime() + 12 * 3600 * 1000);
     return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
   }
@@ -36,6 +49,15 @@ function fecha(v: Celda): string | null {
   m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/);
   if (m) return `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${pad(+m[2])}-${pad(+m[1])}`;
   return null;
+}
+
+/** Fecha y hora de una celda («AAAA-MM-DD hh:mm:ss», en hora local), para ordenar */
+function marcaDeTiempo(v: Celda): string | null {
+  const dia = fecha(v);
+  if (!dia) return null;
+  if (v instanceof Date) return `${dia} ${pad(v.getHours())}:${pad(v.getMinutes())}:${pad(v.getSeconds())}`;
+  const m = limpio(v).match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  return m ? `${dia} ${pad(+m[1])}:${m[2]}:${m[3] ?? '00'}` : dia;
 }
 
 /** Importe de una celda: número, «1.234,56», «-1234.56», «1 234,56 €» */
@@ -61,56 +83,99 @@ function cabecera(filas: Celda[][], requeridas: string[]): { fila: number; col: 
   return null;
 }
 
-function revolut(filas: Celda[][]): MovimientoExtracto[] | null {
-  const h = cabecera(filas, ['tipo', 'producto', 'fecha de inicio', 'descripcion', 'importe']);
-  if (!h) return null;
-  const [cProd, cFecha, cDesc, cImp, cCom, cEstado, cTipo] =
-    ['producto', 'fecha de inicio', 'descripcion', 'importe', 'comision', 'state', 'tipo'].map(h.col);
-  const out: MovimientoExtracto[] = [];
-  for (const f of filas.slice(h.fila + 1)) {
-    // Solo la cuenta corriente: las filas «Depósito» repiten desde el otro lado los pasos al ahorro
-    if (sinTildes(limpio(f[cProd])) !== 'actual') continue;
-    // Se omiten los pendientes y los devueltos
-    if (cEstado >= 0 && !['completado', 'completed'].includes(sinTildes(limpio(f[cEstado])))) continue;
-    const d = fecha(f[cFecha]); const imp = importe(f[cImp]);
-    if (!d || imp == null) continue;
-    const comision = cCom >= 0 ? importe(f[cCom]) ?? 0 : 0;
-    out.push({ fecha: d, concepto: limpio(f[cDesc]), detalle: cTipo >= 0 ? limpio(f[cTipo]) : '', importe: Math.round((imp - comision) * 100) / 100 });
-  }
-  return out;
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Saldo al acabar cada día, a partir de filas con su saldo en el orden del fichero (que puede ir del más
+ * antiguo al más reciente o al revés): el de la última operación de cada día.
+ */
+export function saldosFinDeDia(filas: { fecha: string; saldo: number | null }[]): SaldoDia[] {
+  const con = filas.filter((f): f is { fecha: string; saldo: number } => f.saldo != null);
+  if (!con.length) return [];
+  const cronologico = con[0].fecha <= con[con.length - 1].fecha ? con : [...con].reverse();
+  const porDia = new Map<string, number>();
+  for (const f of cronologico) porDia.set(f.fecha, r2(f.saldo));
+  return [...porDia].map(([fecha, saldo]) => ({ fecha, saldo })).sort((a, b) => a.fecha.localeCompare(b.fecha));
 }
 
-function bbva(filas: Celda[][]): MovimientoExtracto[] | null {
+/**
+ * Revolut: el saldo de cada fila es el de después de completarse, y una compra con tarjeta se completa a veces
+ * al día siguiente. Solo vale el saldo de un día en el que todo lo empezado ese día o antes ya se había completado:
+ * así coincide con la suma de los movimientos con fecha (la de inicio) hasta ese día.
+ */
+export function saldosRevolut(filas: { inicio: string; fin: string; saldo: number | null }[]): SaldoDia[] {
+  const con = filas.filter((f): f is { inicio: string; fin: string; saldo: number } => f.saldo != null)
+    .map((f, i) => ({ ...f, i })).sort((a, b) => a.fin.localeCompare(b.fin) || a.i - b.i);
+  const porDia = new Map<string, number>();
+  for (const f of con) porDia.set(f.fin.slice(0, 10), r2(f.saldo));
+  return [...porDia]
+    .filter(([dia]) => !con.some(f => f.inicio.slice(0, 10) <= dia && f.fin.slice(0, 10) > dia))
+    .map(([fecha, saldo]) => ({ fecha, saldo })).sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+
+function revolut(filas: Celda[][]): Lectura | null {
+  const h = cabecera(filas, ['tipo', 'producto', 'fecha de inicio', 'descripcion', 'importe']);
+  if (!h) return null;
+  const [cProd, cFecha, cDesc, cImp, cCom, cEstado, cTipo, cFin, cSaldo] =
+    ['producto', 'fecha de inicio', 'descripcion', 'importe', 'comision', 'state', 'tipo', 'fecha de finalizacion', 'saldo'].map(h.col);
+  const leer = (producto: string) => {
+    const out: MovimientoExtracto[] = [];
+    const saldos: { inicio: string; fin: string; saldo: number | null }[] = [];
+    for (const f of filas.slice(h.fila + 1)) {
+      // Cada producto es un saldo aparte: «Actual» (la cuenta) y «Ahorros» (los pockets); «Depósito» no se lee
+      if (sinTildes(limpio(f[cProd])) !== producto) continue;
+      // Se omiten los pendientes y los devueltos
+      if (cEstado >= 0 && !['completado', 'completed'].includes(sinTildes(limpio(f[cEstado])))) continue;
+      const d = fecha(f[cFecha]); const imp = importe(f[cImp]);
+      if (!d || imp == null) continue;
+      const comision = cCom >= 0 ? importe(f[cCom]) ?? 0 : 0;
+      out.push({ fecha: d, concepto: limpio(f[cDesc]), detalle: cTipo >= 0 ? limpio(f[cTipo]) : '', importe: Math.round((imp - comision) * 100) / 100 });
+      if (cSaldo >= 0) {
+        const inicio = marcaDeTiempo(f[cFecha]) ?? d;
+        saldos.push({ inicio, fin: (cFin >= 0 ? marcaDeTiempo(f[cFin]) : null) ?? inicio, saldo: importe(f[cSaldo]) });
+      }
+    }
+    return { movimientos: out, saldos: saldosRevolut(saldos) };
+  };
+  const pockets = leer('ahorros');
+  return { ...leer('actual'), ...(pockets.movimientos.length ? { pockets } : {}) };
+}
+
+function bbva(filas: Celda[][]): Lectura | null {
   const h = cabecera(filas, ['fecha valor', 'fecha', 'concepto', 'movimiento', 'importe']);
   if (!h) return null;
-  const [cFecha, cConc, cMov, cImp, cObs] = ['fecha', 'concepto', 'movimiento', 'importe', 'observaciones'].map(h.col);
+  const [cFecha, cConc, cMov, cImp, cObs, cSaldo] = ['fecha', 'concepto', 'movimiento', 'importe', 'observaciones', 'disponible'].map(h.col);
   const out: MovimientoExtracto[] = [];
+  const saldos: { fecha: string; saldo: number | null }[] = [];
   for (const f of filas.slice(h.fila + 1)) {
     const d = fecha(f[cFecha]); const imp = importe(f[cImp]);
     if (!d || imp == null) continue;
     const detalle = [limpio(f[cMov]), cObs >= 0 ? limpio(f[cObs]) : ''].filter(Boolean).join(' · ');
     out.push({ fecha: d, concepto: limpio(f[cConc]), detalle, importe: imp });
+    if (cSaldo >= 0) saldos.push({ fecha: d, saldo: importe(f[cSaldo]) });
   }
-  return out;
+  return { movimientos: out, saldos: saldosFinDeDia(saldos) };
 }
 
-function cajamar(filas: Celda[][]): MovimientoExtracto[] | null {
+function cajamar(filas: Celda[][]): Lectura | null {
   const h = cabecera(filas, ['fecha', 'f. valor', 'concepto', 'importe', 'saldo']);
   if (!h) return null;
-  const [cFecha, cConc, cImp] = ['fecha', 'concepto', 'importe'].map(h.col);
+  const [cFecha, cConc, cImp, cSaldo] = ['fecha', 'concepto', 'importe', 'saldo'].map(h.col);
   const out: MovimientoExtracto[] = [];
+  const saldos: { fecha: string; saldo: number | null }[] = [];
   for (const f of filas.slice(h.fila + 1)) {
     const d = fecha(f[cFecha]); const imp = importe(f[cImp]);
     if (!d || imp == null) continue;
     // El concepto trae el tipo de operación en la primera línea y el detalle en las siguientes
     const [primera, ...resto] = String(f[cConc] ?? '').split(/\r?\n/);
     out.push({ fecha: d, concepto: limpio(primera), detalle: limpio(resto.join(' ')), importe: imp });
+    saldos.push({ fecha: d, saldo: importe(f[cSaldo]) });
   }
-  return out;
+  return { movimientos: out, saldos: saldosFinDeDia(saldos) };
 }
 
 /** Cualquier tabla con columnas de fecha, concepto e importe */
-function generico(filas: Celda[][]): MovimientoExtracto[] {
+function generico(filas: Celda[][]): Lectura {
   for (let i = 0; i < Math.min(filas.length, 30); i++) {
     const nombres = filas[i].map(c => sinTildes(limpio(c)));
     const busca = (...claves: string[]) => nombres.findIndex(n => claves.some(k => n.includes(k)));
@@ -118,14 +183,18 @@ function generico(filas: Celda[][]): MovimientoExtracto[] {
     const cImp = busca('importe', 'cantidad', 'amount');
     const cConc = busca('concepto', 'descripcion', 'description', 'detalle');
     if (cFecha < 0 || cImp < 0 || cConc < 0) continue;
+    const cSaldo = busca('saldo', 'balance');
     const out: MovimientoExtracto[] = [];
+    const saldos: { fecha: string; saldo: number | null }[] = [];
     for (const f of filas.slice(i + 1)) {
       const d = fecha(f[cFecha]); const imp = importe(f[cImp]);
-      if (d && imp != null) out.push({ fecha: d, concepto: limpio(f[cConc]), detalle: '', importe: imp });
+      if (!d || imp == null) continue;
+      out.push({ fecha: d, concepto: limpio(f[cConc]), detalle: '', importe: imp });
+      if (cSaldo >= 0) saldos.push({ fecha: d, saldo: importe(f[cSaldo]) });
     }
-    return out;
+    return { movimientos: out, saldos: saldosFinDeDia(saldos) };
   }
-  return [];
+  return { movimientos: [], saldos: [] };
 }
 
 /** Lee un extracto (CSV, XLS o XLSX) y reconoce el banco por sus columnas */
@@ -141,12 +210,12 @@ export async function leerExtracto(datos: ArrayBuffer): Promise<Extracto> {
     : XLSX.read(new TextDecoder('utf-8').decode(datos).replace(/^\uFEFF/, ''), { type: 'string', cellDates: true });
   const hoja = wb.Sheets[wb.SheetNames[0]];
   const filas = XLSX.utils.sheet_to_json<Celda[]>(hoja, { header: 1, raw: true, blankrows: false, defval: null });
-  const lectores: [FormatoExtracto, (f: Celda[][]) => MovimientoExtracto[] | null][] = [['revolut', revolut], ['bbva', bbva], ['cajamar', cajamar]];
+  const lectores: [FormatoExtracto, (f: Celda[][]) => Lectura | null][] = [['revolut', revolut], ['bbva', bbva], ['cajamar', cajamar]];
   for (const [formato, leer] of lectores) {
-    const movs = leer(filas);
-    if (movs) return { formato, movimientos: movs };
+    const l = leer(filas);
+    if (l) return { formato, ...l };
   }
-  return { formato: 'generico', movimientos: generico(filas) };
+  return { formato: 'generico', ...generico(filas) };
 }
 
 /**
@@ -168,4 +237,9 @@ export function conceptoSugerido(m: MovimientoExtracto): string {
     if (d) return d.slice(0, 80);
   }
   return m.concepto.slice(0, 80);
+}
+
+/** Texto del banco normalizado para la huella: sin tildes ni signos, en minúsculas y con los números */
+export function textoHuella(m: Pick<MovimientoExtracto, 'concepto' | 'detalle'>): string {
+  return sinTildes(`${m.concepto} ${m.detalle}`).replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 200);
 }

@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { updatePersonalSuscripcion, deletePersonalSuscripcion } from '@/lib/db';
 import { parseRecurrenteBody } from '@/lib/recurrentes';
+import { conBloqueo } from '@/lib/conBloqueo';
 
-export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function manejarPUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
   const { id } = await params;
@@ -20,3 +21,5 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   deletePersonalSuscripcion(Number(id), session.id);
   return NextResponse.json({ ok: true });
 }
+
+export const PUT = conBloqueo(manejarPUT);

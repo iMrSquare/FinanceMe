@@ -4,12 +4,17 @@ import type { DatosTransferencia } from './cuentas';
 const COLOR = /^#[0-9a-f]{6}$/i;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Datos de una cuenta tal como llegan en la petición; devuelve el error si falta algo */
-export function leerCuenta(b: Record<string, unknown>): DatosCuenta | string {
+/**
+ * Datos de una cuenta tal como llegan en la petición; devuelve el error si falta algo.
+ * Al crearla, el saldo inicial es obligatorio (0 vale, pero hay que escribirlo).
+ */
+export function leerCuenta(b: Record<string, unknown>, crear = false): DatosCuenta | string {
   const nombre = typeof b.nombre === 'string' ? b.nombre.trim() : '';
   if (!nombre) return 'Nombre requerido';
   if (nombre.length > 60) return 'El nombre es demasiado largo';
-  const saldo = b.saldo_inicial === '' || b.saldo_inicial == null ? 0 : Number(b.saldo_inicial);
+  const vacio = b.saldo_inicial === '' || b.saldo_inicial == null;
+  if (crear && vacio) return 'Escribe el saldo inicial: el que tenía la cuenta ese día';
+  const saldo = vacio ? 0 : Number(b.saldo_inicial);
   if (!Number.isFinite(saldo)) return 'Saldo inicial no válido';
   return {
     nombre,
@@ -18,6 +23,10 @@ export function leerCuenta(b: Record<string, unknown>): DatosCuenta | string {
     saldo_inicial: Math.round(saldo * 100) / 100,
     fecha_saldo: typeof b.fecha_saldo === 'string' && FECHA.test(b.fecha_saldo) ? b.fecha_saldo : null,
     principal: !!b.principal,
+    ...(b.suma_en_total === undefined ? {} : { suma_en_total: b.suma_en_total !== false }),
+    ...(b.alias === undefined ? {} : {
+      alias: typeof b.alias === 'string' ? b.alias.split(',').map(x => x.trim()).filter(Boolean).join(', ').slice(0, 200) || null : null,
+    }),
   };
 }
 

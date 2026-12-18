@@ -13,7 +13,7 @@ import {
   MovimientoFormModal, movimientoVacio, movimientoAForm, totalesAhorro,
   type HuchaOpcion, type MesMovimientoRow, type MovimientoForm,
 } from '@/components/mes/HuchasMes';
-import { CierreAviso, CierreModal, useCierreDesdeMenu, esCierreDelMenu, type CierreInfo } from '@/components/mes/CierreMes';
+import AvisoConciliar from '@/components/conciliacion/AvisoConciliar';
 import { formatEUR } from '@/lib/format';
 
 interface Props {
@@ -30,13 +30,8 @@ interface Props {
   canEdit?: boolean;
   /** Lo que se dejó en cuenta al cerrar el mes anterior */
   saldoAnterior: number;
-  /** Al bloquear este mes se pregunta qué hacer con lo que queda */
-  cierreAplica: boolean;
   /** Mes anterior bloqueado sin decidir qué hacer con lo que quedó */
-  cierrePendiente: CierreInfo | null;
 }
-
-const plural = (n: number, s: string) => `${n} ${s}${n !== 1 ? 's' : ''}`;
 
 const aGastoRow = (g: Gasto): MesGastoRow => ({ id: g.id, concepto: g.gasto, comentario: g.comentario, fecha: g.fecha, importe: g.importe, categoria: g.categoria, banco: g.banco, cobrado: g.cobrado,
   registro_tipo: g.registro_tipo, registro_vinculado: g.registro_id != null, importe_previsto: g.importe_previsto });
@@ -44,7 +39,7 @@ const aIngresoRow = (i: Ingreso): MesIngresoRow => ({ id: i.id, concepto: i.inqu
 
 export default function HogarMesPageClient({
   mesObj, mesExists, gastos: initGastos, ingresos: initIngresos, movimientos: initMovs, huchas: initHuchas, categoriasGasto, categoriasBanco, meses, nombre, canEdit = true,
-  saldoAnterior, cierreAplica, cierrePendiente,
+  saldoAnterior,
 }: Props) {
   const router = useRouter();
   const toast = useToast();
@@ -58,11 +53,8 @@ export default function HogarMesPageClient({
   const [huchas, setHuchas] = useState<HuchaOpcion[]>(initHuchas);
   const [movForm, setMovForm] = useState<MovimientoForm | null>(null);
   const [nuevoMes, setNuevoMes] = useState(false);
-  const [resumenFijos, setResumenFijos] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<{ msg: string; fn: () => Promise<void> } | null>(null);
-  const [cierre, setCierre] = useState<CierreInfo | null>(null);
-  useCierreDesdeMenu('hogar', canEdit ? cierrePendiente : null, setCierre);
 
   /* eslint-disable react-hooks/set-state-in-effect -- sincroniza con los datos del servidor tras router.refresh() */
   useEffect(() => { setGastos(initGastos); }, [initGastos]);
@@ -72,31 +64,21 @@ export default function HogarMesPageClient({
   useEffect(() => { setBloqueado(!!mesObj?.bloqueado); }, [mesObj?.bloqueado]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  function abrirNuevoMes() {
-    setNuevoMes(true);
-    Promise.all([
-      fetch('/api/fijos?tipo=gasto').then(r => r.json()),
-      fetch('/api/fijos?tipo=ingreso').then(r => r.json()),
-    ]).then(([g, i]) => {
-      const ng = Array.isArray(g) ? g.length : 0;
-      const ni = Array.isArray(i) ? i.length : 0;
-      setResumenFijos(ng || ni ? `${plural(ng, 'gasto fijo')} · ${plural(ni, 'ingreso fijo')}` : '');
-    }).catch(() => setResumenFijos(''));
-  }
+  function abrirNuevoMes() { setNuevoMes(true); }
 
-  async function crearMes(d: { mes: number; anio: number; importarFijos: boolean; sobrescribir: boolean }) {
+  async function crearMes(d: { mes: number; anio: number }) {
     const res = await fetch('/api/meses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return data.error ?? 'No se pudo crear el mes';
     setNuevoMes(false);
-    toast(d.sobrescribir ? 'Mes sobrescrito con el Previsto' : 'Mes creado');
+    toast('Mes creado');
     router.push(`/hogar/mes/${data.anio}/${data.mes}`);
     router.refresh();
     return null;
   }
 
   const modalNuevoMes = nuevoMes && (
-    <NuevoMesModal meses={meses} resumenFijos={resumenFijos} presupuestoHref="/hogar/previsto" onClose={() => setNuevoMes(false)} onSubmit={crearMes} />
+    <NuevoMesModal meses={meses} onClose={() => setNuevoMes(false)} onSubmit={crearMes} />
   );
 
   if (!mesExists || !mesObj) {
@@ -108,18 +90,12 @@ export default function HogarMesPageClient({
   }
   const mesId = mesObj.id;
 
-  // Lo que queda en cuenta este mes, contando lo que vino del anterior
+  // Lo que queda en cuenta este mes, contando lo que vino del anterior (para proponer cuánto retirar)
   const quedaMes = () => saldoAnterior + ingresos.reduce((s, i) => s + (i.aportacion || 0), 0)
     - gastos.reduce((s, g) => s + (g.importe || 0), 0) - totalesAhorro(movimientos).neto;
 
   async function toggleBloqueo() {
     const next = !bloqueado;
-    // Al bloquear, si queda algo en cuenta, se decide antes qué hacer con ello
-    const queda = Math.round(quedaMes() * 100) / 100;
-    if (next && cierreAplica && Math.abs(queda) >= 0.005) {
-      setCierre({ mes_id: mesId, mes: mesObj!.mes, anio: mesObj!.anio, queda });
-      return;
-    }
     setTogglingBloqueo(true);
     await fetch(`/api/meses/${mesId}/bloqueo`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bloqueado: next }) });
     setBloqueado(next);
@@ -280,13 +256,8 @@ export default function HogarMesPageClient({
           onEdit: m => setMovForm(movimientoAForm(m)), onDelete: borrarMovimiento, onToggleHecho: toggleHecho,
           saldoAnterior,
         }}
-        aviso={canEdit && cierrePendiente ? (
-          // En escritorio ya lo avisa la tarjeta del menú lateral
-          <div className={esCierreDelMenu(cierrePendiente) ? 'lg:hidden' : undefined}><CierreAviso cierre={cierrePendiente} onDecidir={() => setCierre(cierrePendiente)} /></div>
-        ) : undefined}
+        aviso={<AvisoConciliar scope="hogar" anio={mesObj.anio} mes={mesObj.mes} />}
       />
-      {cierre && <CierreModal cierre={cierre} huchas={huchas} onClose={() => setCierre(null)}
-        onDone={msg => { setCierre(null); if (cierre.mes_id === mesId) setBloqueado(true); toast(msg); recargarHuchas(); router.refresh(); }} />}
       {movForm && <MovimientoFormModal form={movForm} setForm={setMovForm} huchas={huchas} onClose={() => setMovForm(null)} onSave={guardarMovimiento} saving={saving}
         onDelete={movForm.id ? () => { const m = movimientos.find(x => x.id === movForm.id); if (m) { setMovForm(null); borrarMovimiento(m); } } : undefined} />}
       {gastoForm && <GastoFormModal form={gastoForm} setForm={setGastoForm} categorias={categoriasGasto} bancos={categoriasBanco} onClose={() => setGastoForm(null)} onSave={guardarGasto} saving={saving} />}

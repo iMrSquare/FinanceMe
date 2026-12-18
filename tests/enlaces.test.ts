@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   getDb, createUser, getUserByUsername, createPersonalGastoMes, updatePersonalGastoMes, deletePersonalGastoMes, getPersonalGastoMes,
   getIngresos, getGastos, updateIngreso, deleteIngreso, enlazarConHogar, desenlazarDeHogar, bloqueoEnlace, setMesBloqueado, getOrCreateMes,
-  tienePersonal, createGasto, getCuentas, getCuentaPrincipal, idMes, HOGAR,
+  tienePersonal, createGasto, getCuentas, getCuentaPrincipal, idMes, HOGAR, createCategoria,
 } from '@/lib/db';
 import { getResumenCuentas } from '@/lib/cuentas';
 import { escenarioHogar, crearUsuario, fijarHoy } from './fixtures';
@@ -16,6 +16,8 @@ describe('movimientos enlazados', () => {
     getDb().prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('hogar_activated', '1')").run();
     escenarioHogar();
     jose = crearUsuario('jose', 'Jose');
+    // Las categorías solo se crean en Categorías
+    for (const n of ['Vivienda', 'Mascotas']) createCategoria(jose, n, '#cccccc');
     mayoHogar = getOrCreateMes(5, 2026).id;
     setMesBloqueado(mayoHogar, false);
   });
@@ -66,6 +68,18 @@ describe('movimientos enlazados', () => {
     expect(getGastos(mayoHogar).some(x => x.enlace_id === prestamo)).toBe(false);
     expect(aportaciones()).toEqual([]);
     expect(getPersonalGastoMes(prestamo, jose.userId)).toMatchObject({ enlace_id: null });
+  });
+
+  it('«pagado por mí» con una categoría que el Hogar no tiene: pide una del Hogar', () => {
+    const pienso = gasto('Pienso', 30, '2026-05-03', 'Mascotas');
+    expect(enlazarConHogar(jose.userId, pienso, 'pagado_por_mi')).toMatch(/^El Hogar no tiene la categoría «Mascotas»: elige una del Hogar\. Categorías: .*Vivienda/);
+    expect(getGastos(mayoHogar).some(x => x.enlace_id === pienso)).toBe(false);
+    expect(enlazarConHogar(jose.userId, pienso, 'pagado_por_mi', 'Suministros')).toBeNull();
+    expect(getGastos(mayoHogar).find(x => x.enlace_id === pienso)).toMatchObject({ categoria: 'Suministros' });
+    // Cambiar la categoría en Personal a una que el Hogar no tiene no se la quita allí
+    updatePersonalGastoMes(pienso, jose.userId, { concepto: 'Pienso', importe: 30, categoria: 'Mascotas', banco: null, fecha: '2026-05-03', comentario: null });
+    expect(getGastos(mayoHogar).find(x => x.enlace_id === pienso)).toMatchObject({ categoria: 'Suministros' });
+    desenlazarDeHogar(jose.userId, pienso);
   });
 
   it('no se cambia si el otro lado está en un mes bloqueado', () => {

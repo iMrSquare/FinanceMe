@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { updatePersonalGastoMes, deletePersonalGastoMes, getPersonalGastoMesRef, isPersonalMesBloqueado, setPersonalGastoMesCobrado, bloqueoEnlace, enlazarConHogar, desenlazarDeHogar, getPersonalGastoMes } from '@/lib/db';
 import { leerEnlace } from '@/lib/enlaces';
+import { conBloqueo } from '@/lib/conBloqueo';
 
 /** El gasto no se puede tocar si su mes, o el de lo enlazado en el Hogar, está bloqueado */
 function bloqueo(id: number, userId: number): NextResponse | null {
@@ -11,7 +12,7 @@ function bloqueo(id: number, userId: number): NextResponse | null {
   return enlace ? NextResponse.json({ error: enlace }, { status: 403 }) : null;
 }
 
-export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function manejarPUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
 
@@ -34,7 +35,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   });
   if (enlace === null) desenlazarDeHogar(session.id, Number(id));
   else if (enlace && getPersonalGastoMes(Number(id), session.id)?.enlace_tipo !== enlace) {
-    const error = enlazarConHogar(session.id, Number(id), enlace);
+    const error = enlazarConHogar(session.id, Number(id), enlace, typeof body.categoria_hogar === 'string' ? body.categoria_hogar : null);
     if (error) return NextResponse.json({ error }, { status: 403 });
   }
 
@@ -42,7 +43,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 }
 
 // Check «ya ha venido» del gasto
-export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function manejarPATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
 
@@ -66,3 +67,7 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
 
   return NextResponse.json({ ok: true });
 }
+
+export const PUT = conBloqueo(manejarPUT);
+
+export const PATCH = conBloqueo(manejarPATCH);

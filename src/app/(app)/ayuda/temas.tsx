@@ -48,18 +48,18 @@ export const GRUPOS: Grupo[] = [
             titulo: 'Roles en Hogar',
             lista: [
               '**Administrador**: todo lo que hace un editor, y además crea usuarios, cambia roles y contraseñas, activa Hogar y hace sus copias de seguridad.',
-              '**Editor**: apunta y cambia gastos, ingresos, previsto, módulos y categorías de Hogar.',
+              '**Editor**: apunta, importa y concilia en Hogar, y cambia sus cuentas, categorías y Plan.',
               '**Visor**: consulta Hogar sin poder cambiar nada.',
             ],
           },
           {
             titulo: 'El menú',
             lista: [
-              'Arriba, **Resumen**, **Mes** y **Previsto**: lo que usarás cada día.',
-              '**Módulos**: Presupuesto, Huchas, Recurrentes, Estadísticas y, en Hogar, Suministros.',
-              '**Ajustes**: Categorías y Cuentas.',
-              'Abajo, **Avisos**, **Configuración** y esta **Ayuda**. El botón junto al logo contrae el menú y deja solo los iconos.',
-              'En el móvil, las secciones están en la barra de abajo, y el cambio entre Personal y Hogar, en el menú de tu avatar.',
+              'Arriba, lo de cada mes: **Resumen**, **Mes**, **Importar** y **Conciliar**.',
+              '**Ajustes**: tus **Cuentas**, **Categorías y reglas**, y el **Plan**.',
+              '**Módulos**: **Ahorro**, **Estadísticas** y, en Hogar, **Suministros**.',
+              'Abajo, **Avisos**, **Configuración** (tu perfil y la aplicación) y esta **Ayuda**. El botón junto al logo contrae el menú y deja solo los iconos.',
+              'En el móvil, la barra de abajo tiene Resumen, Mes, Importar, Conciliar y **Módulos**, donde está todo lo demás. El cambio entre Personal y Hogar está en el menú de tu avatar.',
             ],
           },
         ],
@@ -67,19 +67,18 @@ export const GRUPOS: Grupo[] = [
       {
         id: 'empezar-pasos',
         titulo: 'Por dónde empezar',
-        resumen: 'Los pasos, en orden, para dejar la aplicación lista en unos minutos.',
+        resumen: 'Los pasos, en orden, para dejar la aplicación lista.',
         icono: TargetIcon,
         bloques: [
           {
-            parrafos: ['Sigue este orden: cada paso usa lo que preparaste en el anterior, y así el Previsto y el Mes casi se rellenan solos.'],
+            parrafos: ['Sigue este orden: cada paso usa lo que preparaste en el anterior.'],
             pasos: [
-              '**Cuentas y categorías.** En Ajustes › Cuentas crea tus cuentas con el saldo que tienen hoy y marca cuál es la **principal** (donde cobras). En Ajustes › Categorías crea en qué gastas (súper, coche, ocio…). Las usarás en todo lo demás.',
-              '**Recurrentes.** Añade los pagos que se repiten: suscripciones, seguros, cuotas, y los préstamos con su fecha de fin.',
-              '**Huchas.** Crea tus huchas con lo que ya tienes ahorrado y, si quieres, un objetivo.',
-              '**Previsto.** Ya tendrá buena parte hecha: tus recurrentes y lo que toca aportar a las huchas con objetivo aparecen solos. Añade tus ingresos y gastos fijos (nómina, alquiler…) con su cuenta y su fecha, y el ahorro previsto.',
-              '**Mes.** Crea el mes e importa el Previsto: se rellena con todo lo anterior.',
-              'Durante el mes, apunta lo que gastas o **importa el extracto** del banco desde su cuenta, y marca lo que ya ha venido. Si cobras a final de mes, marca tu nómina como **Ingreso que inicia el mes**.',
-              'Al acabar el mes, **ciérralo** y decide qué hacer con lo que sobró.',
+              '**Cuentas.** En Ajustes › Cuentas crea cada cuenta con su saldo de un día, anterior a lo primero que vayas a importar. Marca la **principal** (donde cobras). Las cuentas donde guardas tus ahorros, del tipo **Ahorro**.',
+              '**Categorías.** En Categorías y reglas crea en qué gastas (súper, coche, ocio…).',
+              '**Inicio de mes.** En Configuración › Inicio de mes elige si tu mes empieza un día fijo o **al cobrar la nómina**. Decide a qué mes va cada movimiento.',
+              '**Plan.** Apunta lo que entra y sale cada mes sin falta (nómina, alquiler, suscripciones…) con su cuenta, y lo que apartas para ahorrar. En **Reparto por cuenta** ves cuánto mover a cada cuenta al cobrar.',
+              '**Importar.** Sube el extracto de cada banco: el Mes se llena solo y las **reglas** recuerdan cómo clasificas cada movimiento.',
+              '**Conciliar.** Al acabar el mes, comprueba que todo cuadra con el banco y ciérralo.',
             ],
           },
         ],
@@ -93,53 +92,13 @@ export const GRUPOS: Grupo[] = [
       {
         id: 'resumen',
         titulo: 'Resumen',
-        resumen: 'Tu mes de un vistazo: tus cuentas, lo que entra y sale, el presupuesto, el ahorro y los próximos pagos.',
+        resumen: 'Tu mes de un vistazo: tus cuentas, lo que entra y sale, los límites, el ahorro y los próximos pagos.',
         icono: GridIcon,
         bloques: [
           {
             parrafos: [
-              'Arriba están las cifras del mes. **Dinero en cuentas** es el saldo de hoy de todas tus cuentas y cuánto quedará con lo pendiente. **Ingresos** y **Gastos** comparan con el mes anterior; bajo los gastos ves cuánto falta por venir y, en Hogar, bajo los ingresos, la aportación de cada persona. **Presupuesto** es lo gastado frente a tu límite, **Ahorro** lo aportado frente a lo previsto, y **Total ahorrado** lo que hay en tus huchas. Toca cualquier cifra para ir a su sección.',
+              'Arriba están las cifras del mes. **Dinero en cuentas** es el saldo de hoy de tus cuentas y cuánto quedará con lo pendiente; no cuenta las que tienen desmarcado **Suma en Dinero en cuentas**, y te dice cuáles son. **Ingresos** y **Gastos** comparan con el mes anterior; en Hogar, bajo los ingresos, ves la aportación de cada persona. **Presupuesto** es lo gastado frente a tus límites, **Ahorro** lo aportado frente a lo previsto, y **Total ahorrado** lo que hay en tus cuentas de ahorro. Toca cualquier cifra para ir a su sección.',
               'Debajo están el **calendario** del mes con los cobros de cada día, los **próximos pagos**, la gráfica de ahorro y las categorías en las que más gastas. En Hogar también aparecen los registros de luz y agua.',
-            ],
-          },
-        ],
-      },
-      {
-        id: 'presupuesto',
-        titulo: 'Previsto',
-        resumen: 'Tus ingresos y gastos fijos de cada mes. Es la base del Mes.',
-        icono: ReceiptIcon,
-        bloques: [
-          {
-            parrafos: [
-              'El **Previsto** (antes, Presupuesto) reúne lo que esperas cada mes: tus **ingresos fijos** (nómina…), tus **gastos fijos** (alquiler, seguros…) con su categoría, y el **ahorro previsto**. Ingresos y gastos llevan su **cuenta** y su **fecha** (el día del mes en que se cobran), que pasan tal cual a cada Mes y a Avisos. Al crear un Mes, todo esto se copia en él.',
-              'Las filas **Modulares** vienen de tus módulos: los Recurrentes y lo que toca aportar a las huchas con objetivo. No se editan aquí, sino en su módulo.',
-              'Lo que termina en una fecha (un préstamo, la hipoteca…) se apunta en **Recurrentes** con su fecha de fin.',
-            ],
-          },
-          {
-            titulo: 'Ahorro previsto',
-            parrafos: [
-              'El ahorro no es un gasto. En **Ahorro previsto** indicas cuánto quieres apartar cada mes en cada hucha. Al crear el Mes entra como aportación **pendiente**, que marcas cuando la haces.',
-              'Arriba ves cuánto **queda en cuenta** tras los gastos fijos y el ahorro previsto.',
-            ],
-          },
-        ],
-      },
-      {
-        id: 'presupuesto-categorias',
-        titulo: 'Presupuesto',
-        resumen: 'Cuánto quieres gastar como máximo en cada categoría, mes a mes.',
-        icono: PieIcon,
-        bloques: [
-          {
-            parrafos: [
-              'Con **Crear presupuesto** eliges las categorías que quieres controlar ese mes (comida, ocio, ropa…) y escribes cuánto prevés gastar como máximo en cada una. Arriba ves el **total previsto del mes**.',
-              'En cada categoría ves lo gastado en el Mes **de** lo previsto, una barra y lo que **queda** o cuánto **te pasas**. Lo que gastas en categorías que no están en el presupuesto sale aparte, en **Fuera del presupuesto**, con un botón para añadirlas.',
-              'Para cambiar importes, añadir o quitar categorías, usa **Editar presupuesto** o el lápiz de cada fila. Las categorías tratadas como transferencia o ignoradas no entran.',
-              'Con **Con la media de 6 meses** el presupuesto se crea ya relleno con lo que gastaste de media en cada categoría los últimos 6 meses (o los 3 últimos, si aún no hay 6). Al crearlo o editarlo, **Rellenar con la media** hace lo mismo con las categorías elegidas.',
-              'Con **Copiar mes anterior** traes las categorías e importes del último mes que tenga presupuesto. Si el mes ya tiene uno, te pregunta antes de sustituirlo.',
-              'No confundirlo con el **Previsto**: el Previsto son tus ingresos y gastos fijos, que se copian en cada Mes; el Presupuesto es un límite para lo que gastas en cada categoría.',
             ],
           },
         ],
@@ -147,21 +106,21 @@ export const GRUPOS: Grupo[] = [
       {
         id: 'mes',
         titulo: 'Mes',
-        resumen: 'Donde apuntas lo que de verdad entra, sale y ahorras cada mes.',
+        resumen: 'Lo que de verdad entra, sale y ahorras cada mes.',
         icono: CalendarIcon,
         bloques: [
           {
             parrafos: [
-              'Al crear un mes puedes **importar el Previsto**: se rellena con tus fijos, tus recurrentes y el ahorro previsto.',
-              'Apunta cada gasto e ingreso con su fecha, categoría y cuenta. En Hogar, las aportaciones de cada persona también llevan su fecha y su cuenta. Marca el **check** de un gasto cuando el cargo ya haya venido; con **Solo pendientes** ves lo que falta por llegar.',
-              'En el bloque **Huchas** apuntas lo que apartas o sacas de cada hucha. El ahorro no cuenta como gasto.',
+              'El mes empieza **vacío**: se llena al **importar** los extractos de tus cuentas, o apuntando a mano. Cada movimiento va al mes que le toca por su fecha, según tu **Inicio de mes**.',
+              'Cada gasto e ingreso lleva su fecha, categoría y cuenta. Marca el **check** de lo que ya ha venido; con **Solo pendientes** ves lo que falta por llegar.',
+              'En el bloque **Ahorro** ves lo que apartas o sacas de tus cuentas de ahorro, con los botones **Aportar** y **Retirar**. El ahorro no cuenta como gasto.',
               'Para cambiar o borrar una línea, tócala: se abre con los botones **Guardar** y **Eliminar**. En pantallas anchas también tienes el lápiz y la papelera al final de la fila.',
             ],
           },
           {
             titulo: 'Bloqueo y borrado',
             lista: [
-              'El **candado** bloquea el mes para que no se cambie por error. Los meses pasados se bloquean solos.',
+              'El **candado** bloquea el mes para que no se cambie por error. Los meses pasados se bloquean solos, y al **cerrar** un mes en Conciliar también.',
               'Para eliminar un mes, desbloquéalo antes: se pide tu contraseña.',
             ],
           },
@@ -175,33 +134,35 @@ export const GRUPOS: Grupo[] = [
         bloques: [
           {
             parrafos: [
-              'Abre la cuenta en **Ajustes › Cuentas**, pulsa **Importar extracto** y sube el extracto de esa cuenta en **CSV o Excel**. Reconoce los formatos de **Revolut**, **BBVA** y **Cajamar**.',
-              'Cada movimiento va al **Mes de su fecha**, aunque el extracto traiga varios meses. Si un mes aún no existe, se crea con su Previsto, como al crearlo a mano. Los **meses bloqueados** no se tocan: se avisa de cuántos movimientos se quedan fuera. Con **No importar este mes** dejas fuera un mes entero.',
-              'Si cobras a final de mes, en **El mes empieza** elige **al cobrar** tu nómina (uno de los ingresos del Previsto): desde ese cobro, todo va al mes siguiente. Por ejemplo, si cobras el 30 de noviembre, lo de ese día en adelante va a Diciembre. Si un mes no aparece el cobro, se usa el día que elijas. Se recuerda para la próxima vez y solo afecta a la importación.',
-              'Antes de guardar, revisas cada movimiento y eliges qué hacer con él: apuntarlo como gasto o ingreso, como aportación a una hucha, como **transferencia** a otra de tus cuentas, o ignorarlo. Lo nuevo se apunta en la cuenta del extracto. Si el concepto nombra otra de tus cuentas, se propone como transferencia (o como aportación, si es la cuenta de una hucha).',
+              'En **Importar** eliges la cuenta y subes su extracto en **CSV o Excel**; también puedes hacerlo con **Importar extracto** dentro de la cuenta. Reconoce los formatos de **Revolut**, **BBVA** y **Cajamar**, y cualquier fichero con columnas de fecha, concepto e importe.',
+              'También se guarda el **saldo del banco** de cada día que trae el extracto. Con él, Conciliar comprueba que tus cuentas cuadran.',
+              'Cada movimiento va al **mes de su fecha**, según tu Inicio de mes, aunque el extracto traiga varios meses. Si un mes aún no existe, se crea vacío. Los **meses bloqueados** no se tocan: se avisa de cuántos movimientos se quedan fuera. Con **No importar este mes** dejas fuera un mes entero.',
+              'En Revolut, el extracto trae también tus **pockets**. Al terminar, te pregunta a qué cuenta van, para importarlos ahí con su saldo.',
             ],
           },
           {
-            titulo: 'Sin duplicados',
+            titulo: 'Revisar antes de guardar',
             lista: [
-              'Si un movimiento coincide con algo ya apuntado (mismo importe y fecha parecida), se marca como **ya venido** y se ajusta el importe real, en lugar de apuntarlo dos veces.',
-              'Una transferencia que ya entró con el extracto de la otra cuenta se marca como **ya registrada**: no se apunta dos veces.',
-              'La aplicación **recuerda la categoría** de cada concepto y las huchas de tus movimientos de ahorro, para la próxima vez.',
+              'Los movimientos salen en tres grupos: **Para revisar**, **Con regla** (ya sabe qué hacer con ellos) y **Ya estaban** (ya apuntados).',
+              'De cada uno eliges qué es: gasto o ingreso con su categoría, **transferencia** a otra de tus cuentas, aportación o retirada de una cuenta de ahorro, o ignorarlo. Si el concepto nombra otra de tus cuentas, se propone como transferencia.',
+              'Con **Recordar así** guardas una **regla**: la próxima vez ese movimiento se clasifica solo. Las ves y cambias en Categorías y reglas › Reglas.',
+              'Una transferencia que ya entró con el extracto de la otra cuenta no se apunta dos veces.',
             ],
           },
         ],
       },
       {
         id: 'cierre',
-        titulo: 'Queda en cuenta y cierre del mes',
-        resumen: 'Cuánto dinero te queda y qué hacer con lo que sobra al acabar el mes.',
+        titulo: 'Conciliar y cerrar el mes',
+        resumen: 'Comprobar que lo apuntado cuadra con el banco y cerrar el mes.',
         icono: LockIcon,
         bloques: [
           {
             parrafos: [
-              '**Queda en cuenta** = saldo del mes anterior + ingresos − gastos − ahorro neto. El ahorro no es un gasto: es dinero que pasa de tu cuenta a tus huchas.',
-              'Cuando acaba un mes, la tarjeta **«Cierra…»** del menú lateral te recuerda cerrarlo. Al cerrarlo decides qué hacer con lo que sobró: **dejarlo en cuenta** (lo que sale elegido) o mandarlo **a huchas**, repartiéndolo entre varias si quieres con **Añadir otra hucha**.',
-              'Lo que se queda en cuenta pasa al mes siguiente. No es un ingreso ni cambia el saldo de tus cuentas (ese dinero ya estaba en ellas): solo se suma a lo que **queda en cuenta**. En el Mes lo ves aparte: **Resultado del mes** es solo ese mes (ingresos − gastos − ahorro) y la cifra **De noviembre** (o del mes que toque) es lo que arrastras; las dos juntas dan lo que queda en cuenta. Al cerrar, se decide sobre el total. Si el mes acabó en negativo, puedes cubrirlo retirando de una o varias huchas.',
+              'En **Conciliar** cada mes pasa unas comprobaciones: **saldos** (el de la app frente al del banco en el último día del mes), **traspasos** (que tengan las dos cuentas), **lo que esperabas** del Plan, **ahorro**, **pagos al Hogar** y **límites**. Cada una sale en **verde** (bien), **ámbar** (aviso), **rojo** (no cuadra) o **gris** (sin comprobar). Pulsa una para ver su detalle.',
+              'El saldo del banco se guarda al importar un extracto. Si no lo hay, la cuenta sale en gris y no impide el verde: pulsa **Escribir saldo** y apunta el que diga el banco ese día. Si algo del Plan no va a llegar este mes, pulsa **Ya no llegará**.',
+              'Si un saldo no cuadra, abre la cuenta y pulsa **Cuadrar**: te dice desde qué día buscar la diferencia.',
+              'Con nada en rojo, **Cerrar mes** lo bloquea y guarda el resultado. Si hay avisos en ámbar, antes marca **Acepto los avisos en ámbar**. Al desbloquear el mes, la conciliación se borra y se puede volver a hacer. Cuando acaba un mes, la tarjeta **«Concilia…»** del menú lateral te lo recuerda.',
             ],
           },
         ],
@@ -214,7 +175,7 @@ export const GRUPOS: Grupo[] = [
         bloques: [
           {
             parrafos: [
-              'Aquí están los pagos de este mes y del siguiente que tienen fecha, sacados del **Previsto** y de **Recurrentes**. El número naranja del menú cuenta los de los próximos 7 días; en el escritorio, Avisos te explica qué pagos lo forman.',
+              'Aquí están los pagos de este mes y del siguiente que tienen fecha, sacados del **Plan** (Previsto y Recurrentes). El número naranja del menú cuenta los de los próximos 7 días; en el escritorio, Avisos te explica qué pagos lo forman.',
               'Activa las **notificaciones** en Avisos y te avisaremos en ese dispositivo la víspera y el mismo día de cada pago. Se activan en cada dispositivo por separado.',
             ],
           },
@@ -223,23 +184,36 @@ export const GRUPOS: Grupo[] = [
     ],
   },
   {
-    id: 'modulos',
-    titulo: 'Módulos',
+    id: 'plan',
+    titulo: 'Plan',
     temas: [
       {
-        id: 'huchas',
-        titulo: 'Huchas',
-        resumen: 'Tu dinero apartado, separado por objetivos: emergencias, vacaciones, coche…',
-        icono: PiggyIcon,
+        id: 'reparto',
+        titulo: 'Reparto por cuenta',
+        resumen: 'Cuánto mover a cada cuenta cuando cobras.',
+        icono: TargetIcon,
         bloques: [
           {
             parrafos: [
-              'Cada hucha guarda un dinero apartado con su **saldo**. Al crearla, indica cuánto hay hoy en ella y elige su **icono**, de la misma biblioteca que las categorías.',
-              'Puede tener un **objetivo** con importe y, si quieres, fecha. Con fecha, lo que toca aportar al mes aparece como fila Modular en el Previsto.',
-              'Las aportaciones y las retiradas se apuntan en el **Mes**, en el bloque Huchas, y actualizan el saldo al momento.',
-              'Con el botón de **movimientos** de cada hucha ves todas sus aportaciones y retiradas mes a mes, y puedes **añadir**, **cambiar** o **eliminar** las de cualquier mes. Si el mes está **bloqueado**, te avisa antes de guardar: el cambio altera su balance y lo que queda en cuenta en los meses siguientes.',
-              'La **meta del año** cuenta lo aportado menos lo retirado de todas las huchas durante el año.',
-              'En Personal, una hucha puede estar en una **cuenta** (por ejemplo, un pocket de Revolut). Aportar a ella pasa el dinero de la cuenta principal, o de la que elijas en el movimiento, a la de la hucha.',
+              'Es la primera pestaña del **Plan**. Junta todo lo del Previsto y los Recurrentes por la cuenta en que **se aparta** el dinero, y te da el total de cada una: lo que tienes que mover a cada cuenta al cobrar.',
+              'Cada línea va sola a su sitio: una transferencia, a su cuenta de destino si sale de la principal, o a la cuenta de la que sale si no (por ejemplo, un plan de pensiones que se cobra en otro banco); la aportación al Hogar, a Hogar; un gasto que se paga desde otra cuenta, a esa cuenta; lo demás **se queda en la principal**.',
+              'Lo que no es mensual cuenta por su parte de cada mes: un pago trimestral, entre 3; uno anual, entre 12.',
+              'Toca una línea para cambiar **Se aparta en** o para marcar **Importe estimado: la media de lo gastado**, para gastos que varían (gasolina, súper…). Entonces el importe es la media de los últimos meses y sale con «~».',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'presupuesto',
+        titulo: 'Previsto',
+        resumen: 'Tus ingresos, gastos fijos y ahorro de cada mes.',
+        icono: ReceiptIcon,
+        bloques: [
+          {
+            parrafos: [
+              'El **Previsto** reúne lo que esperas cada mes: tus **ingresos fijos** (nómina…), tus **gastos fijos** (alquiler, seguros…) con su categoría, y el **ahorro previsto** en cada cuenta de ahorro. Cada línea lleva su **cuenta** y su **fecha** (el día del mes en que se cobra).',
+              'No se copia en el Mes: sirve para el **Reparto**, para **Avisos** y para comprobar al **conciliar** que ha llegado lo que esperabas.',
+              'Las filas **Modulares** vienen de los Recurrentes y de lo que toca aportar a las cuentas de ahorro con objetivo. Se cambian en su sitio, no aquí.',
             ],
           },
         ],
@@ -253,23 +227,25 @@ export const GRUPOS: Grupo[] = [
           {
             parrafos: [
               'Pueden repetirse **cada mes**, **cada 2 meses**, **cada trimestre** o **cada año**. Puedes quitar los meses en que no se cobran.',
-              'Eliges si van al Previsto y al Mes **en una sola línea** (prorrateados si no son mensuales) o **uno a uno**. Si van en una sola línea, puedes marcar los que quieras **en su propia línea**, con su categoría y su cuenta. También salen en Avisos.',
-              'Con una **fecha de fin** (préstamos, hipoteca, cuotas de una compra…) se añaden al Mes hasta ese mes incluido. Después quedan como **Terminado**: ya no cuentan en el Previsto, el Mes ni los avisos, y puedes borrarlos cuando quieras.',
+              'En el Plan van sumados en una línea **Recurrentes** (prorrateados si no son mensuales) o uno por uno. Si van sumados, puedes marcar los que quieras **en su propia línea**, con su categoría y su cuenta. También salen en Avisos.',
+              'Con una **fecha de fin** (préstamos, hipoteca, cuotas de una compra…) cuentan hasta ese mes incluido. Después quedan como **Terminado** y puedes borrarlos cuando quieras.',
             ],
           },
         ],
       },
       {
-        id: 'registros',
-        titulo: 'Suministros (Hogar)',
-        resumen: 'Facturas y consumos de luz y agua de la casa.',
-        icono: BoltIcon,
+        id: 'presupuesto-categorias',
+        titulo: 'Límites por categoría',
+        resumen: 'Cuánto quieres gastar como máximo en cada categoría, mes a mes.',
+        icono: PieIcon,
         bloques: [
           {
             parrafos: [
-              'Apunta las facturas o lecturas de **luz** y **agua** para ver cómo evoluciona el consumo.',
-              '**Luz** y **Agua** son categorías fijas del sistema (grupo Suministros). Crea un **recurrente** con la categoría Luz o Agua y un importe previsto: en el Mes será una previsión.',
-              'Con fecha de cobro, el importe del registro pasa solo al **Mes** de esa fecha y completa el gasto de su categoría (la previsión del recurrente o uno que ya hayas apuntado con esa categoría); si no hay ninguno, se añade como gasto. Así no lo apuntas dos veces.',
+              'Con **Crear presupuesto** eliges las categorías que quieres controlar ese mes (comida, ocio, ropa…) y escribes cuánto prevés gastar como máximo en cada una. Arriba ves el **total del mes**.',
+              'En cada categoría ves lo gastado en el Mes **de** su límite, una barra y lo que **queda** o cuánto **te pasas**. Lo que gastas en categorías sin límite sale aparte, en **Fuera del presupuesto**, con un botón para añadirlas.',
+              'Para cambiar importes, añadir o quitar categorías, usa **Editar presupuesto** o el lápiz de cada fila. Las categorías tratadas como transferencia o ignoradas no entran.',
+              'Con **Con la media de 6 meses** se crea ya relleno con lo que gastaste de media en cada categoría (o con los meses que haya). Al crearlo o editarlo, **Rellenar con la media** hace lo mismo con las categorías elegidas. Con **Copiar mes anterior** traes los límites del último mes que los tenga.',
+              'Al conciliar, la comprobación **límites** te avisa de las categorías en las que te has pasado.',
             ],
           },
         ],
@@ -279,6 +255,81 @@ export const GRUPOS: Grupo[] = [
   {
     id: 'ajustes',
     titulo: 'Ajustes',
+    temas: [
+      {
+        id: 'cuentas',
+        titulo: 'Cuentas',
+        resumen: 'El saldo de cada cuenta, con sus gastos, ingresos y transferencias.',
+        icono: BankIcon,
+        bloques: [
+          {
+            parrafos: [
+              'Cada cuenta tiene un **tipo** (corriente, ahorro, tarjeta, efectivo o inversión) y un **saldo inicial** en un día; al crearla es obligatorio (0 vale). La fecha que propone es anterior a todo lo apuntado, para no dejar fuera nada: si importas extractos más antiguos, usa una fecha anterior a ellos. Desde ese día, el saldo cambia con cada movimiento de la cuenta.',
+              'En **Cuentas** ves el saldo de hoy de cada una y el **proyectado**, que suma lo pendiente. Al abrir una cuenta ves la gráfica de su saldo y sus movimientos con el saldo tras cada uno. Arriba eliges el **periodo**, como en Estadísticas. Toca el **concepto** de un movimiento para abrirlo y cambiarlo.',
+              '**Cuadrar** compara el saldo de la app con el del banco en un día y te dice desde cuándo buscar una diferencia.',
+              'Una **transferencia** entre tus cuentas no es un gasto ni un ingreso: solo mueve el saldo de las dos. Si el dinero va a otra persona, apúntalo como gasto.',
+              'La **cuenta principal** es la de los ingresos nuevos y de la que salen por defecto las aportaciones al ahorro. Siempre suma en Dinero en cuentas.',
+              'Desmarca **Suma en Dinero en cuentas** en el dinero que no tocas, como un plan de pensiones: la cuenta sigue con su saldo, pero no entra en el total del Resumen.',
+              'Lo que no tiene cuenta no cuenta en ningún saldo. Puedes elegir su cuenta en el Mes o pasarlo todo a la principal desde Cuentas.',
+              'En **Hogar** funcionan igual: las cuentas son los bancos con los que paga la casa, y las **aportaciones** de cada persona entran en la cuenta principal. Solo los editores y administradores pueden cambiarlas.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'huchas',
+        titulo: 'Cuentas de ahorro',
+        resumen: 'Tu dinero apartado, separado por objetivos: emergencias, vacaciones, coche…',
+        icono: PiggyIcon,
+        bloques: [
+          {
+            parrafos: [
+              'Una cuenta de ahorro es una cuenta del tipo **Ahorro**: un pocket, un depósito o una cuenta remunerada. Las tienes todas en **Módulos › Ahorro**, con su saldo.',
+              'Puede tener un **objetivo** con importe y, si quieres, fecha. Con fecha, lo que toca aportar al mes aparece en el Plan.',
+              'Aportar o retirar es una **transferencia** entre la principal (o la cuenta que elijas) y la de ahorro, así que no cuenta como gasto. Hazlo con **Aportar** y **Retirar** en la cuenta o en el bloque Ahorro del Mes; al importar, márcalo como transferencia a esa cuenta.',
+              'Un gasto pagado desde una cuenta de ahorro necesita su **categoría**: si no la tiene, al conciliar te pregunta si era una retirada.',
+              'La **meta del año** cuenta lo aportado menos lo retirado durante el año.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'categorias',
+        titulo: 'Categorías y reglas',
+        resumen: 'En qué gastas, y cómo se clasifica cada movimiento al importar.',
+        icono: TagsIcon,
+        bloques: [
+          {
+            parrafos: [
+              'Crea las **categorías** que usarás en el Mes, el Plan y las Estadísticas. Cada categoría lleva un **icono** y un **color**. Ordénalas en **grupos** (Vivienda, Transporte, Ocio…); al borrar un grupo, sus categorías quedan «Sin grupo». Con **Fusionar** juntas dos categorías en una.',
+              'Opciones de cada categoría: **Tratar como transferencia** (no cuenta como gasto en las Estadísticas), **Ignorar en los informes** (se queda en el Mes, pero no sale en las Estadísticas ni en el Resumen) y **Ocultar** (no sale al elegir categoría; lo ya apuntado la conserva).',
+              'En la pestaña **Reglas** está lo que se recuerda al importar: según el texto del banco, qué es cada movimiento, su categoría o la otra cuenta. Si varias encajan, gana la que tiene más condiciones.',
+              'En Hogar, **Luz** y **Agua** son categorías del sistema: las completan las facturas de Suministros y no se pueden borrar ni renombrar.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'inicio-mes',
+        titulo: 'Inicio de mes',
+        resumen: 'Qué día empieza tu mes: un día fijo o al cobrar la nómina.',
+        icono: CalendarIcon,
+        bloques: [
+          {
+            parrafos: [
+              'En **Configuración › Inicio de mes** decides, para Personal y para Hogar, a qué mes va cada movimiento según su fecha. Vale para importar, apuntar a mano y la IA.',
+              '**Un día fijo**: el 1 es el mes natural. Si en tu casa las aportaciones llegan a final de mes, elige ese día (por ejemplo, el 27) y lo de ese día en adelante cuenta para el mes siguiente.',
+              '**Al cobrar la nómina**: el mes empieza el día que llega el cobro con el texto que indiques; si un mes no llega, el día de respaldo. También puedes marcar un ingreso como **Ingreso que inicia el mes** dentro de tu cuenta principal.',
+              'Cambiarlo no mueve lo ya apuntado.',
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'modulos',
+    titulo: 'Módulos',
     temas: [
       {
         id: 'estadisticas',
@@ -296,38 +347,16 @@ export const GRUPOS: Grupo[] = [
         ],
       },
       {
-        id: 'cuentas',
-        titulo: 'Cuentas',
-        resumen: 'El saldo de cada cuenta, con sus gastos, ingresos y transferencias.',
-        icono: BankIcon,
+        id: 'registros',
+        titulo: 'Suministros (Hogar)',
+        resumen: 'Facturas y consumos de luz y agua de la casa.',
+        icono: BoltIcon,
         bloques: [
           {
             parrafos: [
-              'Cada cuenta (banco, tarjeta, efectivo…) tiene un **tipo** y un **saldo inicial** al empezar un día. Desde esa fecha, su saldo cambia con los gastos e ingresos del Mes que llevan esa cuenta, con las transferencias y con las huchas que están en otra cuenta.',
-              'En **Cuentas** ves el saldo de hoy de cada una y el **proyectado**, que suma lo que está pendiente de cobrar y pagar. Al abrir una cuenta ves la gráfica de su saldo y sus movimientos con el saldo tras cada uno. Arriba eliges el **periodo** (el mes, 3, 6 o 12 meses, el año, todo o unas fechas), como en Estadísticas.',
-              'Toca el **concepto** de un movimiento para abrirlo y cambiarlo.',
-              'Una **transferencia** entre tus cuentas no es un gasto ni un ingreso: solo mueve el saldo de las dos. Si el dinero va a otra persona, apúntalo como gasto.',
-              'La **cuenta principal** es la cuenta por defecto de los ingresos nuevos y de la que salen las aportaciones a huchas que están en otra cuenta.',
-              'Lo que no tiene cuenta no cuenta en ningún saldo. Puedes elegir su cuenta en el Mes o pasarlo todo a la principal desde Cuentas.',
-              'Si cobras a final de mes, abre el ingreso (la nómina, por ejemplo) en los movimientos de tu **cuenta principal** y activa **Ingreso que inicia el mes de…**. Solo los ingresos con fecha de la cuenta principal pueden iniciar el mes. Desde ese día empieza el mes siguiente. Lo ya apuntado desde ese día (de todas las cuentas) pasa a ese mes, completando lo que esperaba el Previsto, y al importar extractos el mes también empezará ese día. Funciona igual en Personal y en Hogar. Los meses bloqueados no se tocan.',
-              'En **Hogar** funcionan igual: las cuentas son los bancos con los que paga la casa, y las **aportaciones** de cada persona entran en la cuenta principal. Los gastos y aportaciones se apuntan en el Mes; desde la cuenta puedes añadir transferencias. Solo los editores y administradores pueden cambiarlas.',
-            ],
-          },
-        ],
-      },
-      {
-        id: 'categorias',
-        titulo: 'Categorías',
-        resumen: 'Las etiquetas que usas al apuntar cualquier gasto o ingreso.',
-        icono: TagsIcon,
-        bloques: [
-          {
-            parrafos: [
-              'Crea las **categorías** que usarás en el Previsto, el Mes, el Presupuesto y las Estadísticas. Cada categoría lleva un **icono** y un **color** que verás en toda la aplicación.',
-              'Ordena las categorías en **grupos** (Vivienda, Transporte, Ocio…), cada uno con su color e icono. Pliega un grupo para verlo más recogido y cambia su orden con las flechas. Al borrar un grupo, sus categorías quedan «Sin grupo».',
-              'Opciones de cada categoría: **Tratar como transferencia** (movimientos entre tus cuentas: no cuentan como gasto en las Estadísticas), **Ignorar en los informes** (se quedan en el Mes, pero no salen en las Estadísticas ni en el Resumen) y **Ocultar** (no sale al elegir categoría; lo ya apuntado la conserva).',
-              'En Hogar, **Luz** y **Agua** son categorías del sistema: las completan las facturas del módulo Suministros y no se pueden borrar ni renombrar.',
-              'Personal y Hogar tienen sus propias categorías y grupos. Los bancos son tus **Cuentas**, en Ajustes › Cuentas.',
+              'Apunta las facturas o lecturas de **luz** y **agua** para ver cómo evoluciona el consumo.',
+              '**Luz** y **Agua** son categorías fijas del sistema (grupo Suministros). Crea un **recurrente** con la categoría Luz o Agua y un importe previsto.',
+              'Con fecha de cobro, el importe del registro pasa solo al **Mes** de esa fecha y completa el gasto de su categoría si ya está apuntado; si no, se añade como gasto. Así no lo apuntas dos veces.',
             ],
           },
         ],
@@ -340,8 +369,8 @@ export const GRUPOS: Grupo[] = [
     temas: [
       {
         id: 'configuracion',
-        titulo: 'Configuración',
-        resumen: 'Tu perfil, tu cuenta, el tema y tus copias de seguridad.',
+        titulo: 'Perfil, tema y copias',
+        resumen: 'Lo que hay en Configuración, abajo del menú: tu perfil, tu cuenta, el tema y tus copias de seguridad.',
         icono: SettingsIcon,
         bloques: [
           {
@@ -349,6 +378,7 @@ export const GRUPOS: Grupo[] = [
               '**Perfil**: tu foto, tu nombre y tu usuario.',
               '**Cuenta**: cambia tu contraseña, y activa la verificación en dos pasos.',
               '**Tema**: el tema, el modo claro, oscuro o el del sistema, el color de acento y qué espacio se abre al iniciar sesión.',
+              '**Inicio de mes**: qué día empieza el mes en Personal y en Hogar. Mira el tema «Inicio de mes».',
               '**Importar y exportar**: descarga tus datos personales en un archivo JSON o recupéralos. Los administradores también tienen aquí la copia de seguridad de Hogar.',
               '**Integraciones**: conecta una IA (Claude, ChatGPT…) a tus finanzas. Mira el tema «Conectar una IA».',
               '**Usuarios** y **Actualizaciones** (solo administradores): crea y gestiona usuarios y mantén la aplicación al día.',
@@ -373,9 +403,9 @@ export const GRUPOS: Grupo[] = [
           {
             titulo: 'Permisos',
             lista: [
-              '**Solo consultar**: lee meses, gastos, ingresos, cuentas y sus saldos, huchas y sus movimientos, recurrentes, el presupuesto, las estadísticas y las reglas de importación.',
-              '**Consultar y añadir**: además apunta gastos, ingresos, transferencias entre cuentas y movimientos de huchas, en Personal y en Hogar, con su cuenta, su fecha y el mes que le digas, e **importa extractos**: pásale el fichero del banco, te enseña lo que propone para cada movimiento y lo importa con lo que le corrijas, como el asistente de la cuenta.',
-              '**Añadir, editar y eliminar**: además cambia y borra gastos, ingresos y movimientos de huchas de los meses abiertos (todos sus campos: concepto, importe, categoría, **cuenta**, **fecha**, comentario, el mes al que pertenecen y si ya se ha cobrado o hecho), **divide un ingreso** entre varias cuentas, **bloquea y desbloquea meses** (siempre te pide permiso antes, y no deshace lo que decidiste al cerrarlos), cambia la **categoría** de gastos antiguos aunque su mes esté bloqueado, pone el presupuesto de cada categoría y crea, cambia u olvida las **reglas de importación** (lo que se recuerda de cada movimiento del banco).',
+              '**Solo consultar**: lee meses, gastos, ingresos, cuentas y sus saldos, cuentas de ahorro y sus movimientos, recurrentes, los límites por categoría, las estadísticas, las reglas de importación y la **conciliación** de cada mes.',
+              '**Consultar y añadir**: además apunta gastos, ingresos, transferencias entre cuentas y aportaciones o retiradas de ahorro, en Personal y en Hogar, con su cuenta, su fecha y el mes que le digas, e **importa extractos**: pásale el fichero del banco, te enseña lo que propone para cada movimiento y lo importa con lo que le corrijas, como el asistente de la cuenta.',
+              '**Añadir, editar y eliminar**: además cambia y borra gastos, ingresos y movimientos de ahorro de los meses abiertos (todos sus campos: concepto, importe, categoría, **cuenta**, **fecha**, comentario, el mes al que pertenecen y si ya se ha cobrado o hecho), **divide un ingreso** entre varias cuentas, **bloquea y desbloquea meses** (siempre te pide permiso antes, y no deshace lo que decidiste al cerrarlos), cambia la **categoría** de gastos antiguos aunque su mes esté bloqueado, pone el límite de cada categoría y crea, cambia u olvida las **reglas de importación** (lo que se recuerda de cada movimiento del banco).',
               'En Hogar solo puede cambiar datos si tu usuario es editor o administrador. Revoca una clave o desconecta una aplicación cuando quieras.',
             ],
           },
@@ -422,11 +452,13 @@ export const GRUPOS: Grupo[] = [
         resumen: 'Dudas habituales y cómo resolverlas.',
         icono: HelpIcon,
         bloques: [
-          { titulo: '¿Por qué el ahorro no cuenta como gasto?', parrafos: ['Porque el dinero sigue siendo tuyo: solo pasa de tu cuenta a una hucha. Por eso resta de lo que **queda en cuenta**, pero no aparece entre los gastos.'] },
-          { titulo: 'No puedo cambiar nada en un mes', parrafos: ['Está **bloqueado**. Los meses pasados se bloquean solos; ábrelo con el candado del Mes. En Hogar, además, necesitas ser editor o administrador.'] },
+          { titulo: '¿Por qué el ahorro no cuenta como gasto?', parrafos: ['Porque el dinero sigue siendo tuyo: solo pasa de una cuenta a tu cuenta de ahorro. Es una transferencia, así que no aparece entre los gastos.'] },
+          { titulo: 'No puedo cambiar nada en un mes', parrafos: ['Está **bloqueado**. Los meses pasados y los ya cerrados en Conciliar se bloquean; ábrelo con el candado del Mes. En Hogar, además, necesitas ser editor o administrador.'] },
           { titulo: 'No veo Hogar', parrafos: ['Hogar lo activa un **administrador**. Hasta entonces solo lo ven los administradores.'] },
+          { titulo: 'Un movimiento sale en el mes que no es', parrafos: ['El mes de cada movimiento sale de su fecha y de tu **Inicio de mes** (Configuración › Inicio de mes). Si cobras o aportas a final de mes, haz que el mes empiece ese día.'] },
+          { titulo: 'El saldo de una cuenta no cuadra con el banco', parrafos: ['Abre la cuenta y pulsa **Cuadrar**: con el saldo del banco de un día te dice desde cuándo buscar la diferencia. Revisa también que el **saldo inicial** sea de un día anterior a lo primero importado.'] },
           { titulo: 'He olvidado mi contraseña', parrafos: ['Pide a un administrador que te la restablezca desde **Configuración › Usuarios**.'] },
-          { titulo: 'Un pago no sale en Avisos', parrafos: ['Solo salen los pagos con **fecha**. Añádeselo en el Previsto o en Recurrentes.'] },
+          { titulo: 'Un pago no sale en Avisos', parrafos: ['Solo salen los pagos con **fecha**. Añádesela en el Plan, en Previsto o en Recurrentes.'] },
         ],
       },
     ],

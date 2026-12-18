@@ -1,7 +1,6 @@
-import PresupuestoMesView from '@/components/presupuestoMes/PresupuestoMesView';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Personal · Presupuesto' };
-
-export default function PresupuestoPage() {
-  return <PresupuestoMesView scope="personal" />;
+/** Ahora es una pestaña del Plan */
+export default function Redirigir() {
+  redirect('/personal/plan?ver=limites');
 }

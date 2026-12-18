@@ -1,27 +1,29 @@
+import crypto from 'node:crypto';
 import {
-  getDb, getHuchas, getMovimientosMes, getGastos, getIngresos,
-  getPersonalGastosMes, getPersonalIngresosMes, getCuentas, getMes, getPersonalMes, getOrCreateMes, applyFijosToMes,
-  mesDelAmbito, isMesBloqueado, idAmbito, idCategoria, createGasto, createIngreso, createPersonalGastoMes, createPersonalIngresoMes,
-  createMovimiento, getMovimiento, updateMovimiento, insertarMovimiento, actualizarMovimiento, type Ambito,
+  getDb, getHuchas, getCuentas, getMes, getPersonalMes, idAmbito, idCategoria, insertarMovimiento, miembroDeConcepto, mesDeFechaAmbito, type Ambito,
 } from './db';
-import { crearMesPersonalConPrevisto } from './mesesPersonal';
 import { asignarMeses } from './inicioMes';
-import { claveMovimiento, conceptoSugerido, type MovimientoExtracto } from './extractos';
+import { claveMovimiento, conceptoSugerido, textoHuella, type MovimientoExtracto, type SaldoDia } from './extractos';
+import { guardarSaldosExtracto } from './saldosBanco';
+import { describirCondiciones, encajaSoloPorTexto, guardarRegla as guardarReglaV2, listarReglas, reglaPara, validarRegla, type Regla as ReglaV2 } from './reglas';
 
 /**
- * Asistente de importación de extractos: propone qué hacer con cada movimiento del banco
- * (cruzándolo con lo que ya hay en el Mes y con lo aprendido) y luego lo aplica.
+ * Asistente de importación de extractos de una cuenta: propone qué hacer con cada movimiento del banco
+ * (con lo aprendido y sin repetir lo que ya está) y luego lo aplica. Cada movimiento va al mes que le toca
+ * por su fecha (inicio de mes del ámbito); los meses que falten se crean vacíos.
+ *
+ * Contra duplicados, cada línea importada guarda su huella: hash de la cuenta, la fecha, el importe, el texto del
+ * banco y su orden entre las iguales del mismo día. Reimportar el mismo extracto, o uno que se solapa, no crea nada.
  */
 
 export type AccionImport = 'gasto' | 'ingreso' | 'hucha' | 'transferencia' | 'existente' | 'ignorar';
-export type TipoExistente = 'gasto' | 'prestamo' | 'ingreso' | 'movimiento' | 'transferencia';
+export type TipoExistente = 'gasto' | 'ingreso' | 'movimiento' | 'transferencia';
 
+/** Lo que ya está apuntado y corresponde a la línea del banco */
 export interface LineaExistente {
   tipo: TipoExistente; id: number; concepto: string;
   /** Con el signo del banco: negativo si es una salida */
   importe: number; fecha: string | null;
-  /** Ya marcada como cobrada/hecha (o sin estado, como los ingresos) */
-  hecho: boolean;
 }
 
 export interface Propuesta {
@@ -29,24 +31,34 @@ export interface Propuesta {
   concepto: string;
   categoria: string | null;
   hucha_id: number | null;
-  /** Transferencia: la otra cuenta (Personal) */
+  /** Transferencia: la otra cuenta */
   cuenta_id: number | null;
   existente: LineaExistente | null;
   /** La acción viene de una regla aprendida */
   recordado: boolean;
+  /** La regla que se aplicó */
+  regla_id: number | null;
+  /** Hay que mirarla: una regla encaja por el texto pero no por el importe o el día, o la regla está incompleta */
+  dudosa: boolean;
+  /** Por qué se propone así, en pocas palabras */
+  motivo: string;
+  /** Huella de la línea del banco */
+  huella: string;
 }
 
 export interface LineaImport {
   fecha: string; importe: number;
-  /** Concepto con el que se apunta en el Mes (el que haya elegido quien importa) */
+  /** Concepto con el que se apunta (el que haya elegido quien importa) */
   concepto: string;
-  /** Texto original del banco: con él se recuerda la decisión */
+  /** Texto original del banco: con él se recuerda la decisión y se calcula la huella */
   concepto_banco: string; detalle: string;
   accion: AccionImport; categoria: string | null; hucha_id: number | null;
   cuenta_id: number | null;
   existente: { tipo: TipoExistente; id: number } | null;
   recordar: boolean;
-  /** Mes (YYYY-MM) al que va: el de su fecha o, si el mes empieza al cobrar la nómina, el siguiente */
+  /** Huella que dio la propuesta; si falta, se calcula de nuevo con el orden de las líneas */
+  huella?: string;
+  /** Mes (YYYY-MM) que dio la propuesta; solo informativo: el mes sale siempre de la fecha */
   mes?: string;
 }
 
@@ -54,43 +66,104 @@ export interface Regla { accion: Exclude<AccionImport, 'existente'>; concepto: s
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const palabras = (s: string) => new Set(norm(s).replace(/[^a-z]+/g, ' ').split(' ').filter(w => w.length >= 4));
-const VACIAS = new Set(['pago', 'tarjeta', 'compra', 'comercio', 'recibo', 'transferencia', 'recibida', 'realizada', 'adeudo', 'directo', 'sepa', 'cargo', 'abono', 'traspaso']);
 const centimos = (n: number) => Math.round(n * 100);
+const r2 = (n: number) => Math.round(n * 100) / 100;
 
-// Las reglas se guardan en la tabla `reglas` del modelo único: un paso a una hucha o una transferencia es un traspaso
-// hacia la otra cuenta (una hucha es una cuenta de ahorro). Aquí se les da la forma del asistente.
-type FilaRegla = { clave: string; accion: string; concepto: string | null; categoria: string | null; cuenta_id: number | null; cuenta_tipo: string | null; updated_at: string | null };
-const SELECT_REGLAS = `SELECT r.clave, r.accion, r.concepto, c.nombre AS categoria, r.cuenta_id, cu.tipo AS cuenta_tipo, r.updated_at
-  FROM reglas r LEFT JOIN categorias c ON c.id = r.categoria_id LEFT JOIN cuentas cu ON cu.id = r.cuenta_id WHERE r.ambito_id = ?`;
-function aRegla(f: FilaRegla): Regla & { clave: string; updated_at: string | null } {
-  const hucha = f.accion === 'traspaso' && f.cuenta_tipo === 'ahorro';
-  const accion = (f.accion === 'traspaso' ? (hucha ? 'hucha' : 'transferencia') : f.accion) as Regla['accion'];
-  return { clave: f.clave, accion, concepto: f.concepto, categoria: f.categoria, hucha_id: hucha ? f.cuenta_id : null,
-    cuenta_id: hucha ? null : f.cuenta_id, updated_at: f.updated_at };
+// ── Huella ─────────────────────────────────────────────────────────────────
+
+/** Huella de cada movimiento del extracto de una cuenta (en el orden dado) */
+export function huellas(cuentaId: number, movs: Pick<MovimientoExtracto, 'fecha' | 'importe' | 'concepto' | 'detalle'>[]): string[] {
+  const vistos = new Map<string, number>();
+  return movs.map(m => {
+    const base = `${cuentaId}|${m.fecha.slice(0, 10)}|${centimos(m.importe)}|${textoHuella(m)}`;
+    const n = vistos.get(base) ?? 0;
+    vistos.set(base, n + 1);
+    return crypto.createHash('sha1').update(`${base}|${n}`).digest('hex').slice(0, 24);
+  });
 }
 
-function getReglas(a: Ambito): Map<string, Regla> {
-  const filas = getDb().prepare(SELECT_REGLAS).all(idAmbito(a)) as FilaRegla[];
-  return new Map(filas.map(f => [f.clave, aRegla(f)]));
+type FilaMov = { id: number; tipo: 'gasto' | 'ingreso' | 'traspaso'; concepto: string; importe: number; fecha: string | null;
+  cuenta_id: number | null; contracuenta_id: number | null; huella: string | null; huella_contra: string | null; contra_tipo: string | null };
+const SELECT_FILA = `SELECT mv.id, mv.tipo, mv.concepto, mv.importe, mv.fecha, mv.cuenta_id, mv.contracuenta_id, mv.huella, mv.huella_contra, c.tipo AS contra_tipo
+  FROM movimientos mv LEFT JOIN cuentas c ON c.id = mv.contracuenta_id`;
+
+/** Lo ya apuntado con esa huella (importado antes, desde esta cuenta o desde la otra de un traspaso) */
+function porHuella(amb: number, huella: string): FilaMov | undefined {
+  return getDb().prepare(`${SELECT_FILA} WHERE mv.ambito_id = ? AND (mv.huella = ? OR mv.huella_contra = ?)`).get(amb, huella, huella) as FilaMov | undefined;
 }
 
-/** Las reglas aprendidas al importar, con su clave (el texto del banco normalizado) */
-export function listarReglas(a: Ambito): (Regla & { clave: string; updated_at: string | null })[] {
-  return (getDb().prepare(`${SELECT_REGLAS} ORDER BY r.clave`).all(idAmbito(a)) as FilaRegla[]).map(aRegla);
+/** Cómo se ve lo ya apuntado desde la cuenta del extracto */
+function comoExistente(f: FilaMov, origenId: number): LineaExistente {
+  const fecha = f.fecha?.slice(0, 10) ?? null;
+  if (f.tipo === 'gasto') return { tipo: 'gasto', id: f.id, concepto: f.concepto, importe: -f.importe, fecha };
+  if (f.tipo === 'ingreso') return { tipo: 'ingreso', id: f.id, concepto: f.concepto, importe: f.importe, fecha };
+  const sale = f.cuenta_id === origenId;
+  return { tipo: f.contra_tipo === 'ahorro' ? 'movimiento' : 'transferencia', id: f.id, concepto: f.concepto, importe: sale ? -f.importe : f.importe, fecha };
 }
 
-/** Olvida una regla; false si no existía */
-export function borrarRegla(a: Ambito, clave: string): boolean {
-  return getDb().prepare('DELETE FROM reglas WHERE ambito_id = ? AND clave = ?').run(idAmbito(a), clave).changes > 0;
+/**
+ * Lo que ya está apuntado sin huella (de antes de la huella, o apuntado a mano) y es esta línea del banco:
+ * de la misma cuenta, el mismo día y el mismo importe. Un traspaso entre cuentas propias vale con hasta 3 días
+ * de diferencia (cada banco lo fecha a su manera). Cada línea apuntada se usa una sola vez.
+ */
+function sinHuella(amb: number, origenId: number, m: Pick<MovimientoExtracto, 'fecha' | 'importe'>, usados: Set<number>): FilaMov | undefined {
+  const sale = m.importe < 0 ? 1 : 0;
+  const filas = getDb().prepare(`${SELECT_FILA}
+    WHERE mv.ambito_id = ? AND ROUND(ABS(mv.importe), 2) = ? AND mv.fecha IS NOT NULL
+      AND substr(mv.fecha, 1, 10) BETWEEN date(?, '-3 days') AND date(?, '+3 days')
+      AND (
+        (mv.tipo = 'gasto' AND ? = 1 AND mv.cuenta_id = ? AND mv.huella IS NULL) OR
+        (mv.tipo = 'ingreso' AND ? = 0 AND mv.cuenta_id = ? AND mv.huella IS NULL) OR
+        (mv.tipo = 'traspaso' AND ((? = 1 AND mv.cuenta_id = ?) OR (? = 0 AND mv.contracuenta_id = ?)) AND (mv.huella IS NULL OR mv.huella_contra IS NULL))
+      )
+    ORDER BY ABS(julianday(substr(mv.fecha, 1, 10)) - julianday(?)), mv.id`)
+    .all(amb, Math.abs(r2(m.importe)), m.fecha, m.fecha, sale, origenId, sale, origenId, sale, origenId, sale, origenId, m.fecha) as FilaMov[];
+  return filas.find(f => !usados.has(f.id) && (f.tipo === 'traspaso' || f.fecha?.slice(0, 10) === m.fecha.slice(0, 10)));
 }
 
-export function guardarRegla(a: Ambito, clave: string, r: Regla): void {
-  const traspaso = r.accion === 'hucha' || r.accion === 'transferencia';
-  getDb().prepare(`INSERT INTO reglas (ambito_id, clave, accion, concepto, categoria_id, cuenta_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-    ON CONFLICT(ambito_id, clave) DO UPDATE SET accion = excluded.accion, concepto = excluded.concepto, categoria_id = excluded.categoria_id,
-      cuenta_id = excluded.cuenta_id, updated_at = excluded.updated_at`)
-    .run(idAmbito(a), clave, traspaso ? 'traspaso' : r.accion, r.concepto, idCategoria(a, r.categoria),
-      r.accion === 'hucha' ? r.hucha_id : r.accion === 'transferencia' ? r.cuenta_id : null);
+/**
+ * La otra cara de un traspaso ya importada desde la otra cuenta como gasto o ingreso (cuando allí no se supo que era
+ * un traspaso): en la otra cuenta, del mismo importe, en sentido contrario y con hasta 3 días de diferencia.
+ */
+function parejaTraspaso(amb: number, origenId: number, otraId: number, m: Pick<MovimientoExtracto, 'fecha' | 'importe'>, usados: Set<number>): FilaMov | undefined {
+  // Si sale de la cuenta del extracto, en la otra entró: un ingreso; y al revés
+  const tipo = m.importe < 0 ? 'ingreso' : 'gasto';
+  const filas = getDb().prepare(`${SELECT_FILA}
+    WHERE mv.ambito_id = ? AND mv.tipo = ? AND mv.cuenta_id = ? AND mv.enlace_id IS NULL AND ROUND(ABS(mv.importe), 2) = ? AND mv.fecha IS NOT NULL
+      AND substr(mv.fecha, 1, 10) BETWEEN date(?, '-3 days') AND date(?, '+3 days')
+    ORDER BY ABS(julianday(substr(mv.fecha, 1, 10)) - julianday(?)), mv.id`)
+    .all(amb, tipo, otraId, Math.abs(r2(m.importe)), m.fecha, m.fecha, m.fecha) as FilaMov[];
+  return filas.find(f => !usados.has(f.id));
+}
+
+/** Convierte el gasto o ingreso de la otra cuenta en el traspaso entre las dos (una sola línea) */
+function juntarTraspaso(f: FilaMov, origenId: number, sale: boolean, huella: string): void {
+  const otra = f.cuenta_id!;
+  getDb().prepare(`UPDATE movimientos SET tipo = 'traspaso', importe = ?, cuenta_id = ?, contracuenta_id = ?, categoria_id = NULL, miembro_id = NULL, huella_contra = ?
+    WHERE id = ?`).run(Math.abs(f.importe), sale ? origenId : otra, sale ? otra : origenId, huella, f.id);
+}
+
+// ── Reglas aprendidas ──────────────────────────────────────────────────────
+
+/**
+ * Lo que recuerda el asistente con «Recordar»: una regla de solo texto (las condiciones se ponen en Reglas).
+ * Un paso a una hucha o una transferencia se guarda como traspaso hacia la otra cuenta (una hucha es una cuenta).
+ */
+export function recordarRegla(a: Ambito, clave: string, r: Regla): number {
+  const accion = r.accion === 'hucha' || r.accion === 'transferencia' ? 'traspaso' : r.accion;
+  const datos = validarRegla(a, {
+    texto: clave, accion, concepto: r.concepto, categoria_id: r.accion === 'gasto' ? idCategoriaExistente(a, r.categoria) : null,
+    cuenta_id: r.accion === 'hucha' ? r.hucha_id : r.accion === 'transferencia' ? r.cuenta_id : null,
+  });
+  if (typeof datos === 'string') throw new Error(datos);
+  return guardarReglaV2(a, datos);
+}
+
+/** Id de una categoría de gasto del ámbito por su nombre, sin crearla */
+function idCategoriaExistente(a: Ambito, nombre: string | null): number | null {
+  if (!nombre) return null;
+  const f = getDb().prepare("SELECT id FROM categorias WHERE ambito_id = ? AND lower(nombre) = lower(?)").get(idAmbito(a), nombre) as { id: number } | undefined;
+  return f?.id ?? null;
 }
 
 /** Categoría con la que se apuntó por última vez un gasto con el mismo concepto */
@@ -100,53 +173,25 @@ function categoriaAnterior(a: Ambito, concepto: string): string | null {
   return fila?.categoria ?? null;
 }
 
+// ── Propuesta ──────────────────────────────────────────────────────────────
+
 /** Cuentas del ámbito y la del extracto, por su nombre */
-function cuentasDe(a: Ambito, banco: string | null) {
-  const cuentas = getCuentas(a).map(c => ({ id: c.id, nombre: c.nombre }));
-  const origen = banco ? cuentas.find(c => c.nombre.toLowerCase() === banco.toLowerCase()) ?? null : null;
+function cuentasDe(a: Ambito, banco: string) {
+  const cuentas = getCuentas(a).map(c => ({ id: c.id, nombre: c.nombre, alias: c.alias ?? null }));
+  const origen = cuentas.find(c => c.nombre.toLowerCase() === banco.toLowerCase()) ?? null;
   return { cuentas, origen };
 }
 
-/** Todo lo que ya hay apuntado en el Mes, con el signo con el que aparecería en el banco */
-function lineasDelMes(mesId: number | null, a: Ambito, origenId: number | null = null): LineaExistente[] {
-  if (mesId == null) return [];
-  const m = mesDelAmbito(mesId, a)!;
-  const out: LineaExistente[] = [];
-  if (a) {
-    for (const g of getPersonalGastosMes(a.userId, m.anio, m.mes)) out.push({ tipo: 'gasto', id: g.id, concepto: g.concepto, importe: -g.importe, fecha: g.fecha, hecho: !!g.cobrado });
-    for (const i of getPersonalIngresosMes(a.userId, m.anio, m.mes)) out.push({ tipo: 'ingreso', id: i.id, concepto: i.concepto, importe: i.importe, fecha: i.fecha, hecho: true });
-  } else {
-    for (const g of getGastos(mesId)) out.push({ tipo: 'gasto', id: g.id, concepto: g.gasto, importe: -g.importe, fecha: g.fecha, hecho: !!g.cobrado });
-    for (const i of getIngresos(mesId)) out.push({ tipo: 'ingreso', id: i.id, concepto: i.inquilino, importe: i.aportacion, fecha: null, hecho: true });
-  }
-  for (const mv of getMovimientosMes(mesId, a)) {
-    out.push({ tipo: 'movimiento', id: mv.id, concepto: mv.comentario || mv.hucha_nombre, importe: -mv.importe, fecha: mv.fecha, hecho: !!mv.hecho });
-  }
-  // Transferencias de la cuenta del extracto (p. ej. ya importadas desde el extracto de la otra cuenta),
-  // con unos días de margen a cada lado del mes
-  if (origenId != null) {
-    const desde = `${m.anio}-${String(m.mes).padStart(2, '0')}-01`;
-    // Traspasos entre cuentas corrientes (los de huchas ya salen arriba como movimientos)
-    const filas = getDb().prepare(`SELECT t.id, t.fecha, t.importe, t.cuenta_id AS origen_id, NULLIF(t.concepto, '') AS concepto, o.nombre AS origen, d.nombre AS destino
-      FROM movimientos t JOIN cuentas o ON o.id = t.cuenta_id JOIN cuentas d ON d.id = t.contracuenta_id
-      WHERE t.ambito_id = ? AND t.tipo = 'traspaso' AND o.tipo != 'ahorro' AND d.tipo != 'ahorro' AND (t.cuenta_id = ? OR t.contracuenta_id = ?)
-        AND t.fecha >= date(?, '-12 days') AND t.fecha < date(?, '+1 month', '+3 days')`)
-      .all(idAmbito(a), origenId, origenId, desde, desde) as { id: number; fecha: string; importe: number; origen_id: number; concepto: string | null; origen: string; destino: string }[];
-    for (const t of filas) {
-      const sale = t.origen_id === origenId;
-      out.push({ tipo: 'transferencia', id: t.id, concepto: t.concepto || (sale ? `Transferencia a ${t.destino}` : `Transferencia desde ${t.origen}`), importe: sale ? -t.importe : t.importe, fecha: t.fecha, hecho: true });
-    }
-  }
-  return out;
-}
+type CuentaOpc = { id: number; nombre: string; alias?: string | null };
 
-/** La otra cuenta propia que nombra el texto del movimiento (no la del extracto) */
-function cuentaDelTexto(m: MovimientoExtracto, cuentas: { id: number; nombre: string }[], origenId: number | null): number | null {
+/** La otra cuenta propia que nombra el texto del movimiento, por su nombre o uno de sus alias (no la del extracto) */
+function cuentaDelTexto(m: MovimientoExtracto, cuentas: CuentaOpc[], origenId: number | null): number | null {
   const texto = ` ${norm(`${m.concepto} ${m.detalle}`).replace(/[^a-z0-9]+/g, ' ')} `;
-  const nombra = (c: { nombre: string }) => {
-    const n = norm(c.nombre).replace(/[^a-z0-9]+/g, ' ').trim();
+  // Lo largo que es el nombre más largo que aparece: así gana «Revolut Conjunta» sobre «Revolut»
+  const nombra = (c: CuentaOpc) => Math.max(0, ...[c.nombre, ...(c.alias ?? '').split(',')].map(x => {
+    const n = norm(x).replace(/[^a-z0-9]+/g, ' ').trim();
     return n.length >= 3 && texto.includes(` ${n} `) ? n.length : 0;
-  };
+  }));
   const c = cuentas.filter(c => c.id !== origenId && nombra(c) > 0).sort((x, y) => nombra(y) - nombra(x))[0];
   return c?.id ?? null;
 }
@@ -166,326 +211,225 @@ function ahorroDelTexto(m: MovimientoExtracto, huchas: { id: number; nombre: str
   return { ahorro: true, huchaId: h?.id ?? null };
 }
 
-const dias = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
+interface Contexto { reglas: ReglaV2[]; cuentas: CuentaOpc[]; origenId: number; huchas: { id: number; nombre: string; cuenta_id?: number | null }[] }
 
-/**
- * Lo bien que encaja un movimiento del banco con una línea del Mes (0 = nada).
- * Cuenta el importe, la fecha y que el concepto se parezca (o que lo diga una regla).
- */
-function encaje(mov: MovimientoExtracto, l: LineaExistente, regla: Regla | undefined, huchaIdMov: (id: number) => number | undefined,
-  ahorro: { ahorro: boolean; huchaId: number | null }): number {
-  if (Math.sign(mov.importe) !== Math.sign(l.importe) && l.importe !== 0) return 0;
-  const mismoImporte = centimos(mov.importe) === centimos(l.importe);
-  // Una transferencia ya apuntada: mismo importe y como mucho 3 días de diferencia (cada banco la fecha a su manera)
-  if (l.tipo === 'transferencia') return mismoImporte && l.fecha != null && dias(mov.fecha, l.fecha) <= 3 ? (mov.fecha === l.fecha ? 95 : 85) : 0;
-  const cerca = l.fecha == null || dias(mov.fecha, l.fecha) <= 7;
-  const mismoDia = l.fecha != null && mov.fecha === l.fecha.slice(0, 10);
-
-  // Lo que dice la regla aprendida
-  let porRegla = false;
-  if (regla?.accion === 'hucha' && l.tipo === 'movimiento') porRegla = huchaIdMov(l.id) === regla.hucha_id;
-  else if (regla?.concepto && l.tipo !== 'movimiento') porRegla = norm(regla.concepto) === norm(l.concepto);
-  // Un paso al ahorro sin regla solo encaja con movimientos de huchas (de la hucha que nombre, si nombra una)
-  if (ahorro.ahorro && !porRegla) {
-    if (l.tipo !== 'movimiento') return 0;
-    if (ahorro.huchaId != null && huchaIdMov(l.id) !== ahorro.huchaId) return 0;
-  }
-  // Concepto parecido: comparten alguna palabra con sentido
-  const p = palabras(`${mov.concepto} ${mov.detalle}`);
-  const parecido = [...palabras(l.concepto)].some(w => !VACIAS.has(w) && p.has(w));
-
-  // Una línea ya cobrada solo es la misma si coincide del todo (reimportar el mismo extracto)
-  if (l.hecho && l.tipo !== 'ingreso' && l.tipo !== 'prestamo') return mismoImporte && (mismoDia || l.fecha == null && (porRegla || parecido)) ? 90 : 0;
-
-  let s = 0;
-  if (porRegla) s += 60;
-  else if (parecido) s += 40;
-  if (mismoImporte) s += 50;
-  else if (porRegla || parecido) {
-    // Importe distinto: se acepta si no se va más de la mitad (el recibo real difiere del previsto)
-    if (Math.abs(mov.importe - l.importe) > Math.abs(l.importe) * 0.5) return 0;
-  } else return 0;
-  // La fecha del Previsto es orientativa: lejos de ella vale el concepto, o un importe exacto
-  // que no sea tan pequeño como para coincidir por casualidad
-  if (mismoDia) s += 15;
-  else if (cerca) s += 10;
-  else if (!porRegla && !parecido && !(mismoImporte && Math.abs(l.importe) >= 20)) return 0;
-  return s;
-}
-
-/** Propuesta para cada movimiento (en el mismo orden). Los de otros meses deben filtrarse antes. */
-export function proponerImportacion(mesId: number | null, a: Ambito, movs: MovimientoExtracto[], banco: string | null = null): Propuesta[] {
-  const reglas = getReglas(a);
-  const { cuentas, origen } = cuentasDe(a, banco);
-  const lineas = lineasDelMes(mesId, a, origen?.id ?? null);
-  const huchas = getHuchas(a);
-  const cuentaOk = (id: number | null | undefined) => id != null && id !== origen?.id && cuentas.some(c => c.id === id);
-  const movHucha = new Map(mesId == null ? [] : getMovimientosMes(mesId, a).map(mv => [mv.id, mv.hucha_id]));
-
-  // Cruce: se emparejan primero los encajes más claros y cada línea se usa una sola vez
-  const pares: { i: number; l: LineaExistente; s: number }[] = [];
-  const cuentaDeHucha = new Map(huchas.map(h => [h.id, h.cuenta_id ?? null]));
-  movs.forEach((m, i) => {
-    const regla = reglas.get(claveMovimiento(m));
-    if (regla?.accion === 'ignorar') return;
-    // Si nombra otra cuenta propia solo puede ser una transferencia o un movimiento de una hucha de esa cuenta
-    const otra = origen ? cuentaDelTexto(m, cuentas, origen.id) : null;
-    for (const l of lineas) {
-      if (otra != null && l.tipo !== 'transferencia' && !(l.tipo === 'movimiento' && cuentaDeHucha.get(movHucha.get(l.id) ?? -1) === otra)) continue;
-      const s = encaje(m, l, regla, id => movHucha.get(id), ahorroDelTexto(m, huchas));
-      if (s > 0) pares.push({ i, l, s });
-    }
-  });
-  pares.sort((x, y) => y.s - x.s);
-  const emparejado = new Map<number, LineaExistente>();
-  const usadas = new Set<string>();
-  for (const { i, l } of pares) {
-    const k = `${l.tipo}:${l.id}`;
-    if (emparejado.has(i) || usadas.has(k)) continue;
-    emparejado.set(i, l); usadas.add(k);
-  }
-
-  return movs.map((m, i): Propuesta => {
-    const regla = reglas.get(claveMovimiento(m));
-    const l = emparejado.get(i);
-    if (l) {
-      return {
-        accion: 'existente', concepto: l.concepto,
-        categoria: regla?.categoria ?? null,
-        hucha_id: l.tipo === 'movimiento' ? movHucha.get(l.id) ?? null : null,
-        cuenta_id: null, existente: l, recordado: !!regla,
-      };
-    }
-    const porDefecto = m.importe < 0 ? 'gasto' : 'ingreso';
-    if (regla) {
-      const huchaOk = regla.hucha_id != null && huchas.some(h => h.id === regla.hucha_id);
-      const transfOk = cuentaOk(regla.cuenta_id);
-      const accion = (regla.accion === 'hucha' && !huchaOk) || (regla.accion === 'transferencia' && !transfOk) ? porDefecto : regla.accion;
-      return {
-        accion,
-        concepto: regla.concepto || conceptoSugerido(m), categoria: regla.categoria,
-        hucha_id: huchaOk ? regla.hucha_id : null, cuenta_id: accion === 'transferencia' ? regla.cuenta_id : null,
-        existente: null, recordado: true,
-      };
-    }
-    const concepto = conceptoSugerido(m);
-    // Nombra otra cuenta propia: si es la de una hucha, es una aportación o retirada de esa hucha;
-    // si no, una transferencia entre cuentas (no es gasto ni ingreso)
-    const otra = origen ? cuentaDelTexto(m, cuentas, origen.id) : null;
-    if (otra != null) {
-      const h = huchas.find(x => x.cuenta_id === otra);
-      if (h) return { accion: 'hucha', concepto, categoria: null, hucha_id: h.id, cuenta_id: null, existente: null, recordado: false };
-      return { accion: 'transferencia', concepto, categoria: null, hucha_id: null, cuenta_id: otra, existente: null, recordado: false };
-    }
-    // Pasos a una cuenta de ahorro: a la hucha cuyo nombre aparezca, o a la primera
-    const ah = ahorroDelTexto(m, huchas);
-    if (huchas.length && ah.ahorro) {
-      const h = huchas.find(x => x.id === ah.huchaId) ?? huchas[0];
-      return { accion: 'hucha', concepto, categoria: null, hucha_id: h.id, cuenta_id: null, existente: null, recordado: false };
-    }
+/** Qué hacer con un movimiento nuevo (que no está apuntado) */
+function clasificar(a: Ambito, m: MovimientoExtracto, ctx: Contexto): Omit<Propuesta, 'existente' | 'huella'> {
+  const porDefecto = m.importe < 0 ? 'gasto' : 'ingreso';
+  const regla = reglaPara(ctx.reglas, m);
+  const dudosaPorTexto = !regla && encajaSoloPorTexto(ctx.reglas, m);
+  if (regla) {
+    const otra = regla.accion === 'traspaso' ? regla.cuenta_id : null;
+    const hucha = otra != null ? ctx.huchas.find(h => h.id === otra || h.cuenta_id === otra) ?? null : null;
+    const otraOk = otra != null && otra !== ctx.origenId && ctx.cuentas.some(c => c.id === otra);
+    const accion: AccionImport = regla.accion === 'traspaso' ? (hucha ? 'hucha' : otraOk ? 'transferencia' : porDefecto) : regla.accion;
+    // Una regla de gasto sin categoría (de antes de que fuera obligatoria) se aplica, pero hay que mirarla
+    const incompleta = (regla.accion === 'gasto' && regla.categoria_id == null) || (regla.accion === 'traspaso' && !hucha && !otraOk);
     return {
-      accion: porDefecto, concepto,
-      categoria: m.importe < 0 ? categoriaAnterior(a, concepto) : null,
-      hucha_id: null, cuenta_id: null, existente: null, recordado: false,
+      accion, concepto: regla.concepto || conceptoSugerido(m), categoria: regla.categoria,
+      hucha_id: accion === 'hucha' ? hucha!.id : null, cuenta_id: accion === 'transferencia' ? otra : null,
+      recordado: true, regla_id: regla.id, dudosa: incompleta,
+      motivo: `Regla «${regla.texto}»${describirCondiciones(regla) ? ` (${describirCondiciones(regla)})` : ''}${incompleta ? ': le falta la categoría o la cuenta' : ''}`,
     };
-  });
-}
-
-export interface ResultadoImport { creados: number; actualizados: number; ignorados: number }
-
-/** Aplica lo revisado en el asistente, todo o nada */
-export function aplicarImportacion(mesId: number, a: Ambito, banco: string | null, lineas: LineaImport[]): ResultadoImport | { error: string } {
-  const m = mesDelAmbito(mesId, a);
-  if (!m) return { error: 'Mes no encontrado' };
-  if (isMesBloqueado(mesId, a)) return { error: 'El mes está bloqueado' };
-  const huchas = new Set(getHuchas(a).map(h => h.id));
-  const { cuentas, origen } = cuentasDe(a, banco);
-  const existentes = new Map(lineasDelMes(mesId, a, origen?.id ?? null).map(l => [`${l.tipo}:${l.id}`, l]));
-  const db = getDb();
-  const amb = idAmbito(a);
-  const r: ResultadoImport = { creados: 0, actualizados: 0, ignorados: 0 };
-  // Del mes o de los últimos días del anterior, si el mes empieza al cobrar la nómina
-  const anterior = m.mes === 1 ? `${m.anio - 1}-12` : `${m.anio}-${String(m.mes - 1).padStart(2, '0')}`;
-  const dentroDelMes = (f: string) => f.slice(0, 7) === `${m.anio}-${String(m.mes).padStart(2, '0')}` || f.slice(0, 7) === anterior;
-
-  try {
-    db.transaction(() => {
-      for (const l of lineas) {
-        if (!dentroDelMes(l.fecha) || !Number.isFinite(l.importe)) throw new Error(`«${l.concepto}» no es de este mes`);
-        const banco_ = { fecha: l.fecha, importe: l.importe, concepto: l.concepto_banco, detalle: l.detalle };
-        const concepto = (l.concepto || '').trim().slice(0, 120) || conceptoSugerido(banco_);
-        const imp = Math.round(l.importe * 100) / 100;
-        if (l.accion === 'hucha' && (l.hucha_id == null || !huchas.has(l.hucha_id))) throw new Error(`Elige la hucha de «${concepto}»`);
-        if (l.accion === 'transferencia') {
-          if (!origen) throw new Error('Elige la cuenta del extracto para importar transferencias');
-          if (l.cuenta_id == null || l.cuenta_id === origen.id || !cuentas.some(c => c.id === l.cuenta_id)) throw new Error(`Elige la otra cuenta de «${concepto}»`);
-        }
-
-        let base: Regla['accion'] = l.accion === 'existente' ? 'gasto' : l.accion;
-        switch (l.accion) {
-          case 'ignorar': r.ignorados++; break;
-          case 'gasto':
-            if (a) createPersonalGastoMes(a.userId, m.anio, m.mes, { concepto, importe: -imp, categoria: l.categoria, banco, fecha: l.fecha, comentario: null, cobrado: true, origen: 'importado' });
-            else createGasto(mesId, { gasto: concepto, fecha: l.fecha, categoria: l.categoria, banco, importe: -imp, comentario: null, cobrado: true, origen: 'importado' });
-            r.creados++; break;
-          case 'ingreso':
-            if (a) createPersonalIngresoMes(a.userId, m.anio, m.mes, { concepto, importe: imp, fecha: l.fecha, comentario: null, banco, origen: 'importado' });
-            else createIngreso(mesId, { inquilino: concepto, aportacion: imp, comentario: null, fecha: l.fecha, banco, origen: 'importado' });
-            r.creados++; break;
-          case 'hucha':
-            // El dinero sale de (o vuelve a) la cuenta del extracto
-            createMovimiento(mesId, { hucha_id: l.hucha_id!, fecha: l.fecha, importe: -imp, comentario: concepto, hecho: true, cuenta_id: origen?.id ?? null }, a);
-            r.creados++; break;
-          case 'transferencia': {
-            const sale = imp < 0;
-            insertarMovimiento(amb, { mes_id: mesId, tipo: 'traspaso', fecha: l.fecha, cuenta_id: sale ? origen!.id : l.cuenta_id, contracuenta_id: sale ? l.cuenta_id : origen!.id,
-              importe: Math.abs(imp), concepto, realizado: true, origen: 'importado' });
-            r.creados++; break;
-          }
-          case 'existente': {
-            const e = l.existente && existentes.get(`${l.existente.tipo}:${l.existente.id}`);
-            if (!e) throw new Error(`La línea de «${concepto}» ya no está en el Mes`);
-            existentes.delete(`${e.tipo}:${e.id}`);
-            if (e.tipo === 'gasto') {
-              // Las líneas de luz y agua toman el importe de su Registro
-              db.prepare(`UPDATE movimientos SET importe = CASE WHEN registro_tipo IS NULL THEN ? ELSE importe END, fecha = ?, realizado = 1,
-                cuenta_id = COALESCE(cuenta_id, ?) WHERE id = ? AND ambito_id = ?`).run(-imp, l.fecha, origen?.id ?? null, e.id, amb);
-            } else if (e.tipo === 'transferencia') {
-              // Ya estaba (vino del extracto de la otra cuenta): no se toca
-              base = 'transferencia';
-            } else if (e.tipo === 'ingreso') {
-              base = 'ingreso';
-              db.prepare('UPDATE movimientos SET importe = ?, fecha = ?, cuenta_id = COALESCE(cuenta_id, ?) WHERE id = ? AND ambito_id = ?').run(imp, l.fecha, origen?.id ?? null, e.id, amb);
-            } else {
-              base = 'hucha';
-              const mv = getMovimiento(e.id, a);
-              if (mv) {
-                updateMovimiento(e.id, { hucha_id: mv.hucha_id, fecha: l.fecha, importe: -imp, comentario: mv.comentario }, a);
-                actualizarMovimiento(amb, e.id, { realizado: true });
-              }
-            }
-            r.actualizados++; break;
-          }
-          default: throw new Error('Acción desconocida');
-        }
-
-        // Una transferencia que ya estaba solo se recuerda si se sabe a qué cuenta va
-        const otraCuenta = l.accion === 'transferencia' ? l.cuenta_id : null;
-        if (l.recordar && !(base === 'transferencia' && otraCuenta == null)) {
-          guardarRegla(a, claveMovimiento(banco_), {
-            accion: base,
-            concepto: base === 'ignorar' || base === 'hucha' ? null : concepto,
-            categoria: base === 'gasto' ? l.categoria : null,
-            hucha_id: base === 'hucha' ? (l.accion === 'existente' ? getMovimientosMes(mesId, a).find(mv => mv.id === l.existente!.id)?.hucha_id ?? null : l.hucha_id) : null,
-            cuenta_id: otraCuenta,
-          });
-        }
-      }
-    })();
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : 'No se pudo importar' };
   }
-  return r;
+  const base = { recordado: false, regla_id: null, dudosa: dudosaPorTexto };
+  const concepto = conceptoSugerido(m);
+  const motivoTexto = dudosaPorTexto ? 'Hay una regla con este texto, pero no encaja el importe o el día' : '';
+  // Nombra otra cuenta propia: si es la de una hucha, es una aportación o retirada de esa hucha;
+  // si no, una transferencia entre cuentas (no es gasto ni ingreso)
+  const otra = cuentaDelTexto(m, ctx.cuentas, ctx.origenId);
+  if (otra != null) {
+    const h = ctx.huchas.find(x => x.cuenta_id === otra || x.id === otra);
+    const nombre = ctx.cuentas.find(c => c.id === otra)?.nombre ?? '';
+    if (h) return { ...base, accion: 'hucha', concepto, categoria: null, hucha_id: h.id, cuenta_id: null, motivo: motivoTexto || `Nombra la hucha ${nombre}` };
+    return { ...base, accion: 'transferencia', concepto, categoria: null, hucha_id: null, cuenta_id: otra, motivo: motivoTexto || `Nombra la cuenta ${nombre}` };
+  }
+  // Pasos a una cuenta de ahorro: a la hucha cuyo nombre aparezca, o a la primera
+  const ah = ahorroDelTexto(m, ctx.huchas);
+  if (ctx.huchas.length && ah.ahorro) {
+    const h = ctx.huchas.find(x => x.id === ah.huchaId) ?? ctx.huchas[0];
+    return { ...base, accion: 'hucha', concepto, categoria: null, hucha_id: h.id, cuenta_id: null, motivo: motivoTexto || 'Habla de ahorro' };
+  }
+  const categoria = m.importe < 0 ? categoriaAnterior(a, concepto) : null;
+  return { ...base, accion: porDefecto, concepto, categoria, hucha_id: null, cuenta_id: null,
+    motivo: motivoTexto || (categoria ? 'Como la última vez' : 'Nuevo') };
 }
-
-// ── Importar desde una cuenta: cada movimiento va al Mes de su fecha ──────────
 
 export type EstadoMesImport = 'abierto' | 'nuevo' | 'bloqueado';
 export interface MesImport {
   clave: string; anio: number; mes: number; estado: EstadoMesImport; movimientos: number;
-  /** Fecha en que empieza, si no es el día 1 (el mes empieza al cobrar la nómina) */
+  /** Fecha en que empieza, si no es el día 1 */
   desde: string | null;
 }
 
-const claveMes = (fecha: string) => fecha.slice(0, 7);
-
-/** El mes (YYYY-MM) en el ámbito: su id y si está bloqueado; null si no existe */
-function buscarMes(a: Ambito, clave: string): { id: number; bloqueado: boolean } | null {
+/** Si el mes (YYYY-MM) del ámbito existe y si está bloqueado (también por el bloqueo automático de los meses pasados) */
+function estadoMes(a: Ambito, clave: string): EstadoMesImport {
   const [anio, mes] = clave.split('-').map(Number);
   const m = a ? getPersonalMes(a.userId, mes, anio) : getMes(mes, anio);
-  return m ? { id: m.id, bloqueado: !!m.bloqueado } : null;
-}
-
-function mesesDe(a: Ambito, claves: string[], inicios: Record<string, string>): MesImport[] {
-  const cuenta = new Map<string, number>();
-  for (const k of claves) cuenta.set(k, (cuenta.get(k) ?? 0) + 1);
-  return [...cuenta.entries()].sort(([x], [y]) => x.localeCompare(y)).map(([clave, n]) => {
-    const m = buscarMes(a, clave);
-    return {
-      clave, anio: Number(clave.slice(0, 4)), mes: Number(clave.slice(5, 7)), estado: !m ? 'nuevo' : m.bloqueado ? 'bloqueado' : 'abierto', movimientos: n,
-      desde: inicios[clave] ?? null,
-    };
-  });
+  return !m ? 'nuevo' : m.bloqueado ? 'bloqueado' : 'abierto';
 }
 
 /**
- * Propuesta para cada movimiento del extracto de una cuenta, cruzado con el Mes de su fecha.
- * Los de meses bloqueados quedan en null (no se importan); los de meses que no existen se proponen sin cruce.
+ * Propuesta para cada movimiento del extracto de una cuenta. Los de meses bloqueados quedan en null (no se importan).
+ * `claves` es el mes (YYYY-MM) de cada movimiento.
  */
 export function proponerPorCuenta(a: Ambito, banco: string, movs: MovimientoExtracto[]): { propuestas: (Propuesta | null)[]; meses: MesImport[]; claves: string[] } {
+  const amb = idAmbito(a);
+  const { cuentas, origen } = cuentasDe(a, banco);
+  if (!origen) throw new Error(`No existe la cuenta «${banco}»`);
   const { claves, inicios } = asignarMeses(a, movs);
-  const meses = mesesDe(a, claves, inicios);
-  const propuestas: (Propuesta | null)[] = movs.map(() => null);
-  for (const mi of meses) {
-    if (mi.estado === 'bloqueado') continue;
-    const idx = claves.map((k, i) => (k === mi.clave ? i : -1)).filter(i => i >= 0);
-    const ps = proponerImportacion(mi.estado === 'nuevo' ? null : buscarMes(a, mi.clave)!.id, a, idx.map(i => movs[i]), banco);
-    idx.forEach((i, k) => { propuestas[i] = ps[k]; });
-  }
+  const cuenta = new Map<string, number>();
+  for (const k of claves) cuenta.set(k, (cuenta.get(k) ?? 0) + 1);
+  const meses: MesImport[] = [...cuenta.entries()].sort(([x], [y]) => x.localeCompare(y)).map(([clave, n]) => ({
+    clave, anio: Number(clave.slice(0, 4)), mes: Number(clave.slice(5, 7)), estado: estadoMes(a, clave), movimientos: n, desde: inicios[clave] ?? null,
+  }));
+  const bloqueados = new Set(meses.filter(m => m.estado === 'bloqueado').map(m => m.clave));
+  const ctx: Contexto = { reglas: listarReglas(a), cuentas, origenId: origen.id, huchas: getHuchas(a) };
+  const hs = huellas(origen.id, movs);
+  const usados = new Set<number>();
+  const propuestas = movs.map((m, i): Propuesta | null => {
+    if (bloqueados.has(claves[i])) return null;
+    const ya = porHuella(amb, hs[i]) ?? sinHuella(amb, origen.id, m, usados);
+    if (ya) {
+      usados.add(ya.id);
+      return { accion: 'existente', concepto: ya.concepto, categoria: null, hucha_id: null, cuenta_id: null, existente: comoExistente(ya, origen.id),
+        recordado: false, regla_id: null, dudosa: false, motivo: 'Ya estaba', huella: hs[i] };
+    }
+    const p = clasificar(a, m, ctx);
+    if (p.accion === 'transferencia' && p.cuenta_id != null) {
+      const par = parejaTraspaso(amb, origen.id, p.cuenta_id, m, usados);
+      if (par) {
+        usados.add(par.id);
+        return { ...p, accion: 'existente', concepto: par.concepto, existente: { ...comoExistente(par, origen.id), tipo: 'transferencia' },
+          motivo: `Ya estaba en ${ctx.cuentas.find(c => c.id === p.cuenta_id)?.nombre ?? 'la otra cuenta'}: se junta en un traspaso`, huella: hs[i] };
+      }
+    }
+    return { ...p, existente: null, huella: hs[i] };
+  });
   return { propuestas, meses, claves };
 }
 
-export interface ResultadoImportCuenta extends ResultadoImport { mesesCreados: string[]; omitidosBloqueados: number }
+// ── Aplicar ────────────────────────────────────────────────────────────────
 
-/** El tipo de línea del Mes que corresponde a cada acción nueva, para cruzarla con lo del Previsto */
-const COMPATIBLE: Partial<Record<AccionImport, TipoExistente[]>> = { gasto: ['gasto', 'prestamo'], ingreso: ['ingreso'], hucha: ['movimiento'] };
+/** Si la regla que encaja con la línea ya hace lo que se ha decidido (no hace falta recordar nada) */
+function reglaDiceLoMismo(reglas: ReglaV2[], m: MovimientoExtracto, l: LineaImport): boolean {
+  const r = reglaPara(reglas, m);
+  if (!r) return false;
+  if (l.accion === 'hucha' || l.accion === 'transferencia') return r.accion === 'traspaso' && r.cuenta_id === (l.accion === 'hucha' ? l.hucha_id : l.cuenta_id);
+  if (r.accion !== l.accion) return false;
+  return l.accion !== 'gasto' || (r.categoria ?? '').toLowerCase() === (l.categoria ?? '').toLowerCase();
+}
+
+export interface ResultadoImportCuenta {
+  creados: number;
+  /** Ya estaban apuntadas (misma huella, o lo mismo apuntado antes sin huella) */
+  yaEstaban: number;
+  ignorados: number;
+  mesesCreados: string[];
+  omitidosBloqueados: number;
+  /** Traspasos cuya otra cara ya estaba como gasto o ingreso: se juntaron en una sola línea */
+  juntados: number;
+  /** Saldos del banco (uno por día) que traía el extracto y se han guardado */
+  saldos: number;
+}
 
 /**
- * Aplica lo revisado en el asistente de una cuenta, todo o nada: crea los meses que falten (con su Previsto,
- * como «Crear mes»), salta los bloqueados y aplica cada mes por separado.
+ * Aplica lo revisado en el asistente de una cuenta, todo o nada. Cada línea va al mes de su fecha
+ * (los que falten se crean vacíos); las de meses bloqueados se saltan.
  */
-export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]): ResultadoImportCuenta | { error: string } {
+export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[], saldos: SaldoDia[] = []): ResultadoImportCuenta | { error: string } {
   const db = getDb();
-  const r: ResultadoImportCuenta = { creados: 0, actualizados: 0, ignorados: 0, mesesCreados: [], omitidosBloqueados: 0 };
-  const porMes = new Map<string, LineaImport[]>();
+  const amb = idAmbito(a);
+  const { cuentas, origen } = cuentasDe(a, banco);
+  if (!origen) return { error: `No existe la cuenta «${banco}»` };
   for (const l of lineas) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(l.fecha)) return { error: `«${l.concepto}» no tiene una fecha válida` };
-    // El mes de su fecha o el siguiente (si el mes empieza al cobrar la nómina)
-    const natural = claveMes(l.fecha);
-    const [y, mm] = natural.split('-').map(Number);
-    const sig = mm === 12 ? `${y + 1}-01` : `${y}-${String(mm + 1).padStart(2, '0')}`;
-    const k = l.mes === sig ? sig : natural;
-    porMes.set(k, [...(porMes.get(k) ?? []), l]);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(l.fecha) || !Number.isFinite(l.importe)) return { error: `«${l.concepto}» no tiene una fecha o un importe válidos` };
   }
+  const huchas = new Set(getHuchas(a).map(h => h.id));
+  const r: ResultadoImportCuenta = { creados: 0, yaEstaban: 0, ignorados: 0, mesesCreados: [], omitidosBloqueados: 0, juntados: 0, saldos: 0 };
+  const hs = huellas(origen.id, lineas.map(l => ({ fecha: l.fecha, importe: l.importe, concepto: l.concepto_banco, detalle: l.detalle })));
+  const mesesAntes = new Set((db.prepare('SELECT anio, mes FROM meses WHERE ambito_id = ?').all(amb) as { anio: number; mes: number }[])
+    .map(m => `${m.anio}-${String(m.mes).padStart(2, '0')}`));
+
+  const reglas = listarReglas(a);
   try {
     db.transaction(() => {
-      for (const [clave, ls] of [...porMes.entries()].sort(([x], [y]) => x.localeCompare(y))) {
-        const utiles = ls.filter(l => l.accion !== 'ignorar');
-        r.ignorados += ls.length - utiles.length;
-        if (!utiles.length) continue;
-        let m = buscarMes(a, clave);
-        if (m?.bloqueado) { r.omitidosBloqueados += utiles.length; continue; }
-        let lineasMes = utiles;
-        if (!m) {
-          const [anio, mes] = clave.split('-').map(Number);
-          const id = a ? crearMesPersonalConPrevisto(a.userId, mes, anio) : (() => { const x = getOrCreateMes(mes, anio); applyFijosToMes(x.id, mes, anio); return x.id; })();
-          m = { id, bloqueado: false };
-          r.mesesCreados.push(clave);
-          // Lo que se iba a apuntar como nuevo puede ser ya una línea del Previsto que acaba de entrar en el mes
-          const ps = proponerImportacion(id, a, utiles.map(l => ({ fecha: l.fecha, importe: l.importe, concepto: l.concepto_banco, detalle: l.detalle })), banco);
-          lineasMes = utiles.map((l, k) => {
-            const e = ps[k].existente;
-            return e && ps[k].accion === 'existente' && COMPATIBLE[l.accion]?.includes(e.tipo)
-              ? { ...l, accion: 'existente' as const, existente: { tipo: e.tipo, id: e.id } } : l;
+      const usados = new Set<number>();
+      lineas.forEach((l, i) => {
+        if (l.accion === 'ignorar') { r.ignorados++; return; }
+        const huella = l.huella || hs[i];
+        const delBanco = { fecha: l.fecha, importe: l.importe, concepto: l.concepto_banco, detalle: l.detalle };
+        const concepto = (l.concepto || '').trim().slice(0, 120) || conceptoSugerido(delBanco);
+        const imp = r2(l.importe);
+
+        // Ya está apuntado: solo se le pone la huella (o la de la otra cuenta, si es un traspaso importado desde allí)
+        const elegido = l.accion === 'existente' && l.existente
+          ? db.prepare(`${SELECT_FILA} WHERE mv.id = ? AND mv.ambito_id = ?`).get(l.existente.id, amb) as FilaMov | undefined
+          : undefined;
+        const ya = porHuella(amb, huella) ?? elegido ?? sinHuella(amb, origen.id, delBanco, usados);
+        if (ya) {
+          usados.add(ya.id);
+          // La otra cara de un traspaso, apuntada en la otra cuenta como gasto o ingreso: pasa a ser el traspaso
+          if (ya.tipo !== 'traspaso' && ya.cuenta_id != null && ya.cuenta_id !== origen.id) {
+            juntarTraspaso(ya, origen.id, imp < 0, huella);
+            r.yaEstaban++;
+            r.juntados++;
+            return;
+          }
+          if (ya.huella !== huella && ya.huella_contra !== huella) {
+            if (!ya.huella) db.prepare('UPDATE movimientos SET huella = ? WHERE id = ?').run(huella, ya.id);
+            else if (ya.tipo === 'traspaso' && !ya.huella_contra) db.prepare('UPDATE movimientos SET huella_contra = ? WHERE id = ?').run(huella, ya.id);
+          }
+          r.yaEstaban++;
+          return;
+        }
+        if (l.accion === 'existente') throw new Error(`La línea de «${concepto}» ya no está apuntada`);
+
+        const mes = mesDeFechaAmbito(amb, l.fecha);
+        if (mes.bloqueado) { r.omitidosBloqueados++; return; }
+        if (l.accion === 'hucha' && (l.hucha_id == null || !huchas.has(l.hucha_id))) throw new Error(`Elige la hucha de «${concepto}»`);
+        if (l.accion === 'transferencia' && (l.cuenta_id == null || l.cuenta_id === origen.id || !cuentas.some(c => c.id === l.cuenta_id))) {
+          throw new Error(`Elige la otra cuenta de «${concepto}»`);
+        }
+
+        const comun = { mes_id: mes.id, fecha: l.fecha, concepto, realizado: true, origen: 'importado', huella };
+        switch (l.accion) {
+          case 'gasto':
+            insertarMovimiento(amb, { ...comun, tipo: 'gasto', importe: -imp, cuenta_id: origen.id, categoria_id: idCategoria(a, l.categoria) });
+            break;
+          case 'ingreso':
+            insertarMovimiento(amb, { ...comun, tipo: 'ingreso', importe: imp, cuenta_id: origen.id, miembro_id: a ? null : miembroDeConcepto(amb, concepto) });
+            break;
+          case 'hucha':
+          case 'transferencia': {
+            // El dinero sale de (o entra en) la cuenta del extracto
+            const otra = l.accion === 'hucha' ? l.hucha_id! : l.cuenta_id!;
+            const sale = imp < 0;
+            insertarMovimiento(amb, { ...comun, tipo: 'traspaso', importe: Math.abs(imp), cuenta_id: sale ? origen.id : otra, contracuenta_id: sale ? otra : origen.id });
+            break;
+          }
+          default: throw new Error('Acción desconocida');
+        }
+        r.creados++;
+        const clave = `${mes.anio}-${String(mes.mes).padStart(2, '0')}`;
+        if (!mesesAntes.has(clave) && !r.mesesCreados.includes(clave)) r.mesesCreados.push(clave);
+
+        // Una regla de gasto necesita categoría: sin ella, no se recuerda. Tampoco si ya hay una regla que dice lo mismo
+        if (l.recordar && !(l.accion === 'gasto' && !l.categoria) && !reglaDiceLoMismo(reglas, delBanco, l)) {
+          recordarRegla(a, claveMovimiento(delBanco), {
+            accion: l.accion,
+            concepto: l.accion === 'hucha' ? null : concepto,
+            categoria: l.accion === 'gasto' ? l.categoria : null,
+            hucha_id: l.accion === 'hucha' ? l.hucha_id : null,
+            cuenta_id: l.accion === 'transferencia' ? l.cuenta_id : null,
           });
         }
-        const res = aplicarImportacion(m.id, a, banco, lineasMes);
-        if ('error' in res) throw new Error(res.error);
-        r.creados += res.creados; r.actualizados += res.actualizados; r.ignorados += res.ignorados;
-      }
+      });
+      r.saldos = guardarSaldosExtracto(origen.id, saldos);
     })();
   } catch (e) {
     return { error: e instanceof Error ? e.message : 'No se pudo importar' };
   }
+  r.mesesCreados.sort();
   return r;
 }

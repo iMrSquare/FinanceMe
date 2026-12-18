@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { PildoraMes } from '@/components/resumen/SelectorMes';
 import { SortableTh, useTableSort, type SortAccessor } from '@/components/SortableTable';
 import { CalendarIcon, LockIcon, PencilIcon, ReceiptIcon, TrashIcon, UnlockIcon, BanknoteIcon } from '@/components/icons';
@@ -10,7 +10,6 @@ import Summary from '@/components/ui/Summary';
 import Section from '@/components/ui/Section';
 import SortSelect from '@/components/ui/SortSelect';
 import Modal from '@/components/ui/Modal';
-import Switch from '@/components/ui/Switch';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { BankChip, CategoryBadge } from '@/components/ui/Chips';
 import { EmptyState } from '@/components/ui/Feedback';
@@ -248,7 +247,7 @@ export default function MesView(p: Props) {
             { label: 'Ingresos', value: formatEUR(totalIngresos), tone: 'in', sub: `${p.ingresos.length} entrada${p.ingresos.length !== 1 ? 's' : ''}` },
             { label: 'Gastos', value: formatEUR(totalGastos), tone: 'out', sub: `${p.gastos.length} concepto${p.gastos.length !== 1 ? 's' : ''}${p.gastos.length ? ` · ${cobrados} ya ${cobrados !== 1 ? 'han' : 'ha'} venido` : ''}` },
             { label: 'Ahorro neto', value: formatEUR(ahorro.neto, { signo: ahorro.neto !== 0 }), tone: ahorro.neto < 0 ? 'out' : 'saving',
-              sub: !(ahorro.aportado || ahorro.retirado) ? 'Sin movimientos en huchas'
+              sub: !(ahorro.aportado || ahorro.retirado) ? 'Sin movimientos de ahorro'
                 : `${formatEUR(ahorro.aportado)} aportado · ${formatEUR(ahorro.retirado)} retirado${ahorro.nPendientes ? ` · ${formatEUR(ahorro.pendiente)} pendiente` : ''}` },
             // Con saldo arrastrado, el resultado de este mes y lo que viene del anterior van por separado
             ...(conAnterior ? [
@@ -278,7 +277,7 @@ export default function MesView(p: Props) {
         actions={puedeEditar ? <Button size="sm" variant="add" icon={<PlusIcon />} onClick={p.onAddGasto} compactOnMobile className="shrink-0">Añadir</Button> : undefined}>
         {p.gastos.length === 0 ? (
           <EmptyState icon={<ReceiptIcon />} title="Aún no hay gastos este mes"
-            text={puedeEditar ? 'Añade el primero. Al crear un mes también puedes importar los gastos fijos del Previsto.' : undefined}
+            text={puedeEditar ? 'Importa el extracto de una cuenta o añade el primero a mano.' : undefined}
             action={puedeEditar ? <Button variant="primary" icon={<PlusIcon />} onClick={p.onAddGasto}>Añadir gasto</Button> : undefined} />
         ) : gastosVisibles.length === 0 ? (
           <EmptyState title="Ya ha venido todo" text="No queda ningún concepto pendiente este mes."
@@ -499,6 +498,8 @@ export function SinMeses({ canEdit, texto, onCrear, children }: { canEdit: boole
 export interface GastoForm { id?: number; concepto: string; importe: string; fecha: string; categoria: string; banco: string; comentario: string;
   /** Personal: enlace con el Hogar ('' = ninguno) */
   enlace?: '' | 'aportacion' | 'pagado_por_mi';
+  /** Pagado por mí: categoría del gasto en el Hogar ('' = la del mismo nombre) */
+  categoria_hogar?: string;
   /** El importe lo pone un Registro: no se edita aquí */
   registro?: { tipo: RegistroTipo; href: string } | null }
 export interface IngresoForm { id?: number; concepto: string; importe: string; fecha: string; comentario: string; banco?: string }
@@ -511,9 +512,16 @@ export const gastoAForm = (g: MesGastoRow): GastoForm => ({ id: g.id, concepto: 
 export const ingresoVacio = (banco = ''): IngresoForm => ({ concepto: '', importe: '', fecha: '', comentario: '', banco });
 export const ingresoAForm = (i: MesIngresoRow): IngresoForm => ({ id: i.id, concepto: i.concepto, importe: String(i.importe), fecha: i.fecha?.split('T')[0] ?? '', comentario: i.comentario ?? '', banco: i.banco ?? '' });
 
-function Campo({ id, label, children }: { id: string; label: string; children: ReactNode }) {
-  return <div className="mb-3.5"><label htmlFor={id} className="fm-label">{label}</label>{children}</div>;
+function Campo({ id, label, ayuda, children }: { id: string; label: string; ayuda?: string; children: ReactNode }) {
+  return (
+    <div className="mb-3.5">
+      <label htmlFor={id} className="fm-label">{label}</label>{children}
+      {ayuda && <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{ayuda}</p>}
+    </div>
+  );
 }
+/** El mes no se elige: sale de la fecha */
+const AYUDA_FECHA = 'Va al mes que le toca por la fecha, según el inicio de mes de Configuración.';
 
 export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onSave, saving, enlaceHogar = false }: {
   form: GastoForm; setForm: (f: GastoForm) => void; categorias: Opcion[]; bancos: Opcion[]; onClose: () => void; onSave: () => void; saving: boolean;
@@ -522,6 +530,15 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
 }) {
   const set = (k: keyof GastoForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
   const valido = form.concepto.trim() && form.importe !== '';
+  // Pagado por mí: las categorías del Hogar, por si allí no está la misma
+  const [catsHogar, setCatsHogar] = useState<string[] | null>(null);
+  const pagadoPorMi = enlaceHogar && form.enlace === 'pagado_por_mi';
+  useEffect(() => {
+    if (!pagadoPorMi || catsHogar) return;
+    fetch('/api/categorias?tipo=gasto').then(r => (r.ok ? r.json() : [])).catch(() => [])
+      .then((cs: { nombre: string; oculta?: number }[]) => setCatsHogar(Array.isArray(cs) ? cs.filter(c => !c.oculta).map(c => c.nombre) : []));
+  }, [pagadoPorMi, catsHogar]);
+  const faltaEnHogar = !!(pagadoPorMi && catsHogar && form.categoria && !catsHogar.some(c => c.toLowerCase() === form.categoria.toLowerCase()));
   return (
     <Modal title={form.id ? 'Editar gasto' : 'Nuevo gasto'} onClose={onClose}
       footer={<>
@@ -533,7 +550,7 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
         <div className="grid grid-cols-2 gap-3">
           <Campo id="g-importe" label="Importe (€)"><input id="g-importe" className={`fm-input${form.registro ? ' opacity-60 cursor-not-allowed' : ''}`} type="number" step="0.01" min="0" inputMode="decimal" value={form.importe} onChange={set('importe')} placeholder="0,00"
             readOnly={!!form.registro} aria-describedby={form.registro ? 'g-importe-registro' : undefined} /></Campo>
-          <Campo id="g-fecha" label="Fecha"><input id="g-fecha" className="fm-input" type="date" value={form.fecha} onChange={set('fecha')} /></Campo>
+          <Campo id="g-fecha" label="Fecha" ayuda={AYUDA_FECHA}><input id="g-fecha" className="fm-input" type="date" value={form.fecha} onChange={set('fecha')} /></Campo>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Campo id="g-cat" label="Categoría">
@@ -562,6 +579,15 @@ export function GastoFormModal({ form, setForm, categorias, bancos, onClose, onS
                 : form.enlace === 'pagado_por_mi' ? 'Aparece en el Hogar como gasto y como tu aportación, sin tocar sus cuentas.'
                 : 'Si es dinero para la casa, apúntalo aquí una vez y aparece solo en el Hogar.'}
             </p>
+          </Campo>
+        )}
+        {pagadoPorMi && catsHogar && (
+          <Campo id="g-cat-hogar" label="Categoría en el Hogar"
+            ayuda={faltaEnHogar ? `El Hogar no tiene «${form.categoria}»: elige una del Hogar.` : undefined}>
+            <select id="g-cat-hogar" className="fm-input" value={form.categoria_hogar ?? ''} onChange={set('categoria_hogar')} aria-invalid={faltaEnHogar && !form.categoria_hogar}>
+              <option value="">{form.categoria && !faltaEnHogar ? `La misma (${form.categoria})` : 'Sin categoría'}</option>
+              {catsHogar.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
           </Campo>
         )}
         {form.registro && (
@@ -599,7 +625,7 @@ export function IngresoFormModal({ form, setForm, conFecha, cuentas, onClose, on
         <Campo id="i-concepto" label="Concepto"><input id="i-concepto" className="fm-input" value={form.concepto} onChange={set('concepto')} placeholder="Ej: Nómina" /></Campo>
         <div className={conFecha || conDia ? 'grid grid-cols-2 gap-3' : ''}>
           <Campo id="i-importe" label="Importe (€)"><input id="i-importe" className="fm-input" type="number" step="0.01" min="0" inputMode="decimal" value={form.importe} onChange={set('importe')} placeholder="0,00" /></Campo>
-          {conFecha && <Campo id="i-fecha" label="Fecha"><input id="i-fecha" className="fm-input" type="date" value={form.fecha} onChange={set('fecha')} /></Campo>}
+          {conFecha && <Campo id="i-fecha" label="Fecha" ayuda={AYUDA_FECHA}><input id="i-fecha" className="fm-input" type="date" value={form.fecha} onChange={set('fecha')} /></Campo>}
           {conDia && <Campo id="i-dia" label="Fecha (día del mes)"><input id="i-dia" className="fm-input" type="number" min="1" max="31" inputMode="numeric" value={form.fecha} onChange={set('fecha')} placeholder="Ej: 28" /></Campo>}
         </div>
         {cuentas && (
@@ -618,14 +644,12 @@ export function IngresoFormModal({ form, setForm, conFecha, cuentas, onClose, on
   );
 }
 
-// ── Crear / sobrescribir mes ────────────────────────────────────────────────
-export function NuevoMesModal({ meses, resumenFijos, presupuestoHref, onClose, onSubmit }: {
+// ── Crear mes ───────────────────────────────────────────────────────────────
+/** El mes nace vacío: se llena importando los extractos o apuntando a mano */
+export function NuevoMesModal({ meses, onClose, onSubmit }: {
   meses: { anio: number; mes: number }[];
-  /** «3 gastos fijos · 1 ingreso fijo»; null mientras carga; '' si no hay */
-  resumenFijos: string | null;
-  presupuestoHref: string;
   onClose: () => void;
-  onSubmit: (d: { mes: number; anio: number; importarFijos: boolean; sobrescribir: boolean }) => Promise<string | null>;
+  onSubmit: (d: { mes: number; anio: number }) => Promise<string | null>;
 }) {
   const now = new Date();
   const anioActual = now.getFullYear();
@@ -633,8 +657,6 @@ export function NuevoMesModal({ meses, resumenFijos, presupuestoHref, onClose, o
 
   const [anio, setAnio] = useState(anioActual);
   const [mes, setMes] = useState(mesActual);
-  const [importar, setImportar] = useState(true);
-  const [sobrescribir, setSobrescribir] = useState(false);
   const [creando, setCreando] = useState(false);
   const [error, setError] = useState('');
 
@@ -645,44 +667,33 @@ export function NuevoMesModal({ meses, resumenFijos, presupuestoHref, onClose, o
 
   async function enviar() {
     setCreando(true); setError('');
-    const err = await onSubmit({ mes, anio, importarFijos: importar, sobrescribir });
+    const err = await onSubmit({ mes, anio });
     if (err) { setError(err); setCreando(false); }
   }
 
   return (
-    <Modal title={existe ? 'Este mes ya existe' : 'Nuevo mes'} onClose={onClose}
+    <Modal title="Nuevo mes" onClose={onClose}
       footer={<>
         <Button onClick={onClose}>Cancelar</Button>
-        {existe
-          ? <Button variant="danger" onClick={enviar} disabled={creando || !sobrescribir}>{creando ? 'Sobrescribiendo…' : 'Sobrescribir mes'}</Button>
-          : <Button variant="primary" onClick={enviar} disabled={creando}>{creando ? 'Creando…' : 'Crear mes'}</Button>}
+        <Button variant="primary" onClick={enviar} disabled={creando || existe}>{creando ? 'Creando…' : 'Crear mes'}</Button>
       </>}>
       <div className="grid grid-cols-2 gap-3 mb-4">
         <div>
           <label htmlFor="nm-mes" className="fm-label">Mes</label>
-          <select id="nm-mes" className="fm-input" value={mes} onChange={e => { setMes(Number(e.target.value)); setSobrescribir(false); }}>
+          <select id="nm-mes" className="fm-input" value={mes} onChange={e => setMes(Number(e.target.value))}>
             {MESES_NOMBRES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
           </select>
         </div>
         <div>
           <label htmlFor="nm-anio" className="fm-label">Año</label>
-          <select id="nm-anio" className="fm-input" value={anio} onChange={e => { setAnio(Number(e.target.value)); setSobrescribir(false); }}>
+          <select id="nm-anio" className="fm-input" value={anio} onChange={e => setAnio(Number(e.target.value))}>
             {anios.map(a => <option key={a} value={a}>{a}</option>)}
           </select>
         </div>
       </div>
-      {existe ? (
-        <div className="rounded-[var(--radius-control)] p-3" style={{ background: 'color-mix(in srgb, var(--money-out) 8%, transparent)' }}>
-          <Switch checked={sobrescribir} onChange={setSobrescribir} tone="danger" label="Sobrescribir con el Previsto"
-            description="Se borrarán los gastos e ingresos actuales de este mes y se volverán a importar los del Previsto." />
-        </div>
-      ) : resumenFijos === '' ? (
-        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-          Tu Previsto está vacío. <a href={presupuestoHref} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Configúralo</a> para importar los gastos fijos al crear cada mes.
-        </p>
-      ) : (
-        <Switch checked={importar} onChange={setImportar} label="Importar el Previsto" description={resumenFijos ?? 'Cargando…'} />
-      )}
+      <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+        {existe ? 'Este mes ya está creado.' : 'El mes empieza vacío. Llénalo importando los extractos de tus cuentas o apuntando a mano.'}
+      </p>
       {error && <p className="mt-3 text-sm font-medium text-money-out" role="alert">{error}</p>}
     </Modal>
   );

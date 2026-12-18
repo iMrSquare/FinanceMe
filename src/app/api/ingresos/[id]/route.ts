@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { bloqueoEnlace, deleteIngreso, getMesIdDeIngreso, isMesBloqueado, updateIngreso } from '@/lib/db';
 import { requireEditor } from '@/lib/auth';
+import { conBloqueo } from '@/lib/conBloqueo';
 
 function comprobar(id: number): NextResponse | null {
   const mesId = getMesIdDeIngreso(id);
@@ -11,7 +12,7 @@ function comprobar(id: number): NextResponse | null {
   return enlace ? NextResponse.json({ error: enlace }, { status: 403 }) : null;
 }
 
-export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function manejarPUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireEditor();
   if (auth instanceof NextResponse) return auth;
   const id = Number((await params).id);
@@ -31,3 +32,5 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   deleteIngreso(id);
   return NextResponse.json({ ok: true });
 }
+
+export const PUT = conBloqueo(manejarPUT);

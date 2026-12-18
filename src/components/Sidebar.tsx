@@ -2,9 +2,9 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, useEffect, useRef } from 'react';
-import { BankIcon, TagsIcon, CalendarIcon, GridIcon, PieIcon, ReceiptIcon, ModulesIcon, BellIcon, PiggyIcon, RepeatIcon, ClipboardIcon, HelpIcon, LockIcon } from './icons';
-import { formatEUR } from '@/lib/format';
-import { pedirCierreMes, EVENTO_ACTUALIZAR_MENU } from './mes/CierreMes';
+import { CheckCircle2 } from 'lucide-react';
+import { BankIcon, TagsIcon, CalendarIcon, GridIcon, ReceiptIcon, ModulesIcon, BellIcon, PiggyIcon, ClipboardIcon, HelpIcon, LockIcon, UploadIcon } from './icons';
+import { EVENTO_ACTUALIZAR_MENU } from './menuEventos';
 import type { SessionUser } from '@/lib/auth';
 import Logo from './Logo';
 import { APP_VERSION } from '@/lib/constants';
@@ -58,42 +58,48 @@ function DotsIcon() {
 interface NavItem { href: string; label: string; icon: React.ReactElement; }
 
 /** Contadores del menú de escritorio (GET /api/sidebar) */
-interface Contadores { avisos: number; diasAviso: number; cierre: { mes: number; anio: number; queda: number } | null }
+interface Contadores { avisos: number; diasAviso: number; conciliar: { mes: number; anio: number } | null }
 interface SideItem extends NavItem { badge?: number; badgeTitle?: string; alerta?: boolean; /** Punto de aviso sin número (p. ej. versión nueva) */ punto?: string }
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
-/** Grupos del menú lateral de escritorio */
+/** Grupos del menú lateral de escritorio: lo de cada mes, la configuración y el resto */
 function gruposEscritorio(base: '/hogar' | '/personal'): { titulo: string | null; items: SideItem[] }[] {
   const ico = 'w-[18px] h-[18px]';
   return [
     { titulo: null, items: [
       { href: base, label: 'Resumen', icon: <GridIcon className={ico} /> },
       { href: `${base}/mes`, label: 'Mes', icon: <CalendarIcon className={ico} /> },
-      { href: `${base}/previsto`, label: 'Previsto', icon: <ReceiptIcon className={ico} /> },
-    ] },
-    { titulo: 'Módulos', items: [
-      { href: `${base}/presupuesto`, label: 'Presupuesto', icon: <PieIcon className={ico} /> },
-      ...(base === '/hogar' ? [{ href: '/hogar/modulos/registros', label: 'Suministros', icon: <ClipboardIcon className={ico} /> }] : []),
-      { href: `${base}/modulos/huchas`, label: 'Huchas', icon: <PiggyIcon className={ico} /> },
-      { href: `${base}/modulos/recurrentes`, label: 'Recurrentes', icon: <RepeatIcon className={ico} /> },
-      { href: `${base}/estadisticas`, label: 'Estadísticas', icon: <StatsIcon className={ico} /> },
+      { href: `${base}/importar`, label: 'Importar', icon: <UploadIcon className={ico} /> },
+      { href: `${base}/conciliar`, label: 'Conciliar', icon: <CheckCircle2 aria-hidden="true" className={ico} /> },
     ] },
     { titulo: 'Ajustes', items: [
-      { href: `${base}/gestion`, label: 'Categorías', icon: <TagsIcon className={ico} /> },
       { href: `${base}/cuentas`, label: 'Cuentas', icon: <BankIcon className={ico} /> },
+      { href: `${base}/gestion`, label: 'Categorías y reglas', icon: <TagsIcon className={ico} /> },
+      { href: `${base}/plan`, label: 'Plan', icon: <ReceiptIcon className={ico} /> },
+    ] },
+    { titulo: 'Módulos', items: [
+      ...(base === '/hogar' ? [{ href: '/hogar/modulos/registros', label: 'Suministros', icon: <ClipboardIcon className={ico} /> }] : []),
+      { href: `${base}/estadisticas`, label: 'Estadísticas', icon: <StatsIcon className={ico} /> },
+      { href: `${base}/modulos/huchas`, label: 'Ahorro', icon: <PiggyIcon className={ico} /> },
     ] },
   ];
 }
 
 const iconCls = 'w-[18px] h-[18px]';
+/** Barra inferior del móvil (Resumen va en el centro); «Más» lleva al resto */
 const navFor = (base: '/hogar' | '/personal'): NavItem[] => [
   { href: base, label: 'Resumen', icon: <GridIcon className={iconCls} /> },
   { href: `${base}/mes`, label: 'Mes', icon: <CalendarIcon className={iconCls} /> },
-  { href: `${base}/previsto`, label: 'Previsto', icon: <ReceiptIcon className={iconCls} /> },
+  { href: `${base}/importar`, label: 'Importar', icon: <UploadIcon className={iconCls} /> },
+  { href: `${base}/conciliar`, label: 'Conciliar', icon: <CheckCircle2 aria-hidden="true" className={iconCls} /> },
   { href: `${base}/modulos`, label: 'Módulos', icon: <ModulesIcon className={iconCls} /> },
-  { href: `${base}/avisos`, label: 'Avisos', icon: <BellIcon className={iconCls} /> },
 ];
+/** Otras páginas que marcan como activa una entrada del menú */
+const TAMBIEN_ACTIVA: Record<string, string[]> = {
+  gestion: ['reglas'],
+  modulos: ['cuentas', 'gestion', 'reglas', 'plan', 'estadisticas', 'avisos'],
+};
 const NAV_HOGAR = navFor('/hogar');
 const NAV_PERSONAL = navFor('/personal');
 
@@ -258,7 +264,11 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
   function isActive(href: string) {
     if (href === '/hogar') return pathname === '/hogar';
     if (href === '/personal') return pathname === '/personal';
-    return pathname.startsWith(href);
+    if (pathname.startsWith(href)) return true;
+    const partes = href.split('/');
+    if (partes.length !== 3) return false;
+    const [, base, seccion] = partes;
+    return (TAMBIEN_ACTIVA[seccion] ?? []).some(x => pathname.startsWith(`/${base}/${x}`));
   }
   const isActiveMobile = (href: string) => (pendingHref ? pendingHref === href : isActive(href));
 
@@ -367,23 +377,18 @@ export default function Sidebar({ session, hogarActivated, updateDisponible }: P
 
           <div className="flex-1 min-h-2" />
 
-          {collapsed && contadores?.cierre && (
-            <button type="button" className="fm-side-round !w-10 !h-10 relative !text-[var(--saving)]" title={`Cierra ${MESES[contadores.cierre.mes - 1]}`}
-              aria-label={`Cerrar ${MESES[contadores.cierre.mes - 1]}`}
-              onClick={() => pedirCierreMes(mode, pathname.startsWith(`/${mode}/mes`), () => router.push(`/${mode}/mes`))}>
+          {collapsed && contadores?.conciliar && (
+            <Link href={`/${mode}/conciliar/${contadores.conciliar.anio}/${contadores.conciliar.mes}`} className="fm-side-round !w-10 !h-10 relative !text-[var(--saving)]"
+              title={`Concilia ${MESES[contadores.conciliar.mes - 1]}`} aria-label={`Conciliar ${MESES[contadores.conciliar.mes - 1]}`}>
               <LockIcon className="w-4 h-4" /><span className="fm-side-dot fm-badge-alerta !top-0 !right-0" aria-hidden="true" />
-            </button>
+            </Link>
           )}
-          {!collapsed && contadores?.cierre && (
+          {!collapsed && contadores?.conciliar && (
             <div className="fm-side-task">
               <span className="fm-side-task-ico"><LockIcon className="w-4 h-4" /></span>
-              <b>Cierra {MESES[contadores.cierre.mes - 1]}</b>
-              <p>
-                Quedaron <span className={contadores.cierre.queda > 0 ? 'text-money-in' : 'text-money-out'}>{formatEUR(contadores.cierre.queda, { signo: true })}</span> en cuenta.
-                Decide si van a una hucha o pasan a {MESES[new Date().getMonth()]}.
-              </p>
-              <button type="button" className="fm-side-task-btn cursor-pointer"
-                onClick={() => pedirCierreMes(mode, pathname.startsWith(`/${mode}/mes`), () => router.push(`/${mode}/mes`))}>Cerrar<span className="fm-side-task-largo">{'\u00a0'}el mes</span></button>
+              <b>Concilia {MESES[contadores.conciliar.mes - 1]}</b>
+              <p>Comprueba los saldos con el banco y cierra el mes.</p>
+              <Link href={`/${mode}/conciliar/${contadores.conciliar.anio}/${contadores.conciliar.mes}`} className="fm-side-task-btn">Conciliar</Link>
             </div>
           )}
 

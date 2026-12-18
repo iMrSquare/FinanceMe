@@ -3,8 +3,8 @@ import { redirect } from 'next/navigation';
 import {
   getPersonalMeses, personalMesExists, getPersonalMes,
   getPersonalGastosMes, getPersonalIngresosMes,
-  getPersonalCategorias, getPersonalBancos, getPersonalGastos, getPersonalIngresosFijos,
-  getHuchas, getMovimientosMes, getCuentaMeses, getCierrePendiente, miembroQueEnlaza,
+  getPersonalCategorias, getPersonalBancos,
+  getHuchas, getMovimientosMes, getCuentaMeses, miembroQueEnlaza,
 } from '@/lib/db';
 import MesPersonalClient from './MesPersonalClient';
 
@@ -36,15 +36,12 @@ export default async function MesPersonalPage({ params }: Props) {
   const ingresos  = mesExists ? getPersonalIngresosMes(session.id, anio, mes) : [];
   const categorias  = getPersonalCategorias(session.id);
   const bancos      = getPersonalBancos(session.id);
-  const gastosFijos = getPersonalGastos(session.id);
-  const ingresosFijos = getPersonalIngresosFijos(session.id);
   const mesObj = mesExists ? getPersonalMes(session.id, mes, anio) : undefined;
   const bloqueado = !!mesObj?.bloqueado;
   const ambito = { userId: session.id };
   const movimientos = mesObj ? getMovimientosMes(mesObj.id, ambito) : [];
   const huchas = getHuchas(ambito).map(h => ({ id: h.id, nombre: h.nombre, icono: h.icono, saldo: h.saldo, cuenta_id: h.cuenta_id ?? null }));
   const cuenta = mesObj ? getCuentaMeses(ambito).get(mesObj.id) : undefined;
-  const pendiente = mesObj ? getCierrePendiente(mes, anio, ambito) : null;
 
   return (
     <MesPersonalClient
@@ -58,14 +55,10 @@ export default async function MesPersonalPage({ params }: Props) {
       ingresos={ingresos}
       categorias={categorias}
       bancos={bancos}
-      gastosFijos={gastosFijos}
-      ingresosFijos={ingresosFijos}
       mesId={mesObj?.id ?? null}
       movimientos={movimientos}
       huchas={huchas}
       saldoAnterior={cuenta?.saldoAnterior ?? 0}
-      cierreAplica={!!cuenta?.aplica}
-      cierrePendiente={pendiente ? { mes_id: pendiente.mes_id, mes: pendiente.mes, anio: pendiente.anio, queda: pendiente.queda } : null}
     />
   );
 }

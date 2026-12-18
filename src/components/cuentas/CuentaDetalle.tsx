@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeftRight, Minus, Plus } from 'lucide-react';
+import { ArrowLeftRight, Minus, Plus, Scale } from 'lucide-react';
 import { Chart, LineController, LineElement, PointElement, CategoryScale, LinearScale, Tooltip, Filler } from 'chart.js';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PencilIcon, UploadIcon } from '@/components/icons';
 import ImportarExtracto from './ImportarExtracto';
+import Cuadrar from './Cuadrar';
 import Button from '@/components/ui/Button';
 import PageHeader from '@/components/ui/PageHeader';
 import Summary from '@/components/ui/Summary';
@@ -18,7 +19,7 @@ import { GastoFormModal, IngresoFormModal, gastoVacio, ingresoVacio, type GastoF
 import { MonthYearInput } from '@/components/MonthYearInput';
 import { formatEUR, formatFechaCorta } from '@/lib/format';
 import {
-  ModalCuenta, ModalTransferencia, TIPO_LABEL, cuentaAForm, guardarCuenta, guardarTransferencia, transfVacia, enviar, hoyIso, useGuardando,
+  ModalCuenta, ModalTransferencia, ObjetivoCuenta, TIPO_LABEL, cuentaAForm, guardarCuenta, guardarTransferencia, transfVacia, enviar, hoyIso, useGuardando,
   type Ambito, type Cuenta, type FormCuenta, type FormTransf,
 } from './comunes';
 
@@ -43,7 +44,7 @@ const PERIODOS: { id: Periodo; label: string }[] = [
   { id: 'anio', label: 'Este año' }, { id: 'todo', label: 'Todo' }, { id: 'custom', label: 'Personalizado' },
 ];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-const TIPO_MOV: Record<TipoMov, string> = { gasto: 'Gasto', ingreso: 'Ingreso', transferencia: 'Transferencia', hucha: 'Hucha' };
+const TIPO_MOV: Record<TipoMov, string> = { gasto: 'Gasto', ingreso: 'Ingreso', transferencia: 'Transferencia', hucha: 'Ahorro' };
 
 const ym = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 /** Último día del mes YYYY-MM */
@@ -127,6 +128,7 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
   const [formGasto, setFormGasto] = useState<GastoForm | null>(null);
   const [formIngreso, setFormIngreso] = useState<IngresoForm | null>(null);
   const [importar, setImportar] = useState(false);
+  const [cuadrar, setCuadrar] = useState(false);
   const [confirm, setConfirm] = useState<{ msg: string; detail?: string; label?: string; fn: () => void } | null>(null);
   const { saving, conGuardando } = useGuardando();
 
@@ -319,6 +321,9 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
     }
   }
   const accion = (m: Mov) => (!canEdit || m.tipo === 'hucha' || m.clave.startsWith('g-') ? undefined : () => abrir(m));
+  // Una cuenta de ahorro (antes «hucha»): se aporta desde la principal y se retira a ella
+  const ahorro = cuenta.tipo === 'ahorro';
+  const principal = cuentas.find(c => c.principal && c.id !== cuenta.id);
   const etiquetaPeriodo = PERIODOS.find(p => p.id === periodo)!.label.toLowerCase();
   const years = [...new Set([...(datos.meses ?? []).map(x => x.anio), new Date().getFullYear()])].sort();
   const lista = [...enPeriodo].reverse();
@@ -334,9 +339,14 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
           <Button size="sm" icon={<UploadIcon />} onClick={() => setImportar(true)}>Importar extracto</Button>
           {scope === 'personal' && <Button size="sm" icon={<Minus aria-hidden="true" />} onClick={() => setFormGasto({ ...gastoVacio(), banco: cuenta.nombre })}>Gasto</Button>}
           {scope === 'personal' && <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={() => setFormIngreso({ ...ingresoVacio(cuenta.nombre), fecha: hoyIso() })}>Ingreso</Button>}
-          {cuentas.length > 1 && <Button size="sm" icon={<ArrowLeftRight aria-hidden="true" />} onClick={() => setFormTransf(transfVacia(cuenta.id, cuentas))}>Transferencia</Button>}
+          {ahorro && principal ? <>
+            <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={() => setFormTransf({ ...transfVacia(principal.id, cuentas), destino_id: String(cuenta.id), concepto: `Aportar a ${cuenta.nombre}` })}>Aportar</Button>
+            <Button size="sm" icon={<Minus aria-hidden="true" />} onClick={() => setFormTransf({ ...transfVacia(cuenta.id, cuentas), destino_id: String(principal.id), concepto: `Retirar de ${cuenta.nombre}` })}>Retirar</Button>
+          </> : cuentas.length > 1 && <Button size="sm" icon={<ArrowLeftRight aria-hidden="true" />} onClick={() => setFormTransf(transfVacia(cuenta.id, cuentas))}>Transferencia</Button>}
+          <Button size="sm" icon={<Scale aria-hidden="true" />} onClick={() => setCuadrar(true)}>Cuadrar</Button>
           <Button size="sm" icon={<PencilIcon />} onClick={() => setFormCuenta(cuentaAForm(cuenta))}>Editar</Button>
         </>} />
+      {ahorro && cuenta.objetivo ? <div className="mb-5 max-w-md"><ObjetivoCuenta c={cuenta} /></div> : null}
 
       {/* ── Periodo de la gráfica y los movimientos, a la vista (como en Estadísticas) ── */}
       <div className="flex flex-col gap-3 mb-5">
@@ -438,6 +448,7 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
         )}
       </Section>
 
+      {cuadrar && <Cuadrar scope={scope} cuenta={{ id: cuenta.id, nombre: cuenta.nombre }} onClose={() => setCuadrar(false)} />}
       {importar && <ImportarExtracto scope={scope} cuenta={{ id: cuenta.id, nombre: cuenta.nombre }} onClose={() => setImportar(false)}
         onDone={msg => { setImportar(false); toast(msg); cargar(); }} />}
       {formCuenta && <ModalCuenta scope={scope} form={formCuenta} setForm={setFormCuenta} onClose={() => setFormCuenta(null)} onSave={onGuardarCuenta} onDelete={borrarCuenta} saving={saving} esPrincipal={!!cuenta.principal} />}

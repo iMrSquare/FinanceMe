@@ -3,6 +3,7 @@ import path from 'path';
 import type Database from 'better-sqlite3';
 import { crearEsquemaModeloUnico } from '../modelo/esquema';
 import { DECISIONES_VACIAS, informeEnTexto, migrarModeloUnico, type Decisiones } from './modeloUnico';
+import { migrarReglasV2 } from './reglasV2';
 
 export const ARCHIVO_DECISIONES = 'decisiones-modelo-unico.json';
 export const ARCHIVO_INFORME = 'informe-modelo-unico.txt';
@@ -52,4 +53,18 @@ export function migrarAlArrancar(db: Database.Database, ruta: string): void {
 /** Cambios de esquema posteriores al modelo único (CREATE IF NOT EXISTS y ALTER en try/catch, como siempre) */
 export function migracionesModeloUnico(db: Database.Database): void {
   crearEsquemaModeloUnico(db);
+  // Fase 1: huella contra duplicados al importar
+  try { db.exec('ALTER TABLE movimientos ADD COLUMN huella_contra TEXT'); } catch { /* ya existe */ }
+  try { db.exec('ALTER TABLE cuentas ADD COLUMN alias TEXT'); } catch { /* ya existe */ }
+  // Fase 1: reglas con condiciones (sin el UNIQUE por texto)
+  migrarReglasV2(db);
+  // Fase 2: resultado de la conciliación al cerrar el mes; reparto y estimado del plan
+  for (const sql of [
+    'ALTER TABLE meses ADD COLUMN conciliacion TEXT',
+    'ALTER TABLE plan ADD COLUMN apartado TEXT',
+    'ALTER TABLE plan ADD COLUMN estimado TEXT',
+    'ALTER TABLE plan ADD COLUMN estimado_meses INTEGER',
+  ]) { try { db.exec(sql); } catch { /* ya existe */ } }
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_movimientos_huella ON movimientos(ambito_id, huella) WHERE huella IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_movimientos_huella_contra ON movimientos(ambito_id, huella_contra) WHERE huella_contra IS NOT NULL;`);
 }

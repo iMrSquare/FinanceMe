@@ -26,8 +26,6 @@ export interface CuentaOpcion { id: number; nombre: string; principal: number }
 
 export interface MovimientoForm {
   id?: number; tipo: TipoMovimiento; hucha_id: string; importe: string; fecha: string; comentario: string;
-  /** Mes donde va (solo desde la página de una hucha; en el Mes es el abierto) */
-  mes_id?: string;
   /** Importe original del movimiento que se edita (con signo), para calcular lo disponible */
   original?: { hucha_id: number; importe: number };
   /** Personal: cuenta de donde sale (o a la que vuelve) el dinero; '' = la principal */
@@ -75,7 +73,7 @@ function HechoCheck({ m, onToggle }: { m: MesMovimientoRow; onToggle?: () => voi
   if (!onToggle) return hecho ? null : <span className="text-[12px]" style={{ color: 'var(--text-muted)' }}>pendiente</span>;
   return (
     <button type="button" role="checkbox" aria-checked={hecho} className="fm-check relative z-[1]" onClick={onToggle}
-      aria-label={`${tipo} de ${m.hucha_nombre}: ${hecho ? 'hecha' : 'pendiente'}`} title={hecho ? 'Hecha: cuenta en el saldo de la hucha' : 'Pendiente: marcar cuando la hagas'}>
+      aria-label={`${tipo} de ${m.hucha_nombre}: ${hecho ? 'hecha' : 'pendiente'}`} title={hecho ? 'Hecha: cuenta en el saldo de la cuenta de ahorro' : 'Pendiente: marcar cuando la hagas'}>
       {marca}
     </button>
   );
@@ -83,7 +81,7 @@ function HechoCheck({ m, onToggle }: { m: MesMovimientoRow; onToggle?: () => voi
 
 const nombreHucha = (h: { nombre: string }) => h.nombre;
 
-export function MovimientoFormModal({ form, setForm, huchas, cuentas, onClose, onSave, onDelete, saving, conMes }: {
+export function MovimientoFormModal({ form, setForm, huchas, cuentas, onClose, onSave, onDelete, saving, fechaObligatoria }: {
   form: MovimientoForm; setForm: (f: MovimientoForm) => void; huchas: HuchaOpcion[];
   /** Personal: si la hucha está en una cuenta, se elige de cuál sale el dinero (la principal por defecto) */
   cuentas?: CuentaOpcion[];
@@ -91,7 +89,8 @@ export function MovimientoFormModal({ form, setForm, huchas, cuentas, onClose, o
   /** Al editar: borra el movimiento (en móvil y en columnas estrechas no hay botón en la fila) */
   onDelete?: () => void;
   /** Meses donde se puede apuntar (desde la página de una hucha); sin esto va al Mes abierto */
-  conMes?: { opciones: { id: number; label: string; bloqueado?: boolean }[]; permitirBloqueados?: boolean };
+  /** Desde la página de una hucha no hay Mes abierto: la fecha decide el mes */
+  fechaObligatoria?: boolean;
 }) {
   const hucha = huchas.find(h => String(h.id) === form.hucha_id);
   // Lo que hay en la hucha sin contar este movimiento (si se está editando)
@@ -103,31 +102,21 @@ export function MovimientoFormModal({ form, setForm, huchas, cuentas, onClose, o
   const cuentaHucha = hucha?.cuenta_id ? cuentas?.find(c => c.id === hucha.cuenta_id) : undefined;
   const principal = cuentas?.find(c => c.principal);
   return (
-    <Modal title={form.id ? 'Editar movimiento' : retirar ? 'Retirar de una hucha' : 'Aportar a una hucha'} onClose={onClose}
+    <Modal title={form.id ? 'Editar movimiento' : retirar ? 'Retirar del ahorro' : 'Aportar al ahorro'} onClose={onClose}
       footer={<>
         {form.id && onDelete && <Button variant="danger" onClick={onDelete} disabled={saving} className="mr-auto">Eliminar</Button>}
         <Button onClick={onClose}>Cancelar</Button>
-        <Button variant="primary" onClick={onSave} disabled={saving || !valido || (conMes != null && !form.mes_id)}>{saving ? 'Guardando…' : retirar ? 'Guardar retirada' : 'Guardar aportación'}</Button>
+        <Button variant="primary" onClick={onSave} disabled={saving || !valido || (!!fechaObligatoria && !form.fecha)}>{saving ? 'Guardando…' : retirar ? 'Guardar retirada' : 'Guardar aportación'}</Button>
       </>}>
       <form onSubmit={e => { e.preventDefault(); if (valido) onSave(); }}>
         <div className="mb-3.5">
           <Segmented<TipoMovimiento> value={form.tipo} onChange={tipo => setForm({ ...form, tipo })}
             options={[{ id: 'aportar', label: 'Aportar' }, { id: 'retirar', label: 'Retirar' }]} />
         </div>
-        {conMes && (
-          <div className="mb-3.5">
-            <label htmlFor="mv-mes" className="fm-label">Mes</label>
-            <select id="mv-mes" className="fm-input" value={form.mes_id ?? ''} onChange={e => setForm({ ...form, mes_id: e.target.value })}>
-              <option value="" disabled>Elige un mes</option>
-              {conMes.opciones.map(m => <option key={m.id} value={m.id} disabled={m.bloqueado && !conMes.permitirBloqueados}>{m.label}{m.bloqueado ? ' · bloqueado' : ''}</option>)}
-            </select>
-            {conMes.opciones.find(m => String(m.id) === form.mes_id)?.bloqueado && <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>Este mes está bloqueado: al guardar te pediremos confirmación.</p>}
-          </div>
-        )}
         <div className="mb-3.5">
           <label htmlFor="mv-hucha" className="fm-label">Hucha</label>
           <select id="mv-hucha" className="fm-input" value={form.hucha_id} onChange={e => setForm({ ...form, hucha_id: e.target.value })}>
-            <option value="" disabled>Elige una hucha</option>
+            <option value="" disabled>Elige una cuenta de ahorro</option>
             {huchas.map(h => <option key={h.id} value={h.id}>{nombreHucha(h)} · {formatEUR(h.saldo)}</option>)}
           </select>
         </div>
@@ -143,7 +132,7 @@ export function MovimientoFormModal({ form, setForm, huchas, cuentas, onClose, o
           </div>
         </div>
         <p id="mv-ayuda" className={`text-xs -mt-2 mb-3.5 ${excede ? 'font-medium text-money-out' : ''}`} style={excede ? undefined : { color: 'var(--text-muted)' }}>
-          {!hucha ? (retirar ? 'El dinero sale de la hucha y vuelve a la cuenta.' : 'El dinero sale de la cuenta y entra en la hucha.')
+          {!hucha ? (retirar ? 'El dinero sale de la cuenta de ahorro y vuelve a la principal.' : 'El dinero sale de la cuenta y entra en la de ahorro.')
             : excede ? `En ${hucha.nombre} solo hay ${formatEUR(disponible)}.`
             : retirar ? `En ${hucha.nombre} hay ${formatEUR(disponible)}; el dinero vuelve a la cuenta.`
             : `${hucha.nombre} tiene ${formatEUR(disponible)}.`}
@@ -182,7 +171,7 @@ const tono = (n: number) => (n < 0 ? 'text-money-out' : 'text-saving');
 const signo = (n: number) => `${n < 0 ? '−' : '+'}${formatEUR(Math.abs(n))}`;
 
 /** Sección «Huchas» del Mes: aportaciones y retiradas */
-export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAportar, onRetirar, onEdit, onDelete, onToggleHecho, huchasHref = '/hogar/modulos/huchas' }: {
+export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAportar, onRetirar, onEdit, onDelete, onToggleHecho, huchasHref = '/hogar/ahorro' }: {
   movimientos: MesMovimientoRow[]; hayHuchas: boolean; puedeEditar: boolean;
   onAportar: () => void; onRetirar: () => void; onEdit: (m: MesMovimientoRow) => void; onDelete: (m: MesMovimientoRow) => void;
   onToggleHecho: (m: MesMovimientoRow) => void;
@@ -192,7 +181,7 @@ export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAporta
   const toggle = (m: MesMovimientoRow) => (puedeEditar ? () => onToggleHecho(m) : undefined);
   const { neto } = totalesAhorro(movimientos);
   return (
-    <Section id="sec-huchas" className="fm-cq" title="Huchas" count={movimientos.length} total={movimientos.length ? signo(neto) : formatEUR(0)} tone="saving" toneTotal
+    <Section id="sec-huchas" className="fm-cq" title="Ahorro" count={movimientos.length} total={movimientos.length ? signo(neto) : formatEUR(0)} tone="saving" toneTotal
       actions={puedeEditar && hayHuchas ? (
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" icon={<MinusIcon />} onClick={onRetirar} compactOnMobile>Retirar</Button>
@@ -200,16 +189,16 @@ export function HuchasMesSection({ movimientos, hayHuchas, puedeEditar, onAporta
         </div>
       ) : undefined}>
       {movimientos.length === 0 ? (
-        <EmptyState icon={<PiggyIcon />} title={hayHuchas ? 'Este mes no has movido dinero de tus huchas' : 'Aún no tienes huchas'}
+        <EmptyState icon={<PiggyIcon />} title={hayHuchas ? 'Este mes no has movido dinero de tu ahorro' : 'Aún no tienes cuentas de ahorro'}
           text={hayHuchas
-            ? (puedeEditar ? 'Apunta lo que apartas en una hucha o lo que sacas de ella para cubrir un gasto.' : undefined)
-            : <>Crea tus huchas en <Link href={huchasHref} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Módulos › Huchas</Link> para apuntar aquí lo que ahorras y lo que retiras.</>} />
+            ? (puedeEditar ? 'Apunta lo que apartas en una cuenta de ahorro o lo que sacas de ella para cubrir un gasto.' : undefined)
+            : <>Crea tus cuentas de ahorro en <Link href={huchasHref} className="underline font-medium" style={{ color: 'var(--accent-mode)' }}>Módulos › Ahorro</Link> para apuntar aquí lo que ahorras y lo que retiras.</>} />
       ) : (
         <>
           <table className="fm-table">
             <thead>
               <tr>
-                <th>Hucha</th>
+                <th>Cuenta de ahorro</th>
                 <th>Fecha</th>
                 <th>Movimiento</th>
                 <th className="fm-num" style={{ textAlign: 'right' }}>Importe</th>

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { bloqueoEnlace, deleteGasto, getMesIdDeGasto, isMesBloqueado, setGastoCobrado, updateGasto } from '@/lib/db';
 import { requireEditor } from '@/lib/auth';
+import { conBloqueo } from '@/lib/conBloqueo';
 
 /** El mes del gasto de Hogar, o la respuesta de error si no existe o está bloqueado */
 function comprobar(id: number): NextResponse | null {
@@ -12,7 +13,7 @@ function comprobar(id: number): NextResponse | null {
   return enlace ? NextResponse.json({ error: enlace }, { status: 403 }) : null;
 }
 
-export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function manejarPUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireEditor();
   if (auth instanceof NextResponse) return auth;
   const id = Number((await params).id);
@@ -24,7 +25,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 }
 
 // Check «ya ha venido» del gasto
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function manejarPATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireEditor();
   if (auth instanceof NextResponse) return auth;
   const id = Number((await params).id);
@@ -44,3 +45,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   deleteGasto(id);
   return NextResponse.json({ ok: true });
 }
+
+export const PUT = conBloqueo(manejarPUT);
+
+export const PATCH = conBloqueo(manejarPATCH);

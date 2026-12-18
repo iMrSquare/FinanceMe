@@ -1,7 +1,6 @@
-import PresupuestoClient from './PresupuestoClient';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Personal · Previsto' };
-
-export default function PresupuestoPage() {
-  return <PresupuestoClient />;
+/** Ahora es una pestaña del Plan */
+export default function Redirigir() {
+  redirect('/personal/plan?ver=previsto');
 }

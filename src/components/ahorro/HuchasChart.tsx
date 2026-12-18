@@ -120,7 +120,7 @@ export default function HuchasChart({ huchas, movimientos, meses }: { huchas: Hu
         <>
           <label htmlFor="huchas-sel" className="sr-only">Hucha de la gráfica</label>
           <select id="huchas-sel" className="fm-input !w-auto !min-h-9 !py-1.5 text-sm" value={seleccion ?? ''} onChange={e => setHuchaId(e.target.value ? Number(e.target.value) : null)}>
-            <option value="">Todas las huchas</option>
+            <option value="">Todas las cuentas de ahorro</option>
             {huchas.map(h => <option key={h.id} value={h.id}>{h.nombre}</option>)}
           </select>
         </>

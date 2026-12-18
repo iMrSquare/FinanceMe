@@ -1,6 +1,5 @@
 import { redirect } from 'next/navigation';
 
-// Los Objetivos de Hogar ahora son Huchas
-export default function HogarObjetivosPage() {
+export default function Redirigir() {
   redirect('/hogar/modulos/huchas');
 }

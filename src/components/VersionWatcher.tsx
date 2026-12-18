@@ -1,4 +1,5 @@
 'use client';
+import { buttonClasses } from './ui/Button';
 import { useEffect, useState } from 'react';
 import { APP_VERSION } from '@/lib/constants';
 
@@ -41,7 +42,7 @@ export default function VersionWatcher() {
     <div role="status" className="fm-toast !pr-2 !py-2 w-[calc(100vw-32px)] sm:w-auto">
       <span className="flex-1">FinanceMe se ha actualizado a {nueva}.</span>
       <button type="button" onClick={() => window.location.reload()}
-        className="shrink-0 min-h-9 px-3 rounded-[8px] text-sm font-semibold cursor-pointer bg-accent-mode text-on-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-mode)]">
+        className={buttonClasses('primary', 'sm', 'shrink-0')}>
         Recargar
       </button>
     </div>

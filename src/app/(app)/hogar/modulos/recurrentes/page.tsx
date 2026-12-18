@@ -1,9 +1,6 @@
-import { getSession, canEdit } from '@/lib/auth';
-import RecurrentesClient from '@/components/recurrentes/RecurrentesClient';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Hogar · Recurrentes' };
-
-export default async function HogarRecurrentesPage() {
-  const session = await getSession();
-  return <RecurrentesClient scope="hogar" canEdit={canEdit(session?.role ?? 'visor')} />;
+/** Ahora es una pestaña del Plan */
+export default function Redirigir() {
+  redirect('/hogar/plan?ver=recurrentes');
 }

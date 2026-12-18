@@ -37,7 +37,8 @@ function idGastoPersonal(a: { userId: number }, concepto: string): number {
 /**
  * Personal de un usuario:
  * - Revolut (principal, 1.000 € el 1-4-2026) y Ahorro (tipo ahorro, 500 € el 1-4-2026).
- * - Abril: nómina 1.500, Comida 200, Ocio 50 y un gasto de 999 con fecha anterior al saldo inicial (no cuenta en el saldo).
+ * - Abril: nómina 1.500, Comida 200, Ocio 50 y un gasto de 999 con fecha anterior al saldo inicial
+ *   (apuntado desde abril, va a marzo por su fecha; no cuenta en el saldo).
  * - Mayo: nómina 1.500, Comida 300 y una aportación de 100 desde Revolut a la hucha «Viaje», que está en Ahorro.
  * - Junio (en curso): Comida 100 ya cobrada y Ocio 40 pendiente.
  */

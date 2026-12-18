@@ -167,9 +167,9 @@ export default function AvisosClient({ scope, pagos, hoy }: Props) {
           <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>No hay pagos con fecha</p>
           <p className="text-sm mt-1 max-w-md mx-auto" style={{ color: 'var(--text-secondary)' }}>
             Añade un día de cobro a los gastos del{' '}
-            <Link href={`/${scope}/previsto`} className="font-semibold underline" style={{ color: accent }}>Previsto</Link>
+            <Link href={`/${scope}/plan?ver=previsto`} className="font-semibold underline" style={{ color: accent }}>Previsto</Link>
             {' '}o una fecha de cobro a tus{' '}
-            <Link href={`/${scope}/modulos/recurrentes`} className="font-semibold underline" style={{ color: accent }}>Recurrentes</Link>
+            <Link href={`/${scope}/plan?ver=recurrentes`} className="font-semibold underline" style={{ color: accent }}>Recurrentes</Link>
             {' '}para verlos aquí.
           </p>
         </div>

@@ -140,7 +140,7 @@ export default function PresupuestoClient() {
           bancos={bancos}
           recurrentes
           onClose={() => setEditingAuto(null)}
-          recurrentesHref={`/personal/modulos/recurrentes`}
+          recurrentesHref={`/personal/plan?ver=recurrentes`}
           onSave={async ({ banco, categoria, redondeo }) => {
             await fetch('/api/personal/presupuesto/auto', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tipo: editingAuto, banco, categoria, redondeo }) });
             const prev = autoConfig(editingAuto);
@@ -154,7 +154,7 @@ export default function PresupuestoClient() {
         />
       )}
       {recEdit && (
-        <RecurrenteAjustesModal recurrente={recEdit} apiBase="/api/personal/suscripciones" recurrentesHref={`/personal/modulos/recurrentes`}
+        <RecurrenteAjustesModal recurrente={recEdit} apiBase="/api/personal/suscripciones" recurrentesHref={`/personal/plan?ver=recurrentes`}
           categorias={categorias} bancos={bancos} onClose={() => setRecEdit(null)}
           onSaved={() => { setRecEdit(null); toast('Recurrente guardado'); fetchAll(); }} />
       )}

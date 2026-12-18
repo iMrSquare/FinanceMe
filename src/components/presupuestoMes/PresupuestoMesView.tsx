@@ -322,7 +322,7 @@ export default function PresupuestoMesView({ scope, canEdit = true }: { scope: S
               </span>
             ) : undefined} />
           <p className="px-4 pb-4 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>
-            Los gastos fijos e ingresos de cada mes están en <Link href={`/${scope}/previsto`} className="underline">Previsto</Link>.
+            Los gastos fijos e ingresos de cada mes están en <Link href={`/${scope}/plan?ver=previsto`} className="underline">Previsto</Link>.
           </p>
         </section>
       ) : (

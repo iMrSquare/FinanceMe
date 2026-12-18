@@ -14,6 +14,30 @@ describe('lectura de extractos', () => {
     ]);
   });
 
+  it('Revolut: lo hecho por la tarde se queda en su día', async () => {
+    const csv = [
+      'Tipo,Producto,Fecha de inicio,Fecha de finalización,Descripción,Importe,Comisión,Divisa,State,Saldo',
+      'Transferir,Actual,2026-11-30 20:15:38,2026-11-30 20:15:40,Transferencia a MARIA GEMA,-50.00,0.00,EUR,COMPLETADO,272.12',
+      'Pago con tarjeta,Actual,2026-11-01 23:59:00,2026-11-02 03:00:00,Bar,-3.00,0.00,EUR,COMPLETADO,269.12',
+    ].join('\n');
+    const { movimientos } = await leerExtracto(aBuffer(csv));
+    expect(movimientos.map(m => m.fecha)).toEqual(['2026-11-30', '2026-11-01']);
+  });
+
+  it('Revolut: los pockets («Ahorros») salen aparte, con su saldo', async () => {
+    const csv = [
+      'Tipo,Producto,Fecha de inicio,Fecha de finalización,Descripción,Importe,Comisión,Divisa,State,Saldo',
+      'Transferir,Actual,2026-10-30 20:29:05,2026-10-30 20:29:05,Al Pocket EUR Coche desde EUR,-100.00,0.00,EUR,COMPLETADO,331.13',
+      'Transferir,Ahorros,2026-10-30 20:29:05,2026-10-30 20:29:05,Al Pocket EUR Coche desde EUR,100.00,0.00,EUR,COMPLETADO,187.25',
+      'Pago con tarjeta,Ahorros,2026-11-01 04:19:16,2026-11-02 03:20:56,Synergym 171,-3.99,0.00,EUR,COMPLETADO,183.26',
+    ].join('\n');
+    const e = await leerExtracto(aBuffer(csv));
+    expect(e.movimientos.map(m => m.importe)).toEqual([-100]);
+    expect(e.saldos).toEqual([{ fecha: '2026-10-30', saldo: 331.13 }]);
+    expect(e.pockets?.movimientos.map(m => [m.fecha, m.importe])).toEqual([['2026-10-30', 100], ['2026-11-01', -3.99]]);
+    expect(e.pockets?.saldos).toEqual([{ fecha: '2026-10-30', saldo: 187.25 }, { fecha: '2026-11-02', saldo: 183.26 }]);
+  });
+
   it('BBVA (Excel): fechas e importes y detalle con movimiento y observaciones', async () => {
     const { formato, movimientos } = await leerExtracto(await bbvaXlsx());
     expect(formato).toBe('bbva');
