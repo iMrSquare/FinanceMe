@@ -277,7 +277,7 @@ function Categorias({ scope, canEdit, subtitulo }: { scope: Scope; canEdit: bool
     <PageHeader title="Categorías" subtitle={subtitulo}
       actions={canEdit ? (
         <span className="flex gap-2">
-          <Button icon={<Plus aria-hidden="true" />} onClick={nuevoGrupo}>Grupo</Button>
+          <button type="button" className="fm-res-btn" onClick={nuevoGrupo}><Plus aria-hidden="true" /><span>Grupo</span></button>
           <Button variant="add" icon={<Plus aria-hidden="true" />} onClick={() => nuevaCat(null)}>Categoría</Button>
         </span>
       ) : undefined} />
