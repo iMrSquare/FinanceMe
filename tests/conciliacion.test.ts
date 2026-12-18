@@ -97,3 +97,19 @@ describe('conciliación del mes', () => {
     expect(res.comprobaciones.map((k: { id: string }) => k.id)).toEqual(['saldos', 'traspasos', 'ingresos', 'ahorro', 'enlaces', 'pendientes', 'presupuesto']);
   });
 });
+
+describe('gastos pagados desde una cuenta de ahorro', () => {
+  it('con categoría es un gasto (verde); sin ella, quizá una retirada (ámbar)', () => {
+    fijarHoy();
+    const p = escenarioPersonal('bea');
+    const amb = idAmbito(p.a);
+    const ocio = (getDb().prepare("SELECT id FROM categorias WHERE ambito_id = ? AND nombre = 'Ocio'").get(amb) as { id: number }).id;
+    const gasto = getDb().prepare(`INSERT INTO movimientos (ambito_id, mes_id, tipo, cuenta_id, fecha, importe, concepto, categoria_id, realizado)
+      VALUES (?, ?, 'gasto', ?, '2026-05-19', 100, ?, ?, 1)`);
+    gasto.run(amb, p.meses.mayo, p.cuentas.ahorro, 'Asesoría', ocio);
+    const ahorro = () => conciliarMes(p.a, 2026, 5).comprobaciones.find(k => k.id === 'ahorro')!;
+    expect(ahorro().estado).toBe('verde');
+    gasto.run(amb, p.meses.mayo, p.cuentas.ahorro, 'Sin saber', null);
+    expect(ahorro().estado).toBe('ambar');
+  });
+});

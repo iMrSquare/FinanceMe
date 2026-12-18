@@ -15,7 +15,7 @@ import { getPresupuestoMes } from './presupuestoCategorias';
  * - Traspasos: ninguna pareja gasto/ingreso entre cuentas propias sin juntar, ni traspaso sin cuenta de destino
  *   (un traspaso es una sola línea con sus dos cuentas, así que la entrada siempre cuadra con la salida).
  * - Ingresos: han llegado los ingresos del plan.
- * - Ahorro: lo que cambia cada cuenta de ahorro son aportaciones y retiradas (los rendimientos se muestran; un gasto, en ámbar).
+ * - Ahorro: lo que cambia cada cuenta de ahorro son aportaciones y retiradas (los rendimientos se muestran; un gasto sin categoría, en ámbar).
  * - Enlaces Personal ↔ Hogar: cada movimiento enlazado tiene su gemelo con el mismo importe.
  * - Pendientes: gastos sin categoría y líneas del plan que no han llegado (salvo «Ya no llegará»).
  * - Presupuesto: categorías que pasan de su límite (solo aviso).
@@ -299,13 +299,15 @@ function comprobarAhorro(cuentas: PersonalBanco[], desde: string, hasta: string,
     const aportado = r2(delMes.filter(m => m.tipo === 'traspaso').reduce((t, m) => t + m.importe, 0));
     const otros = delMes.filter(m => m.tipo !== 'traspaso');
     const gastos = otros.filter(m => m.tipo === 'gasto');
+    // Un gasto con categoría es dinero sacado del ahorro para pagar algo (bien); sin ella, quizá era una retirada
+    const dudosos = gastos.filter(m => !m.categoria);
     const rendimientos = r2(otros.filter(m => m.tipo === 'ingreso').reduce((t, m) => t + m.importe, 0));
     const signo = (n: number) => `${n >= 0 ? '+' : '−'}${eur(Math.abs(n))}`;
     const partes = [`aportado ${signo(aportado)}`, rendimientos ? `rendimientos ${signo(rendimientos)}` : '', gastos.length ? `gastos ${signo(r2(gastos.reduce((t, m) => t + m.importe, 0)))}` : ''];
     lineas.push({
-      estado: gastos.length ? 'ambar' : 'verde', texto: c.nombre, importe: subida,
-      nota: `${signo(subida)} en el mes: ${partes.filter(Boolean).join(' · ')}${gastos.length ? ' · un gasto en una cuenta de ahorro: ¿es una retirada?' : ''}`,
-      movimientos: gastos.length ? gastos.map(m => ({ id: m.id, fecha: m.conFecha ? m.fecha : null, concepto: m.concepto, importe: r2(m.importe), cuenta: c.nombre })) : undefined,
+      estado: dudosos.length ? 'ambar' : 'verde', texto: c.nombre, importe: subida,
+      nota: `${signo(subida)} en el mes: ${partes.filter(Boolean).join(' · ')}${dudosos.length ? ' · un gasto sin categoría en una cuenta de ahorro: ¿es una retirada?' : ''}`,
+      movimientos: gastos.length ? gastos.map(m => ({ id: m.id, fecha: m.conFecha ? m.fecha : null, concepto: `${m.concepto}${m.categoria ? ` · ${m.categoria}` : ''}`, importe: r2(m.importe), cuenta: c.nombre })) : undefined,
     });
   }
   const resumen = lineas.length ? lineas.map(l => `${l.texto} ${(l.importe ?? 0) >= 0 ? '+' : '−'}${eur(Math.abs(l.importe ?? 0))}`).join(' · ') : 'Sin movimientos en cuentas de ahorro';
