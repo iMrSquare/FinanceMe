@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeftRight, Minus, Plus, Scale } from 'lucide-react';
@@ -15,7 +15,7 @@ import Summary from '@/components/ui/Summary';
 import Section from '@/components/ui/Section';
 import { EmptyState, SkeletonRows, useToast } from '@/components/ui/Feedback';
 import Switch from '@/components/ui/Switch';
-import { GastoFormModal, IngresoFormModal, gastoVacio, ingresoVacio, type GastoForm, type IngresoForm, type Opcion } from '@/components/mes/MesView';
+import { CheckMark, GastoFormModal, IngresoFormModal, gastoVacio, ingresoVacio, type GastoForm, type IngresoForm, type Opcion } from '@/components/mes/MesView';
 import { MonthYearInput } from '@/components/MonthYearInput';
 import { formatEUR, formatFechaCorta } from '@/lib/format';
 import {
@@ -33,7 +33,7 @@ interface Mov {
   original?: string;
 }
 interface Detalle {
-  cuenta: Cuenta; movimientos: Mov[]; meses: { anio: number; mes: number; bloqueado: number }[];
+  cuenta: Cuenta; movimientos: Mov[]; meses: { id: number; anio: number; mes: number; bloqueado: number }[];
   /** Ingresos que inician el mes: mes natural (YYYY-MM) → fecha del ingreso */
   cortes?: Record<string, string>;
 }
@@ -46,6 +46,7 @@ const PERIODOS: { id: Periodo; label: string }[] = [
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const TIPO_MOV: Record<TipoMov, string> = { gasto: 'Gasto', ingreso: 'Ingreso', transferencia: 'Transferencia', hucha: 'Ahorro' };
 
+const sinSuscripcion = () => () => {};
 const ym = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 /** Último día del mes YYYY-MM */
 const finDeMes = (m: string) => { const [a, mm] = m.split('-').map(Number); return `${m}-${String(new Date(a, mm, 0).getDate()).padStart(2, '0')}`; };
@@ -129,6 +130,11 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
   const [formIngreso, setFormIngreso] = useState<IngresoForm | null>(null);
   const [importar, setImportar] = useState(false);
   const [cuadrar, setCuadrar] = useState(false);
+  /** Ver o no lo pendiente en la lista de movimientos; se recuerda en este navegador */
+  const guardado = useSyncExternalStore(sinSuscripcion, () => localStorage.getItem('fm-cuenta-pendientes'), () => null);
+  const [elegido, setElegido] = useState<boolean | null>(null);
+  const verPendientes = elegido ?? guardado !== '0';
+  const cambiarPendientes = () => { localStorage.setItem('fm-cuenta-pendientes', verPendientes ? '0' : '1'); setElegido(!verPendientes); };
   const [confirm, setConfirm] = useState<{ msg: string; detail?: string; label?: string; fn: () => void } | null>(null);
   const { saving, conGuardando } = useGuardando();
 
@@ -169,12 +175,12 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
   const pendiente = (cuenta.saldo_proyectado ?? 0) - (cuenta.saldo_actual ?? 0);
 
   /** El mes de la fecha tiene que existir y estar abierto */
-  function mesPara(fecha: string): { anio: number; mes: number } | string {
+  function mesPara(fecha: string): { anio: number; mes: number; mes_id: number } | string {
     const [anio, mes] = fecha.split('-').map(Number);
     const m = datos!.meses.find(x => x.anio === anio && x.mes === mes);
     if (!m) return `Aún no has creado el mes de ${MESES[mes - 1]} de ${anio}: créalo en el Mes.`;
     if (m.bloqueado) return `${MESES[mes - 1][0].toUpperCase()}${MESES[mes - 1].slice(1)} de ${anio} está bloqueado.`;
-    return { anio, mes };
+    return { anio, mes, mes_id: m.id };
   }
   /** Cambia un gasto ya apuntado (en su Mes) */
   async function editarGasto(f: GastoForm) {
@@ -191,10 +197,11 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
     if (!formGasto.fecha) { toast('Pon la fecha del gasto', 'error'); return; }
     const m = mesPara(formGasto.fecha);
     if (typeof m === 'string') { toast(m, 'error'); return; }
-    const res = await conGuardando(() => enviar('/api/personal/mes/gastos', 'POST', {
-      ...m, concepto: formGasto.concepto.trim(), importe: Number(formGasto.importe) || 0, categoria: formGasto.categoria || null,
-      banco: formGasto.banco || null, fecha: formGasto.fecha, comentario: formGasto.comentario || null,
-    }));
+    const comun = { importe: Number(formGasto.importe) || 0, categoria: formGasto.categoria || null,
+      banco: formGasto.banco || null, fecha: formGasto.fecha, comentario: formGasto.comentario || null };
+    const res = await conGuardando(() => (scope === 'personal'
+      ? enviar('/api/personal/mes/gastos', 'POST', { anio: m.anio, mes: m.mes, concepto: formGasto.concepto.trim(), ...comun })
+      : enviar('/api/gastos', 'POST', { mes_id: m.mes_id, gasto: formGasto.concepto.trim(), ...comun })));
     if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? 'No se pudo guardar el gasto', 'error'); return; }
     toast('Gasto guardado'); setFormGasto(null); cargar();
   }
@@ -216,10 +223,10 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
     if (!formIngreso.fecha) { toast('Pon la fecha del ingreso', 'error'); return; }
     const m = mesPara(formIngreso.fecha);
     if (typeof m === 'string') { toast(m, 'error'); return; }
-    const res = await conGuardando(() => enviar('/api/personal/mes/ingresos', 'POST', {
-      ...m, concepto: formIngreso.concepto.trim(), importe: Number(formIngreso.importe) || 0, fecha: formIngreso.fecha,
-      comentario: formIngreso.comentario || null, banco: formIngreso.banco || null,
-    }));
+    const comun = { fecha: formIngreso.fecha, comentario: formIngreso.comentario || null, banco: formIngreso.banco || null };
+    const res = await conGuardando(() => (scope === 'personal'
+      ? enviar('/api/personal/mes/ingresos', 'POST', { anio: m.anio, mes: m.mes, concepto: formIngreso.concepto.trim(), importe: Number(formIngreso.importe) || 0, ...comun })
+      : enviar('/api/ingresos', 'POST', { mes_id: m.mes_id, inquilino: formIngreso.concepto.trim(), aportacion: Number(formIngreso.importe) || 0, ...comun })));
     if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? 'No se pudo guardar el ingreso', 'error'); return; }
     toast('Ingreso guardado'); setFormIngreso(null); cargar();
   }
@@ -326,7 +333,8 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
   const principal = cuentas.find(c => c.principal && c.id !== cuenta.id);
   const etiquetaPeriodo = PERIODOS.find(p => p.id === periodo)!.label.toLowerCase();
   const years = [...new Set([...(datos.meses ?? []).map(x => x.anio), new Date().getFullYear()])].sort();
-  const lista = [...enPeriodo].reverse();
+  const lista = [...enPeriodo].reverse().filter(m => verPendientes || m.realizado);
+  const nPendientes = enPeriodo.filter(m => !m.realizado).length;
 
   return (
     <div>
@@ -337,8 +345,8 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
       <PageHeader title={cuenta.nombre} subtitle={`${TIPO_LABEL[cuenta.tipo] ?? 'Cuenta'}${cuenta.principal ? ' · principal' : ''}`} stackOnMobile
         actions={canEdit && <>
           <Button size="sm" icon={<UploadIcon />} onClick={() => setImportar(true)}>Importar extracto</Button>
-          {scope === 'personal' && <Button size="sm" icon={<Minus aria-hidden="true" />} onClick={() => setFormGasto({ ...gastoVacio(), banco: cuenta.nombre })}>Gasto</Button>}
-          {scope === 'personal' && <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={() => setFormIngreso({ ...ingresoVacio(cuenta.nombre), fecha: hoyIso() })}>Ingreso</Button>}
+          <Button size="sm" icon={<Minus aria-hidden="true" />} onClick={() => setFormGasto({ ...gastoVacio(), banco: cuenta.nombre })}>Gasto</Button>
+          <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={() => setFormIngreso({ ...ingresoVacio(cuenta.nombre), fecha: hoyIso() })}>Ingreso</Button>
           {ahorro && principal ? <>
             <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={() => setFormTransf({ ...transfVacia(principal.id, cuentas), destino_id: String(cuenta.id), concepto: `Aportar a ${cuenta.nombre}` })}>Aportar</Button>
             <Button size="sm" icon={<Minus aria-hidden="true" />} onClick={() => setFormTransf({ ...transfVacia(cuenta.id, cuentas), destino_id: String(principal.id), concepto: `Retirar de ${cuenta.nombre}` })}>Retirar</Button>
@@ -381,9 +389,16 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
         <GraficaSaldo puntos={puntos} color={/^#[0-9a-f]{6}$/i.test(cuenta.color) ? cuenta.color : '#2d5b88'} />
       </Section>
 
-      <Section id="cuenta-movimientos" title="Movimientos" count={lista.length} color={cuenta.color}>
+      <Section id="cuenta-movimientos" title="Movimientos" count={lista.length} color={cuenta.color}
+        actions={nPendientes > 0 && (
+          <button type="button" className="fm-check-filter" aria-pressed={verPendientes} onClick={cambiarPendientes}
+            title={verPendientes ? 'Ocultar lo que aún no ha pasado por el banco' : 'Mostrar también lo pendiente'}>
+            <span className="fm-check-box" data-on={verPendientes || undefined} aria-hidden="true">{verPendientes && <CheckMark />}</span>
+            Pendientes ({nPendientes})
+          </button>
+        )}>
         {lista.length === 0 ? (
-          <EmptyState title="Sin movimientos en este periodo"
+          <EmptyState title={enPeriodo.length ? 'Solo hay pendientes en este periodo' : 'Sin movimientos en este periodo'}
             text={`Los gastos e ingresos del Mes con la cuenta «${cuenta.nombre}», las transferencias y las huchas en otra cuenta aparecen aquí.`} />
         ) : (
           <>
