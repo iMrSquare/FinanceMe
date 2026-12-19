@@ -33,7 +33,7 @@ interface Mov {
   original?: string;
 }
 interface Detalle {
-  cuenta: Cuenta; movimientos: Mov[]; meses: { anio: number; mes: number; bloqueado: number }[];
+  cuenta: Cuenta; movimientos: Mov[]; meses: { id: number; anio: number; mes: number; bloqueado: number }[];
   /** Ingresos que inician el mes: mes natural (YYYY-MM) → fecha del ingreso */
   cortes?: Record<string, string>;
 }
@@ -169,12 +169,12 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
   const pendiente = (cuenta.saldo_proyectado ?? 0) - (cuenta.saldo_actual ?? 0);
 
   /** El mes de la fecha tiene que existir y estar abierto */
-  function mesPara(fecha: string): { anio: number; mes: number } | string {
+  function mesPara(fecha: string): { anio: number; mes: number; mes_id: number } | string {
     const [anio, mes] = fecha.split('-').map(Number);
     const m = datos!.meses.find(x => x.anio === anio && x.mes === mes);
     if (!m) return `Aún no has creado el mes de ${MESES[mes - 1]} de ${anio}: créalo en el Mes.`;
     if (m.bloqueado) return `${MESES[mes - 1][0].toUpperCase()}${MESES[mes - 1].slice(1)} de ${anio} está bloqueado.`;
-    return { anio, mes };
+    return { anio, mes, mes_id: m.id };
   }
   /** Cambia un gasto ya apuntado (en su Mes) */
   async function editarGasto(f: GastoForm) {
@@ -191,10 +191,11 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
     if (!formGasto.fecha) { toast('Pon la fecha del gasto', 'error'); return; }
     const m = mesPara(formGasto.fecha);
     if (typeof m === 'string') { toast(m, 'error'); return; }
-    const res = await conGuardando(() => enviar('/api/personal/mes/gastos', 'POST', {
-      ...m, concepto: formGasto.concepto.trim(), importe: Number(formGasto.importe) || 0, categoria: formGasto.categoria || null,
-      banco: formGasto.banco || null, fecha: formGasto.fecha, comentario: formGasto.comentario || null,
-    }));
+    const comun = { importe: Number(formGasto.importe) || 0, categoria: formGasto.categoria || null,
+      banco: formGasto.banco || null, fecha: formGasto.fecha, comentario: formGasto.comentario || null };
+    const res = await conGuardando(() => (scope === 'personal'
+      ? enviar('/api/personal/mes/gastos', 'POST', { anio: m.anio, mes: m.mes, concepto: formGasto.concepto.trim(), ...comun })
+      : enviar('/api/gastos', 'POST', { mes_id: m.mes_id, gasto: formGasto.concepto.trim(), ...comun })));
     if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? 'No se pudo guardar el gasto', 'error'); return; }
     toast('Gasto guardado'); setFormGasto(null); cargar();
   }
@@ -216,10 +217,10 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
     if (!formIngreso.fecha) { toast('Pon la fecha del ingreso', 'error'); return; }
     const m = mesPara(formIngreso.fecha);
     if (typeof m === 'string') { toast(m, 'error'); return; }
-    const res = await conGuardando(() => enviar('/api/personal/mes/ingresos', 'POST', {
-      ...m, concepto: formIngreso.concepto.trim(), importe: Number(formIngreso.importe) || 0, fecha: formIngreso.fecha,
-      comentario: formIngreso.comentario || null, banco: formIngreso.banco || null,
-    }));
+    const comun = { fecha: formIngreso.fecha, comentario: formIngreso.comentario || null, banco: formIngreso.banco || null };
+    const res = await conGuardando(() => (scope === 'personal'
+      ? enviar('/api/personal/mes/ingresos', 'POST', { anio: m.anio, mes: m.mes, concepto: formIngreso.concepto.trim(), importe: Number(formIngreso.importe) || 0, ...comun })
+      : enviar('/api/ingresos', 'POST', { mes_id: m.mes_id, inquilino: formIngreso.concepto.trim(), aportacion: Number(formIngreso.importe) || 0, ...comun })));
     if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? 'No se pudo guardar el ingreso', 'error'); return; }
     toast('Ingreso guardado'); setFormIngreso(null); cargar();
   }
@@ -337,8 +338,8 @@ export default function CuentaDetalle({ id, scope = 'personal', canEdit = true }
       <PageHeader title={cuenta.nombre} subtitle={`${TIPO_LABEL[cuenta.tipo] ?? 'Cuenta'}${cuenta.principal ? ' · principal' : ''}`} stackOnMobile
         actions={canEdit && <>
           <Button size="sm" icon={<UploadIcon />} onClick={() => setImportar(true)}>Importar extracto</Button>
-          {scope === 'personal' && <Button size="sm" icon={<Minus aria-hidden="true" />} onClick={() => setFormGasto({ ...gastoVacio(), banco: cuenta.nombre })}>Gasto</Button>}
-          {scope === 'personal' && <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={() => setFormIngreso({ ...ingresoVacio(cuenta.nombre), fecha: hoyIso() })}>Ingreso</Button>}
+          <Button size="sm" icon={<Minus aria-hidden="true" />} onClick={() => setFormGasto({ ...gastoVacio(), banco: cuenta.nombre })}>Gasto</Button>
+          <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={() => setFormIngreso({ ...ingresoVacio(cuenta.nombre), fecha: hoyIso() })}>Ingreso</Button>
           {ahorro && principal ? <>
             <Button size="sm" icon={<Plus aria-hidden="true" />} onClick={() => setFormTransf({ ...transfVacia(principal.id, cuentas), destino_id: String(cuenta.id), concepto: `Aportar a ${cuenta.nombre}` })}>Aportar</Button>
             <Button size="sm" icon={<Minus aria-hidden="true" />} onClick={() => setFormTransf({ ...transfVacia(cuenta.id, cuentas), destino_id: String(principal.id), concepto: `Retirar de ${cuenta.nombre}` })}>Retirar</Button>

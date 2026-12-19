@@ -47,7 +47,7 @@ export function rutasCuentas(scope: Scope) {
       const detalle = getCuentaDetalle(s.a, Number((await params).id));
       if (!detalle) return noEncontrada();
       // Los meses creados: para apuntar desde la cuenta hace falta que exista el mes y no esté bloqueado
-      const meses = (s.a ? getPersonalMeses(s.a.userId) : getMeses()).map(m => ({ anio: m.anio, mes: m.mes, bloqueado: m.bloqueado }));
+      const meses = (s.a ? getPersonalMeses(s.a.userId) : getMeses()).map(m => ({ id: m.id, anio: m.anio, mes: m.mes, bloqueado: m.bloqueado }));
       // Los cobros de nómina que marcan el inicio de cada mes (mes natural → fecha)
       return NextResponse.json({ ...detalle, meses, cortes: getCortes(s.a) });
     },
