@@ -6,9 +6,13 @@ import {
   isHogarActivated, getNombreMes, getHogarRecurrentes, getPersonalSuscripciones, type Ambito, type DbUser,
   idAmbito, idCategoria, idCuenta, insertarMovimiento, actualizarMovimiento, borrarMovimiento, miembroDeConcepto,
   enlazarConHogar, desenlazarDeHogar, miembroQueEnlaza, bloqueoEnlace, mesDeFechaAmbito, MesBloqueadoError, CategoriaDesconocidaError, updateCuenta,
+  createCuenta, fechaSaldoPorDefecto,
 } from './db';
 import { leerEnlace, TEXTO_ENLACE } from './enlaces';
-import { getResumenCuentas, getCuentaDetalle, validarTransferencia, createTransferencia } from './cuentas';
+import { getResumenCuentas, getCuentaDetalle, validarTransferencia, createTransferencia, saldoEnFecha } from './cuentas';
+import { guardarSaldoManual } from './saldosBanco';
+import { listarPlan, getLineaPlan, editarLineaPlan, validarCambiosPlan, type CambiosPlan } from './planLineas';
+import { claveMesDeFecha, validarInicioMes } from './modelo/mesDeFecha';
 import { getPresupuestoMes, setPresupuestoCategoria } from './presupuestoCategorias';
 import { terminado } from './recurrentes';
 import { monthlyEquivalent } from './billing';
@@ -17,7 +21,7 @@ import { conciliarMes } from './conciliacion';
 import { leerExtracto, claveMovimiento, type MovimientoExtracto, type SaldoDia } from './extractos';
 import { proponerPorCuenta, aplicarPorCuenta, type AccionImport, type LineaImport } from './importacion';
 import { listarReglas, guardarRegla, borrarRegla, getRegla, validarRegla, describirCondiciones } from './reglas';
-import { getInicioMes } from './inicioMes';
+import { getInicioMes, setInicioMes } from './inicioMes';
 import { canEdit } from './auth';
 import type { AccesoIntegracion } from './integraciones';
 import type { Permiso } from './permisos';
@@ -542,6 +546,93 @@ const HERRAMIENTAS: Herramienta[] = [
     description: 'Olvida una regla: esas líneas volverán a proponerse sin ella. No cambia lo ya importado.',
     inputSchema: { type: 'object', required: ['id'], properties: { ambito: AMBITO, id: { type: 'integer' } } },
     run: borrarReglaMcp,
+  },
+  {
+    name: 'crear_cuenta', title: 'Crear una cuenta', nivel: 1,
+    description: 'Crea una cuenta (banco, pocket, tarjeta, efectivo, inversión o cuenta de ahorro) con su saldo en un día. El saldo inicial es obligatorio (0 vale). La fecha del saldo debe ser anterior a los movimientos que vaya a tener: por defecto, la que propone la aplicación (anterior a todo lo apuntado).',
+    inputSchema: { type: 'object', required: ['nombre', 'saldo_inicial'], properties: {
+      ambito: AMBITO,
+      nombre: { type: 'string' },
+      tipo: { type: 'string', enum: ['corriente', 'ahorro', 'tarjeta', 'efectivo', 'inversion'], description: 'Por defecto, corriente. «ahorro» para una hucha o cuenta de ahorro.' },
+      saldo_inicial: { type: 'number', description: 'Saldo al empezar el día fecha_saldo' },
+      fecha_saldo: { type: 'string', description: 'YYYY-MM-DD' },
+      suma_en_total: { type: 'boolean', description: 'false si no debe entrar en «Dinero en cuentas» (p. ej. un plan de pensiones). Por defecto, sí.' },
+    } },
+    run: crearCuentaMcp,
+  },
+  {
+    name: 'guardar_saldo_banco', title: 'Escribir el saldo del banco de un día', nivel: 1,
+    description: 'Guarda el saldo que dice el banco para una cuenta al acabar un día, como «Escribir saldo» en Conciliar. Con él, conciliar_mes comprueba esa cuenta. Devuelve también el saldo de la aplicación ese día y la diferencia.',
+    inputSchema: { type: 'object', required: ['cuenta', 'fecha', 'saldo'], properties: {
+      ambito: AMBITO, cuenta: CUENTA,
+      fecha: { type: 'string', description: 'YYYY-MM-DD' },
+      saldo: { type: 'number', description: 'Saldo del banco al acabar ese día' },
+    } },
+    run: guardarSaldoBancoMcp,
+  },
+  {
+    name: 'buscar_traspasos', title: 'Buscar traspasos entre cuentas', nivel: 0,
+    description: 'Traspasos entre cuentas propias (también aportaciones y retiradas de cuentas de ahorro), con su id para editar_traspaso o eliminar_traspaso. Los 200 más recientes que cumplan los filtros.',
+    inputSchema: { type: 'object', properties: {
+      ambito: AMBITO,
+      desde: { type: 'string', description: 'Mes YYYY-MM desde el que buscar' },
+      hasta: { type: 'string', description: 'Mes YYYY-MM hasta el que buscar' },
+      cuenta: { ...CUENTA, description: 'Solo los que salen de esta cuenta o llegan a ella' },
+      texto: { type: 'string', description: 'Parte del concepto' },
+    } },
+    run: buscarTraspasos,
+  },
+  {
+    name: 'editar_traspaso', title: 'Cambiar un traspaso', nivel: 2,
+    description: 'Cambia un traspaso entre cuentas propias (de buscar_traspasos): fecha, importe, cuenta de origen o de destino, concepto o comentario. Solo los campos que pases. Si la fecha lo lleva a otro mes, pasa a ese mes. Los meses bloqueados hay que desbloquearlos antes con permiso del usuario.',
+    inputSchema: { type: 'object', required: ['id'], properties: {
+      ambito: AMBITO, id: { type: 'integer', description: 'Id del traspaso (de buscar_traspasos)' },
+      fecha: { type: 'string', description: 'YYYY-MM-DD' },
+      importe: { type: 'number', exclusiveMinimum: 0 },
+      origen: { ...CUENTA, description: 'Cuenta de la que sale' },
+      destino: { ...CUENTA, description: 'Cuenta a la que llega' },
+      concepto: { type: 'string' }, comentario: { type: 'string' },
+    } },
+    run: editarTraspaso,
+  },
+  {
+    name: 'eliminar_traspaso', title: 'Borrar un traspaso', nivel: 2,
+    description: 'Borra un traspaso entre cuentas propias (de buscar_traspasos). Confirma antes con el usuario. Su mes no puede estar bloqueado.',
+    inputSchema: { type: 'object', required: ['id'], properties: { ambito: AMBITO, id: { type: 'integer' } } },
+    run: eliminarTraspaso,
+  },
+  {
+    name: 'cambiar_inicio_mes', title: 'Cambiar cuándo empieza el mes', nivel: 2,
+    description: 'Cambia el inicio de mes de Personal o del Hogar: un día fijo (1 = mes natural) o al cobrar un ingreso (la nómina), con un día de respaldo si no llega. Decide a qué mes va cada movimiento nuevo. Con recolocar_desde (YYYY-MM-DD), además pasa a su mes los movimientos desde esa fecha; sus meses no pueden estar bloqueados. Sin confirmar=true solo devuelve cómo quedaría y cuántos movimientos cambiarían de mes: enséñaselo al usuario y pide confirmación.',
+    inputSchema: { type: 'object', required: ['modo'], properties: {
+      ambito: AMBITO,
+      modo: { type: 'string', enum: ['dia', 'nomina'] },
+      dia: { type: 'integer', minimum: 1, maximum: 28, description: 'Con modo dia: día en que empieza el mes' },
+      concepto: { type: 'string', description: 'Con modo nomina: texto del cobro en el banco' },
+      respaldo: { type: 'integer', minimum: 15, maximum: 31, description: 'Con modo nomina: día en que empieza el mes si no llega el cobro. Por defecto, 28.' },
+      recolocar_desde: { type: 'string', description: 'YYYY-MM-DD: pasar a su mes lo apuntado desde ese día' },
+      confirmar: { type: 'boolean', description: 'true para aplicar el cambio, después de que el usuario lo haya confirmado' },
+    } },
+    run: cambiarInicioMesMcp,
+  },
+  {
+    name: 'listar_plan', title: 'Líneas del Plan', nivel: 0,
+    description: 'Todas las líneas del Plan (Previsto, Recurrentes y ahorro previsto) con su id para editar_linea_plan: tipo, concepto, importe, periodicidad, día de cobro, fin, cuenta, destino (traspasos), categoría y su importe al mes.',
+    inputSchema: { type: 'object', properties: { ambito: AMBITO } },
+    run: listarPlanMcp,
+  },
+  {
+    name: 'editar_linea_plan', title: 'Cambiar una línea del Plan', nivel: 2,
+    description: 'Cambia una línea del Plan (de listar_plan): concepto, importe, periodicidad (mensual, bimensual, trimestral, anual), dia_cobro (día del mes, o fecha YYYY-MM-DD de un cobro; obligatoria si no es mensual), fin (YYYY-MM), cuenta (de la que sale o en la que entra), destino (solo traspasos), categoría (solo gastos) o comentario. Solo los campos que pases; null en dia_cobro, fin, cuenta, categoría o comentario los vacía. No cambia lo ya apuntado en los meses.',
+    inputSchema: { type: 'object', required: ['id'], properties: {
+      ambito: AMBITO, id: { type: 'integer', description: 'Id de la línea (de listar_plan)' },
+      concepto: { type: 'string' }, importe: { type: 'number', minimum: 0 },
+      periodicidad: { type: 'string', enum: ['mensual', 'bimensual', 'trimestral', 'anual'] },
+      dia_cobro: { type: ['string', 'integer', 'null'] }, fin: { type: ['string', 'null'] },
+      cuenta: { type: ['integer', 'string', 'null'] }, destino: CUENTA,
+      categoria: { type: ['string', 'null'] }, comentario: { type: ['string', 'null'] },
+    } },
+    run: editarLineaPlanMcp,
   },
 ];
 
@@ -1146,6 +1237,190 @@ function eliminarMovimiento(args: Args, ctx: Contexto) {
   return { ok: true, mensaje: `${mov.importe < 0 ? 'Retirada' : 'Aportación'} de ${Math.abs(mov.importe)} € de «${mov.hucha_nombre}» borrada` };
 }
 
+// ── Cuentas, saldos del banco, traspasos, inicio de mes y Plan ────────────
+
+function crearCuentaMcp(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, true);
+  const nombre = texto(args.nombre) ?? fallo('Falta el nombre de la cuenta');
+  if (getResumenCuentas(a).some(c => norm(c.nombre) === norm(nombre!))) fallo(`Ya hay una cuenta «${nombre}»`);
+  const saldo = Number(args.saldo_inicial);
+  if (args.saldo_inicial == null || args.saldo_inicial === '' || !Number.isFinite(saldo)) fallo('Falta el saldo inicial (0 vale)');
+  const tipo = (['corriente', 'ahorro', 'tarjeta', 'efectivo', 'inversion'] as const).find(t => t === args.tipo) ?? 'corriente';
+  let fecha = fechaSaldoPorDefecto(a);
+  if (args.fecha_saldo != null && args.fecha_saldo !== '') {
+    fecha = String(args.fecha_saldo);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || Number.isNaN(Date.parse(fecha))) fallo('Fecha no válida: usa YYYY-MM-DD');
+  }
+  const id = createCuenta(a, {
+    nombre: nombre!, color: '#64748b', tipo, saldo_inicial: redondea(saldo), fecha_saldo: fecha, principal: false,
+    suma_en_total: args.suma_en_total !== false,
+  });
+  return { ok: true, id, cuenta: nombre, tipo, saldo_inicial: redondea(saldo), fecha_saldo: fecha, mensaje: `Cuenta «${nombre}» creada con ${redondea(saldo)} € el ${fecha}` };
+}
+
+function guardarSaldoBancoMcp(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, true);
+  const c = cuentaDe(a, args.cuenta);
+  const f = String(args.fecha ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || Number.isNaN(Date.parse(f))) fallo('Fecha no válida: usa YYYY-MM-DD');
+  const saldo = Number(args.saldo);
+  if (args.saldo == null || args.saldo === '' || !Number.isFinite(saldo)) fallo('Falta el saldo del banco');
+  guardarSaldoManual(c.id, f, saldo);
+  const app = redondea(saldoEnFecha(a, c.id, f));
+  return { ok: true, cuenta: c.nombre, fecha: f, saldo_banco: redondea(saldo), saldo_app: app, diferencia: redondea(app - saldo) };
+}
+
+interface FilaTraspaso { id: number; fecha: string | null; anio: number; mes: number; bloqueado: number; concepto: string; importe: number; comentario: string | null;
+  cuenta_id: number | null; contracuenta_id: number | null; origen: string | null; destino: string | null; enlace_id: number | null }
+const SELECT_TRASPASO = `SELECT mv.id, mv.fecha, m.anio, m.mes, m.bloqueado, mv.concepto, mv.importe, mv.comentario, mv.cuenta_id, mv.contracuenta_id,
+    o.nombre AS origen, d.nombre AS destino, mv.enlace_id
+  FROM movimientos mv JOIN meses m ON m.id = mv.mes_id LEFT JOIN cuentas o ON o.id = mv.cuenta_id LEFT JOIN cuentas d ON d.id = mv.contracuenta_id
+  WHERE mv.ambito_id = ? AND mv.tipo = 'traspaso'`;
+const traspasoJson = (t: FilaTraspaso) => ({
+  id: t.id, fecha: t.fecha, mes: `${t.anio}-${String(t.mes).padStart(2, '0')}`, concepto: t.concepto, importe: redondea(t.importe),
+  origen: t.origen, destino: t.destino, comentario: t.comentario, bloqueado: !!t.bloqueado,
+});
+
+function buscarTraspasos(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, false);
+  const conds: string[] = [], params: unknown[] = [idAmbito(a)];
+  const desde = ym(args.desde), hasta = ym(args.hasta);
+  if (desde) { conds.push("printf('%04d-%02d', m.anio, m.mes) >= ?"); params.push(desde); }
+  if (hasta) { conds.push("printf('%04d-%02d', m.anio, m.mes) <= ?"); params.push(hasta); }
+  if (args.cuenta != null && args.cuenta !== '') { const c = cuentaDe(a, args.cuenta); conds.push('(mv.cuenta_id = ? OR mv.contracuenta_id = ?)'); params.push(c.id, c.id); }
+  const t = texto(args.texto);
+  const filas = (getDb().prepare(`${SELECT_TRASPASO}${conds.map(c => ` AND ${c}`).join('')} ORDER BY mv.fecha DESC, mv.id DESC LIMIT 1000`).all(...params) as FilaTraspaso[])
+    .filter(f => !t || norm(f.concepto).includes(norm(t!)) || norm(f.comentario ?? '').includes(norm(t!)))
+    .slice(0, 200);
+  return { traspasos: filas.map(traspasoJson) };
+}
+
+function traspasoAbierto(a: Ambito, id: number): FilaTraspaso {
+  const t = getDb().prepare(`${SELECT_TRASPASO} AND mv.id = ?`).get(idAmbito(a), id) as FilaTraspaso | undefined;
+  if (!t) fallo(`No existe ningún traspaso con id ${id} en ${a ? 'Personal' : 'el Hogar'}`);
+  if (t!.bloqueado) fallo(`${getNombreMes(t!.mes, t!.anio)} está bloqueado. Pide permiso al usuario para desbloquearlo con desbloquear_meses.`);
+  const enlace = bloqueoEnlace(id);
+  if (enlace) fallo(`${enlace}. Pide permiso al usuario para desbloquearlo con desbloquear_meses.`);
+  return t!;
+}
+
+function editarTraspaso(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, true);
+  const t = traspasoAbierto(a, entero(args.id) ?? fallo('Falta el id del traspaso'));
+  sinMesManual(args);
+  const fn = fechaNueva(args);
+  const origen = args.origen != null && args.origen !== '' ? cuentaDe(a, args.origen).id : t.cuenta_id;
+  const destino = args.destino != null && args.destino !== '' ? cuentaDe(a, args.destino).id : t.contracuenta_id;
+  if (origen == null || destino == null) fallo('Un traspaso necesita cuenta de origen y de destino');
+  if (origen === destino) fallo('La cuenta de origen y la de destino no pueden ser la misma');
+  const cambios = {
+    fecha: fn === undefined ? undefined : fn ?? fallo('Un traspaso necesita fecha'),
+    importe: 'importe' in args ? importeDe(args.importe) : undefined,
+    cuenta_id: origen!, contracuenta_id: destino!,
+    concepto: campo(args, 'concepto') ?? undefined,
+    comentario: campo(args, 'comentario'),
+  };
+  try { actualizarMovimiento(idAmbito(a), t.id, cambios); } catch (e) {
+    if (e instanceof MesBloqueadoError) fallo(`${e.message}. Pide permiso al usuario para desbloquearlo con desbloquear_meses.`);
+    throw e;
+  }
+  const nuevo = getDb().prepare(`${SELECT_TRASPASO} AND mv.id = ?`).get(idAmbito(a), t.id) as FilaTraspaso;
+  return { ok: true, antes: traspasoJson(t), ahora: traspasoJson(nuevo), mensaje: `Traspaso cambiado: ${redondea(nuevo.importe)} € de ${nuevo.origen} a ${nuevo.destino} (${getNombreMes(nuevo.mes, nuevo.anio)})` };
+}
+
+function eliminarTraspaso(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, true);
+  const t = traspasoAbierto(a, entero(args.id) ?? fallo('Falta el id del traspaso'));
+  borrarMovimiento(idAmbito(a), t.id);
+  return { ok: true, mensaje: `Traspaso «${t.concepto}» de ${redondea(t.importe)} € (${t.origen} → ${t.destino}, ${t.fecha ?? 'sin fecha'}) borrado` };
+}
+
+function cambiarInicioMesMcp(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, true);
+  const nuevo = validarInicioMes(args.modo === 'dia'
+    ? { modo: 'dia', dia: args.dia }
+    : { modo: 'nomina', concepto: args.concepto, respaldo: args.respaldo ?? 28 });
+  if (!nuevo) fallo(args.modo === 'dia' ? 'Con modo dia, indica dia del 1 al 28' : 'Con modo nomina, indica concepto (texto del cobro) y respaldo (15-31)');
+  let desde: string | null = null;
+  if (args.recolocar_desde != null && args.recolocar_desde !== '') {
+    desde = String(args.recolocar_desde);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(desde) || Number.isNaN(Date.parse(desde))) fallo('recolocar_desde no válida: usa YYYY-MM-DD');
+  }
+  const amb = idAmbito(a);
+  const db = getDb();
+  const antes = getInicioMes(a);
+  // Qué movimientos cambiarían de mes con el inicio nuevo (sin guardar nada)
+  const aMover = () => {
+    if (!desde) return [];
+    const movs = db.prepare(`SELECT mv.id, substr(mv.fecha, 1, 10) AS fecha, m.anio, m.mes, m.bloqueado FROM movimientos mv JOIN meses m ON m.id = mv.mes_id
+      WHERE mv.ambito_id = ? AND mv.fecha IS NOT NULL AND substr(mv.fecha, 1, 10) >= ?`).all(amb, desde) as { id: number; fecha: string; anio: number; mes: number; bloqueado: number }[];
+    return movs.map(m => ({ ...m, destino: claveMesDeFecha(db, amb, m.fecha, nuevo!) }))
+      .filter(m => m.destino !== `${m.anio}-${String(m.mes).padStart(2, '0')}`);
+  };
+  const mover = aMover();
+  const bloqueados = new Set<string>();
+  for (const m of mover) {
+    if (m.bloqueado) bloqueados.add(getNombreMes(m.mes, m.anio));
+    const [an, me] = m.destino.split('-').map(Number);
+    const dest = db.prepare('SELECT bloqueado FROM meses WHERE ambito_id = ? AND anio = ? AND mes = ?').get(amb, an, me) as { bloqueado: number } | undefined;
+    if (dest?.bloqueado) bloqueados.add(getNombreMes(me, an));
+  }
+  const vista = { ahora: antes, quedaria: nuevo, movimientos_que_cambian_de_mes: mover.length };
+  if (args.confirmar !== true) {
+    return {
+      confirmado: false, ...vista,
+      ...(bloqueados.size ? { meses_bloqueados: [...bloqueados] } : {}),
+      mensaje: bloqueados.size
+        ? `No he cambiado nada. Para recolocar hay que desbloquear antes (con permiso del usuario): ${[...bloqueados].join(', ')}.`
+        : 'No he cambiado nada. Enseña el cambio al usuario y, si lo confirma, repite la llamada con confirmar=true.',
+    };
+  }
+  if (bloqueados.size) fallo(`Para recolocar, desbloquea antes con permiso del usuario: ${[...bloqueados].join(', ')}`);
+  db.transaction(() => {
+    setInicioMes(a, nuevo!);
+    const upd = db.prepare('UPDATE movimientos SET mes_id = ? WHERE id = ? AND ambito_id = ?');
+    for (const m of mover) upd.run(mesDeFechaAmbito(amb, m.fecha).id, m.id, amb);
+  })();
+  return { confirmado: true, ...vista, mensaje: `Inicio de mes cambiado${mover.length ? ` y ${mover.length} movimientos pasados a su mes` : ''}.` };
+}
+
+function listarPlanMcp(args: Args, ctx: Contexto) {
+  const { a } = ambitoDe(args, ctx, false);
+  return {
+    lineas: listarPlan(a).map(l => ({
+      id: l.id, clase: l.clase, tipo: l.tipo, concepto: l.concepto, importe: redondea(l.importe), periodicidad: l.periodicidad,
+      dia_cobro: l.dia_cobro, fin: l.fin, cuenta: l.cuenta, destino: l.destino, categoria: l.categoria, comentario: l.comentario, al_mes: l.mensual,
+    })),
+  };
+}
+
+function editarLineaPlanMcp(args: Args, ctx: Contexto) {
+  const { lugar, a } = ambitoDe(args, ctx, true);
+  const id = entero(args.id) ?? fallo('Falta el id de la línea');
+  const l = getLineaPlan(a, id!) ?? fallo(`No existe ninguna línea del Plan con id ${id}`);
+  const vacio = (v: unknown) => v === null || v === '';
+  const c: CambiosPlan = {};
+  if ('concepto' in args) c.concepto = String(args.concepto ?? '');
+  if ('importe' in args) { const n = Number(args.importe); if (!Number.isFinite(n)) fallo('Importe no válido'); c.importe = n; }
+  if ('periodicidad' in args) c.periodicidad = String(args.periodicidad) as CambiosPlan['periodicidad'];
+  if ('dia_cobro' in args) c.dia_cobro = vacio(args.dia_cobro) ? null : String(args.dia_cobro);
+  if ('fin' in args) c.fin = vacio(args.fin) ? null : String(args.fin);
+  if ('cuenta' in args) c.cuenta_id = vacio(args.cuenta) ? null : cuentaDe(a, args.cuenta).id;
+  if ('destino' in args) c.contracuenta_id = cuentaDe(a, args.destino).id;
+  if ('categoria' in args) {
+    const nombre = vacio(args.categoria) ? null : categoriaValida(lugar, ctx.user.id, texto(args.categoria));
+    c.categoria_id = nombre == null ? null : idCategoria(a, nombre);
+  }
+  if ('comentario' in args) c.comentario = vacio(args.comentario) ? null : String(args.comentario);
+  if (!Object.keys(c).length) fallo('Indica qué cambiar de la línea');
+  const err = validarCambiosPlan(l!, c);
+  if (err) fallo(err);
+  editarLineaPlan(a, id!, c);
+  const ahora = listarPlan(a).find(x => x.id === id)!;
+  const json = (x: typeof l) => ({ concepto: x!.concepto, importe: redondea(x!.importe), periodicidad: x!.periodicidad, dia_cobro: x!.dia_cobro, fin: x!.fin, cuenta: x!.cuenta, destino: x!.destino, categoria: x!.categoria });
+  return { ok: true, id, antes: json(l), ahora: { ...json(ahora), al_mes: ahora.mensual }, mensaje: `Línea «${ahora.concepto}» del Plan cambiada` };
+}
+
 // ── Importar extractos y reglas ───────────────────────────────────────────
 
 /** Los movimientos del extracto: del fichero (CSV o base64) o de la lista ya leída */
@@ -1311,8 +1586,9 @@ const INSTRUCCIONES = `FinanceMe es una aplicación de finanzas personales y del
 - Solo se pueden apuntar movimientos en meses que ya existan y no estén bloqueados (listar_meses). Para cambiar meses bloqueados, pide permiso al usuario y usa desbloquear_meses; al acabar, vuelve a bloquearlos con bloquear_meses (también con su permiso).
 - El ahorro no es un gasto: se aparta en huchas con mover_hucha.
 - Importes en euros. Antes de apuntar un gasto, consulta las categorías con listar_categorias.
-- Para cambiar o borrar una línea, busca antes su id con resumen_mes, buscar_gastos, buscar_ingresos o movimientos_hucha, y confirma con el usuario antes de borrar.
-- Cada gasto, ingreso o movimiento de hucha va en una cuenta (listar_cuentas) y en un mes; el mes suele ser el de la fecha, pero si el mes empieza con la nómina puede no serlo: indícalo con mes (YYYY-MM).
+- Para cambiar o borrar una línea, busca antes su id con resumen_mes, buscar_gastos, buscar_ingresos, buscar_traspasos o movimientos_hucha, y confirma con el usuario antes de borrar.
+- Cada gasto, ingreso o movimiento de hucha va en una cuenta (listar_cuentas) y en un mes. El mes no se elige: sale de la fecha y del inicio de mes (cambiar_inicio_mes).
+- Para cuadrar con el banco: conciliar_mes, guardar_saldo_banco si falta el saldo del banco de una cuenta, y crear_cuenta si el dinero está en una cuenta que aún no existe. El Plan se consulta con listar_plan y se cambia con editar_linea_plan.
 - Para importar el extracto de un banco: revisar_extracto, enseña al usuario la propuesta y corrige lo que diga, e importar_extracto con los mismos movimientos. Las transferencias entre cuentas propias y los pasos a huchas no son gasto. Lo que el usuario quiera que se haga siempre igual se guarda con «recordar» o guardar_regla.`;
 
 const AVISO_PERMISO: Record<Permiso, string> = {
