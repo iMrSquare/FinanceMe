@@ -28,9 +28,44 @@ const TIPO_META: Record<Tipo, { color: string; Icon: LucideIcon }> = {
 
 const RELEASES: Release[] = [
   {
+    version: 'v0.2.3',
+    fecha: '19 de diciembre de 2026',
+    destacado: true,
+    intro: 'Personal y Hogar funcionan igual: cada movimiento va en una cuenta, se importa el extracto de cada banco y el mes se concilia con lo que dice el banco.',
+    grupos: [
+      {
+        tipo: 'Novedades',
+        items: [
+          'Importar desde cada cuenta: extractos de Revolut (también los pockets), BBVA y Cajamar, sin duplicados y con los traspasos entre tus cuentas.',
+          'Conciliar: comprueba cada mes con el saldo del banco, avisa de lo que falta y cierra el mes.',
+          'Plan: lo que entra y sale cada mes, con el reparto por cuenta.',
+          'Al crear un mes, se puede rellenar con el Previsto: entra como pendiente y el extracto lo completa.',
+          'Las huchas son cuentas de ahorro, y los movimientos se pueden enlazar entre Personal y Hogar.',
+          'Reglas con condiciones de importe, día y sentido, y categorías que se pueden fusionar.',
+          'La IA puede crear cuentas, guardar el saldo del banco, corregir traspasos, cambiar el inicio de mes y editar el Plan.',
+        ],
+      },
+      {
+        tipo: 'Mejoras',
+        items: [
+          'Menú nuevo: Resumen, Mes, Importar y Conciliar, con Ajustes y Módulos aparte.',
+          'Las cuentas de Hogar tienen las mismas opciones que las de Personal, y lo pendiente se puede ocultar.',
+          'Botones con dos diseños en toda la aplicación, y ayuda y tutorial al día.',
+          'Copias diarias de la base de datos, y Next.js y Node actualizados por seguridad.',
+        ],
+      },
+      {
+        tipo: 'Correcciones',
+        items: [
+          'El mes de cada movimiento sale de su fecha, también cuando el mes empieza con la nómina.',
+          'Lo hecho por la tarde se apunta con su fecha correcta al importar.',
+        ],
+      },
+    ],
+  },
+  {
     version: 'v0.2.2',
     fecha: '8 de diciembre de 2026',
-    destacado: true,
     intro: 'La IA gestiona por completo los gastos, ingresos y huchas de cada mes, y el Mes y el Resumen se ven mejor en escritorio.',
     grupos: [
       {

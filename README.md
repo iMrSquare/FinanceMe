@@ -3,7 +3,7 @@
 
   # FinanceMe
 
-  Aplicación web de gestión financiera personal y del hogar. Registra gastos, ingresos, préstamos, pagos recurrentes y servicios (luz, agua), con previsto mensual, presupuesto por categoría, huchas de ahorro, cuentas con su saldo, importación de extractos del banco, avisos de próximos pagos, estadísticas mes a mes y conexión con aplicaciones de IA.
+  Aplicación web de gestión financiera personal y del hogar. Registra gastos, ingresos, préstamos, pagos recurrentes y servicios (luz, agua) en cuentas con su saldo, con un plan mensual, límites por categoría, cuentas de ahorro, importación de extractos del banco, conciliación de cada mes con el banco, avisos de próximos pagos, estadísticas mes a mes y conexión con aplicaciones de IA.
 </div>
 
 ---
@@ -114,11 +114,12 @@ En el primer arranque se crea automáticamente un usuario administrador:
 2. Inicia sesión con las credenciales por defecto (`admin` / `admin123`) y cambia la contraseña cuando se te solicite.
 3. Cambia entre **Personal** (tus finanzas) y **Hogar** (gastos compartidos de la casa) desde el menú lateral; en el móvil, desde el menú de tu cuenta. Hogar lo activa el administrador la primera vez que lo abre.
 4. Prepara la base en este orden, en Personal y en Hogar (cada paso aprovecha el anterior):
-   - **Cuentas** y **Categorías** (en **Ajustes**). Las cuentas son tus bancos, con saldo inicial, saldo de hoy y proyectado, gráfica y movimientos; marca cuál es la **principal**. Las transferencias entre tus cuentas no cuentan como gasto ni ingreso. Las categorías se ordenan en **grupos** con color e icono, y cada una puede ocultarse, tratarse como transferencia o ignorarse en los informes. En Hogar, **Luz** y **Agua** son categorías del sistema: cada factura del módulo **Suministros** completa su gasto en el mes.
-   - **Recurrentes**: suscripciones, seguros y préstamos, con fecha de fin si la tienen.
-   - **Huchas**: tu dinero apartado, con su saldo y, si quieres, un objetivo. Pueden estar en una cuenta.
-   - **Previsto**: ya trae tus recurrentes y lo que toca aportar a las huchas; añade tus ingresos y gastos fijos con su cuenta y su fecha. Si quieres, crea también el **Presupuesto** por categoría (puede empezar con la media de los últimos meses).
-   - **Mes**: créalo con el Previsto. Desde cada cuenta puedes **importar el extracto del banco** (CSV o Excel de Revolut, BBVA, Cajamar y otros): cada movimiento va a su mes y la app recuerda cómo lo clasificas. Si cobras a final de mes, abre tu nómina en la cuenta principal y marca **Ingreso que inicia el mes**: el mes siguiente empezará ese día. Al cerrar un mes, lo que sobra se queda en cuenta o se reparte entre tus huchas.
+   - **Cuentas** (en **Ajustes**): tus bancos, con su saldo inicial, saldo de hoy y proyectado, gráfica y movimientos; marca cuál es la **principal**. Tu dinero apartado va en **cuentas de ahorro**, con su objetivo si quieres. Las transferencias entre tus cuentas no cuentan como gasto ni ingreso.
+   - **Categorías y reglas**: las categorías se ordenan en **grupos** con color e icono, y se pueden cerrar o fusionar. Las reglas clasifican solas lo que importas, también por importe, día o sentido. En Hogar, **Luz** y **Agua** son categorías del sistema: cada factura del módulo **Suministros** completa su gasto en el mes.
+   - **Plan**: lo que entra y sale cada mes. **Previsto** (ingresos, gastos fijos y ahorro, con su cuenta y su día), **Recurrentes** (suscripciones, seguros y préstamos), **Límites por categoría** y el **Reparto por cuenta**, que dice cuánto mover a cada cuenta.
+   - **Mes**: nace vacío; al crearlo puedes **rellenarlo con el Previsto**, que entra como pendiente. Si cobras a final de mes, abre tu nómina en la cuenta principal y marca **Ingreso que inicia el mes**: el mes siguiente empezará ese día.
+   - **Importar**: sube el extracto de cada cuenta (CSV o Excel de Revolut, también los pockets, BBVA, Cajamar y otros). Cada movimiento va a su mes, completa su línea del Previsto si la hay, no se duplica y la app recuerda cómo lo clasificas.
+   - **Conciliar**: comprueba el mes con el saldo del banco, revisa lo que falta y ciérralo. Lo que sobra se queda en cuenta o se reparte entre tus cuentas de ahorro.
 5. Recomendado: activa la **verificación en dos pasos** en **Configuración › Cuenta**. Desde **Configuración › Usuarios**, el administrador puede hacerla obligatoria para cada usuario.
 
 En **Ayuda** tienes la guía de cada sección y las preguntas frecuentes.
@@ -137,7 +138,7 @@ Configura `TZ` con tu zona horaria para que «hoy» y «mañana» coincidan con 
 
 ## 6. Conectar una aplicación de IA
 
-En **Configuración › Integraciones** puedes conectar Claude, ChatGPT u otra IA compatible con MCP para que consulte tus meses, gastos, cuentas, huchas, presupuesto y estadísticas, o apunte, cambie y borre gastos, ingresos, transferencias y movimientos de huchas por ti, en Personal y en Hogar (con su concepto, cuenta, fecha y mes), o divida un ingreso entre varias cuentas. También puede importar el extracto de una cuenta: te enseña lo que propone para cada movimiento e importa lo que le confirmes. Cada conexión es de **solo consultar**, de **consultar y añadir** o de **añadir, editar y eliminar** (en meses abiertos; para cambiar uno bloqueado te pide permiso para desbloquearlo y lo vuelve a bloquear al acabar), y puedes revocarlas cuando quieras.
+En **Configuración › Integraciones** puedes conectar Claude, ChatGPT u otra IA compatible con MCP para que consulte tus meses, gastos, cuentas, huchas, presupuesto y estadísticas, o apunte, cambie y borre gastos, ingresos, transferencias y movimientos de huchas por ti, en Personal y en Hogar (con su concepto, cuenta, fecha y mes), o divida un ingreso entre varias cuentas. También puede ajustar tus datos: crear cuentas, guardar el saldo del banco, corregir traspasos, cambiar el inicio de mes o editar el Plan. Y puede importar el extracto de una cuenta: te enseña lo que propone para cada movimiento e importa lo que le confirmes. Cada conexión es de **solo consultar**, de **consultar y añadir** o de **añadir, editar y eliminar** (en meses abiertos; para cambiar uno bloqueado te pide permiso para desbloquearlo y lo vuelve a bloquear al acabar), y puedes revocarlas cuando quieras.
 
 - **Con una clave** (Claude Code, Claude Desktop, Cursor, VS Code…): crea una clave en Integraciones y copia la configuración que te muestra. Funciona dentro de tu red local.
 - **Iniciando sesión** (claude.ai, ChatGPT): en claude.ai, ve a **Plugins › Añadir › Añadir conector personalizado** y pega la URL `https://<tu-dominio>/api/mcp`; luego autoriza el acceso en FinanceMe. Necesita la app publicada en internet con HTTPS (proxy inverso, Cloudflare Tunnel, Tailscale Funnel…). Si la dirección que ves en Integraciones no es la pública, define `APP_URL` en el `.env`.
@@ -159,7 +160,7 @@ La comprobación solo lee la API pública de GitHub. Se desactiva con `UPDATE_CH
 
 > **Si vienes de v1.x:** desde la v0.1.4 las versiones se numeran 0.1.x (v1.2.0 pasó a ser v0.1.3). Una instalación en v1.2.0 no avisará de las nuevas: actualízala a mano una vez con los comandos de arriba.
 
-> **Si vienes de v0.2.x: el modelo único.** La primera vez que arranca, la versión nueva copia los datos de Personal y Hogar a unas tablas comunes y comprueba al céntimo que los saldos y los totales de cada mes salen iguales. Antes guarda `data/financeme-antes-modelo-unico.db`. Si algo no cuadra (por ejemplo, un gasto con una cuenta que ya no existe), no arranca: deja en `data/` el informe `informe-modelo-unico.txt` y la plantilla `decisiones-modelo-unico.json`. Rellena la plantilla y vuelve a arrancar. Puedes probarlo antes sobre una copia, sin escribir nada:
+> **Si vienes de v0.2.2 o anterior: el modelo único.** Haz antes una copia (ver [Copias de seguridad](#8-copias-de-seguridad)). La primera vez que arranca, la v0.2.3 copia los datos de Personal y Hogar a unas tablas comunes y comprueba al céntimo que los saldos y los totales de cada mes salen iguales. Antes guarda `data/financeme-antes-modelo-unico.db`. Si algo no cuadra (por ejemplo, un gasto con una cuenta que ya no existe), no arranca: deja en `data/` el informe `informe-modelo-unico.txt` y la plantilla `decisiones-modelo-unico.json`. Rellena la plantilla y vuelve a arrancar. Puedes probarlo antes sobre una copia, sin escribir nada:
 >
 > ```bash
 > cp data/financeme.db data/financeme.prueba.db
