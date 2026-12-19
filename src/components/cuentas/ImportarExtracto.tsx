@@ -207,6 +207,7 @@ export default function ImportarExtracto({ scope, cuenta: cuentaInicial, onClose
     const partes = [
       data.creados && `${data.creados} nuevo${data.creados !== 1 ? 's' : ''}`,
       data.yaEstaban && `${data.yaEstaban} ya estaba${data.yaEstaban !== 1 ? 'n' : ''}`,
+      data.completados && `${data.completados} del Previsto completado${data.completados !== 1 ? 's' : ''}`,
       data.juntados && `${data.juntados} traspaso${data.juntados !== 1 ? 's' : ''} juntado${data.juntados !== 1 ? 's' : ''} con la otra cuenta`,
       data.mesesCreados?.length && `${data.mesesCreados.length} mes${data.mesesCreados.length !== 1 ? 'es' : ''} creado${data.mesesCreados.length !== 1 ? 's' : ''}`,
       data.saldos && `saldo del banco de ${data.saldos} día${data.saldos !== 1 ? 's' : ''}`,

@@ -64,11 +64,12 @@ export default function MesPersonalClient({
   useEffect(() => { setHuchas(initHuchas); }, [initHuchas]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  async function crearMes(d: { mes: number; anio: number }) {
+  async function crearMes(d: { mes: number; anio: number; previsto: boolean }) {
     const res = await fetch('/api/personal/mes/meses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) });
-    if (!res.ok) return (await res.json().catch(() => ({}))).error ?? 'No se pudo crear el mes';
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return data.error ?? 'No se pudo crear el mes';
     setNuevoMes(false);
-    toast('Mes creado');
+    toast(d.previsto ? `Mes creado con ${data.previstas ?? 0} líneas del Previsto` : 'Mes creado');
     router.push(`/personal/mes/${d.anio}/${d.mes}`);
     router.refresh();
     return null;

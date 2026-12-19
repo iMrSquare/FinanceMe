@@ -83,8 +83,8 @@ export function huellas(cuentaId: number, movs: Pick<MovimientoExtracto, 'fecha'
 }
 
 type FilaMov = { id: number; tipo: 'gasto' | 'ingreso' | 'traspaso'; concepto: string; importe: number; fecha: string | null;
-  cuenta_id: number | null; contracuenta_id: number | null; huella: string | null; huella_contra: string | null; contra_tipo: string | null };
-const SELECT_FILA = `SELECT mv.id, mv.tipo, mv.concepto, mv.importe, mv.fecha, mv.cuenta_id, mv.contracuenta_id, mv.huella, mv.huella_contra, c.tipo AS contra_tipo
+  cuenta_id: number | null; contracuenta_id: number | null; huella: string | null; huella_contra: string | null; contra_tipo: string | null; realizado: number };
+const SELECT_FILA = `SELECT mv.id, mv.tipo, mv.concepto, mv.importe, mv.fecha, mv.cuenta_id, mv.contracuenta_id, mv.huella, mv.huella_contra, c.tipo AS contra_tipo, mv.realizado
   FROM movimientos mv LEFT JOIN cuentas c ON c.id = mv.contracuenta_id`;
 
 /** Lo ya apuntado con esa huella (importado antes, desde esta cuenta o desde la otra de un traspaso) */
@@ -122,6 +122,37 @@ function sinHuella(amb: number, origenId: number, m: Pick<MovimientoExtracto, 'f
 }
 
 /**
+ * Línea pendiente del Previsto (de «Rellenar con el Previsto») que es este movimiento del banco: del mismo mes,
+ * de la misma cuenta y en el mismo sentido, y con su concepto en el texto del banco (el importe puede ser otro)
+ * o con el mismo importe y hasta 5 días de diferencia. Gana la de concepto más largo y luego la de importe más cercano.
+ */
+function previstoPendiente(amb: number, origenId: number, mesId: number | null, m: MovimientoExtracto, usados: Set<number>): FilaMov | undefined {
+  if (mesId == null) return undefined;
+  const sale = m.importe < 0 ? 1 : 0;
+  const filas = (getDb().prepare(`${SELECT_FILA}
+    WHERE mv.ambito_id = ? AND mv.mes_id = ? AND mv.realizado = 0 AND mv.origen = 'previsto' AND mv.enlace_id IS NULL AND mv.huella IS NULL
+      AND ((mv.tipo = 'gasto' AND ? = 1 AND mv.cuenta_id = ?) OR (mv.tipo = 'ingreso' AND ? = 0 AND mv.cuenta_id = ?)
+        OR (mv.tipo = 'traspaso' AND ((? = 1 AND mv.cuenta_id = ?) OR (? = 0 AND mv.contracuenta_id = ?))))`)
+    .all(amb, mesId, sale, origenId, sale, origenId, sale, origenId, sale, origenId) as FilaMov[]).filter(f => !usados.has(f.id));
+  const texto = ` ${norm(`${m.concepto} ${m.detalle}`).replace(/[^a-z0-9]+/g, ' ')} `;
+  const nombre = (f: FilaMov) => {
+    const n = norm(f.concepto).replace(/[^a-z0-9]+/g, ' ').trim();
+    return n.length >= 3 && texto.includes(` ${n} `) ? n.length : 0;
+  };
+  const dif = (f: FilaMov) => Math.abs(Math.abs(f.importe) - Math.abs(m.importe));
+  const dias = (f: FilaMov) => f.fecha ? Math.abs(Date.parse(f.fecha.slice(0, 10)) - Date.parse(m.fecha.slice(0, 10))) / 86400000 : 99;
+  return filas
+    .filter(f => nombre(f) > 0 || (dif(f) < 0.005 && dias(f) <= 5))
+    .sort((x, y) => nombre(y) - nombre(x) || dif(x) - dif(y) || dias(x) - dias(y))[0];
+}
+
+/** Completa la línea pendiente del Previsto con lo que dice el banco: su fecha, su importe y la huella */
+function completarPrevisto(f: FilaMov, amb: number, fecha: string, importe: number, huella: string): void {
+  getDb().prepare("UPDATE movimientos SET realizado = 1, fecha = ?, importe = ?, huella = ?, mes_id = ? WHERE id = ?")
+    .run(fecha, Math.abs(r2(importe)), huella, mesDeFechaAmbito(amb, fecha).id, f.id);
+}
+
+/**
  * La otra cara de un traspaso ya importada desde la otra cuenta como gasto o ingreso (cuando allí no se supo que era
  * un traspaso): en la otra cuenta, del mismo importe, en sentido contrario y con hasta 3 días de diferencia.
  */
@@ -129,7 +160,7 @@ function parejaTraspaso(amb: number, origenId: number, otraId: number, m: Pick<M
   // Si sale de la cuenta del extracto, en la otra entró: un ingreso; y al revés
   const tipo = m.importe < 0 ? 'ingreso' : 'gasto';
   const filas = getDb().prepare(`${SELECT_FILA}
-    WHERE mv.ambito_id = ? AND mv.tipo = ? AND mv.cuenta_id = ? AND mv.enlace_id IS NULL AND ROUND(ABS(mv.importe), 2) = ? AND mv.fecha IS NOT NULL
+    WHERE mv.ambito_id = ? AND mv.tipo = ? AND mv.cuenta_id = ? AND mv.enlace_id IS NULL AND mv.realizado = 1 AND ROUND(ABS(mv.importe), 2) = ? AND mv.fecha IS NOT NULL
       AND substr(mv.fecha, 1, 10) BETWEEN date(?, '-3 days') AND date(?, '+3 days')
     ORDER BY ABS(julianday(substr(mv.fecha, 1, 10)) - julianday(?)), mv.id`)
     .all(amb, tipo, otraId, Math.abs(r2(m.importe)), m.fecha, m.fecha, m.fecha) as FilaMov[];
@@ -284,6 +315,8 @@ export function proponerPorCuenta(a: Ambito, banco: string, movs: MovimientoExtr
     clave, anio: Number(clave.slice(0, 4)), mes: Number(clave.slice(5, 7)), estado: estadoMes(a, clave), movimientos: n, desde: inicios[clave] ?? null,
   }));
   const bloqueados = new Set(meses.filter(m => m.estado === 'bloqueado').map(m => m.clave));
+  const mesIds = new Map((getDb().prepare('SELECT id, anio, mes FROM meses WHERE ambito_id = ?').all(amb) as { id: number; anio: number; mes: number }[])
+    .map(x => [`${x.anio}-${String(x.mes).padStart(2, '0')}`, x.id]));
   const ctx: Contexto = { reglas: listarReglas(a), cuentas, origenId: origen.id, huchas: getHuchas(a) };
   const hs = huellas(origen.id, movs);
   const usados = new Set<number>();
@@ -294,6 +327,15 @@ export function proponerPorCuenta(a: Ambito, banco: string, movs: MovimientoExtr
       usados.add(ya.id);
       return { accion: 'existente', concepto: ya.concepto, categoria: null, hucha_id: null, cuenta_id: null, existente: comoExistente(ya, origen.id),
         recordado: false, regla_id: null, dudosa: false, motivo: 'Ya estaba', huella: hs[i] };
+    }
+    const prev = previstoPendiente(amb, origen.id, mesIds.get(claves[i]) ?? null, m, usados);
+    if (prev) {
+      usados.add(prev.id);
+      const plan = Math.abs(prev.importe);
+      const igual = Math.abs(plan - Math.abs(m.importe)) < 0.005;
+      return { accion: 'existente', concepto: prev.concepto, categoria: null, hucha_id: null, cuenta_id: null, existente: comoExistente(prev, origen.id),
+        recordado: false, regla_id: null, dudosa: false, huella: hs[i],
+        motivo: `Completa el previsto «${prev.concepto}»${igual ? '' : ` (${r2(plan)} € en el plan)`}` };
     }
     const p = clasificar(a, m, ctx);
     if (p.accion === 'transferencia' && p.cuenta_id != null) {
@@ -331,6 +373,8 @@ export interface ResultadoImportCuenta {
   juntados: number;
   /** Saldos del banco (uno por día) que traía el extracto y se han guardado */
   saldos: number;
+  /** Líneas pendientes del Previsto que se han completado con el banco */
+  completados: number;
 }
 
 /**
@@ -346,7 +390,7 @@ export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]
     if (!/^\d{4}-\d{2}-\d{2}$/.test(l.fecha) || !Number.isFinite(l.importe)) return { error: `«${l.concepto}» no tiene una fecha o un importe válidos` };
   }
   const huchas = new Set(getHuchas(a).map(h => h.id));
-  const r: ResultadoImportCuenta = { creados: 0, yaEstaban: 0, ignorados: 0, mesesCreados: [], omitidosBloqueados: 0, juntados: 0, saldos: 0 };
+  const r: ResultadoImportCuenta = { creados: 0, yaEstaban: 0, ignorados: 0, mesesCreados: [], omitidosBloqueados: 0, juntados: 0, saldos: 0, completados: 0 };
   const hs = huellas(origen.id, lineas.map(l => ({ fecha: l.fecha, importe: l.importe, concepto: l.concepto_banco, detalle: l.detalle })));
   const mesesAntes = new Set((db.prepare('SELECT anio, mes FROM meses WHERE ambito_id = ?').all(amb) as { anio: number; mes: number }[])
     .map(m => `${m.anio}-${String(m.mes).padStart(2, '0')}`));
@@ -369,6 +413,14 @@ export function aplicarPorCuenta(a: Ambito, banco: string, lineas: LineaImport[]
         const ya = porHuella(amb, huella) ?? elegido ?? sinHuella(amb, origen.id, delBanco, usados);
         if (ya) {
           usados.add(ya.id);
+          // Pendiente del Previsto: pasa a hecha con la fecha y el importe del banco
+          if (!ya.realizado && !ya.huella) {
+            if (mesDeFechaAmbito(amb, l.fecha).bloqueado) { r.omitidosBloqueados++; return; }
+            completarPrevisto(ya, amb, l.fecha, imp, huella);
+            r.yaEstaban++;
+            r.completados++;
+            return;
+          }
           // La otra cara de un traspaso, apuntada en la otra cuenta como gasto o ingreso: pasa a ser el traspaso
           if (ya.tipo !== 'traspaso' && ya.cuenta_id != null && ya.cuenta_id !== origen.id) {
             juntarTraspaso(ya, origen.id, imp < 0, huella);

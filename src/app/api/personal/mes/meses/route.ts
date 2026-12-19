@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession, verifyPassword } from '@/lib/auth';
+import { llenarMesConPrevisto } from '@/lib/previstoMes';
 import { createPersonalMes, personalMesExists, deletePersonalMes, getUserById, isPersonalMesBloqueado } from '@/lib/db';
 
 export async function POST(request: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
 
-  const { mes, anio } = await request.json();
+  const { mes, anio, previsto = false } = await request.json();
   if (!mes || !anio) return NextResponse.json({ error: 'Parámetros requeridos' }, { status: 400 });
 
   const mesNum = Number(mes);
@@ -20,10 +21,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Este mes ya está creado' }, { status: 409 });
   }
 
-  // El mes nace vacío: el Plan es solo referencia y no escribe en el mes
+  // El mes nace vacío; con «Rellenar con el Previsto», lo del Plan entra como pendiente
   createPersonalMes(session.id, mesNum, anioNum);
+  const previstas = previsto === true ? llenarMesConPrevisto({ userId: session.id }, anioNum, mesNum) : 0;
 
-  return NextResponse.json({ ok: true, anio: anioNum, mes: mesNum });
+  return NextResponse.json({ ok: true, anio: anioNum, mes: mesNum, previstas });
 }
 
 // Elimina el mes y todos sus movimientos. Exige la contraseña del usuario y que el mes esté desbloqueado
