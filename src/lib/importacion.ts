@@ -83,8 +83,8 @@ export function huellas(cuentaId: number, movs: Pick<MovimientoExtracto, 'fecha'
 }
 
 type FilaMov = { id: number; tipo: 'gasto' | 'ingreso' | 'traspaso'; concepto: string; importe: number; fecha: string | null;
-  cuenta_id: number | null; contracuenta_id: number | null; huella: string | null; huella_contra: string | null; contra_tipo: string | null; realizado: number };
-const SELECT_FILA = `SELECT mv.id, mv.tipo, mv.concepto, mv.importe, mv.fecha, mv.cuenta_id, mv.contracuenta_id, mv.huella, mv.huella_contra, c.tipo AS contra_tipo, mv.realizado
+  cuenta_id: number | null; contracuenta_id: number | null; huella: string | null; huella_contra: string | null; contra_tipo: string | null; realizado: number; origen: string };
+const SELECT_FILA = `SELECT mv.id, mv.tipo, mv.concepto, mv.importe, mv.fecha, mv.cuenta_id, mv.contracuenta_id, mv.huella, mv.huella_contra, c.tipo AS contra_tipo, mv.realizado, mv.origen
   FROM movimientos mv LEFT JOIN cuentas c ON c.id = mv.contracuenta_id`;
 
 /** Lo ya apuntado con esa huella (importado antes, desde esta cuenta o desde la otra de un traspaso) */
@@ -326,7 +326,9 @@ export function proponerPorCuenta(a: Ambito, banco: string, movs: MovimientoExtr
     if (ya) {
       usados.add(ya.id);
       return { accion: 'existente', concepto: ya.concepto, categoria: null, hucha_id: null, cuenta_id: null, existente: comoExistente(ya, origen.id),
-        recordado: false, regla_id: null, dudosa: false, motivo: 'Ya estaba', huella: hs[i] };
+        recordado: false, regla_id: null, dudosa: false, huella: hs[i],
+        // Lo pendiente sin huella se completa al importar (ver aplicarPorCuenta)
+        motivo: ya.realizado || ya.huella ? 'Ya estaba' : ya.origen === 'previsto' ? `Completa el previsto «${ya.concepto}»` : 'Completa lo pendiente' };
     }
     const prev = previstoPendiente(amb, origen.id, mesIds.get(claves[i]) ?? null, m, usados);
     if (prev) {

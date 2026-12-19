@@ -62,6 +62,8 @@ describe('mes con el Previsto', () => {
     const { propuestas } = proponerPorCuenta(a, 'Revolut', movs);
     expect(propuestas.map(p => p!.accion)).toEqual(['existente', 'existente', 'existente', 'gasto']);
     expect(propuestas[1]!.motivo).toBe('Completa el previsto «Netflix» (12.99 € en el plan)');
+    // Mismo importe y día: también lo dice, aunque se reconozca como «ya apuntado»
+    expect(propuestas[2]!.motivo).toBe('Completa el previsto «Al ahorro»');
 
     const r = aplicarPorCuenta(a, 'Revolut', lineas(movs, propuestas));
     if ('error' in r) throw new Error(r.error);
