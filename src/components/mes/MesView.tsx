@@ -645,11 +645,11 @@ export function IngresoFormModal({ form, setForm, conFecha, cuentas, onClose, on
 }
 
 // ── Crear mes ───────────────────────────────────────────────────────────────
-/** El mes nace vacío: se llena importando los extractos o apuntando a mano */
+/** El mes nace vacío, o con lo del Plan como pendiente; se llena importando los extractos o apuntando a mano */
 export function NuevoMesModal({ meses, onClose, onSubmit }: {
   meses: { anio: number; mes: number }[];
   onClose: () => void;
-  onSubmit: (d: { mes: number; anio: number }) => Promise<string | null>;
+  onSubmit: (d: { mes: number; anio: number; previsto: boolean }) => Promise<string | null>;
 }) {
   const now = new Date();
   const anioActual = now.getFullYear();
@@ -659,6 +659,7 @@ export function NuevoMesModal({ meses, onClose, onSubmit }: {
   const [mes, setMes] = useState(mesActual);
   const [creando, setCreando] = useState(false);
   const [error, setError] = useState('');
+  const [previsto, setPrevisto] = useState(false);
 
   const existe = meses.some(m => m.anio === anio && m.mes === mes);
   // Cualquier mes: diez años atrás y cinco adelante, más los años que ya tengan meses
@@ -667,7 +668,7 @@ export function NuevoMesModal({ meses, onClose, onSubmit }: {
 
   async function enviar() {
     setCreando(true); setError('');
-    const err = await onSubmit({ mes, anio });
+    const err = await onSubmit({ mes, anio, previsto });
     if (err) { setError(err); setCreando(false); }
   }
 
@@ -691,9 +692,26 @@ export function NuevoMesModal({ meses, onClose, onSubmit }: {
           </select>
         </div>
       </div>
-      <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-        {existe ? 'Este mes ya está creado.' : 'El mes empieza vacío. Llénalo importando los extractos de tus cuentas o apuntando a mano.'}
-      </p>
+      {existe ? (
+        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Este mes ya está creado.</p>
+      ) : (
+        <>
+          <label className="flex items-start gap-2.5 text-sm cursor-pointer mb-2">
+            <input type="checkbox" className="mt-0.5" checked={previsto} onChange={e => setPrevisto(e.target.checked)} />
+            <span>
+              <span className="font-medium" style={{ color: 'var(--text-primary)' }}>Rellenar con el Previsto</span>
+              <span className="block" style={{ color: 'var(--text-muted)' }}>
+                Lo que toca este mes en el Plan entra como pendiente. Al importar el extracto, cada movimiento del banco completa su línea.
+              </span>
+            </span>
+          </label>
+          {!previsto && (
+            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+              El mes empieza vacío. Llénalo importando los extractos de tus cuentas o apuntando a mano.
+            </p>
+          )}
+        </>
+      )}
       {error && <p className="mt-3 text-sm font-medium text-money-out" role="alert">{error}</p>}
     </Modal>
   );

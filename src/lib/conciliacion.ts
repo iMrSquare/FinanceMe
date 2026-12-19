@@ -73,7 +73,7 @@ interface Mov {
   huella: string | null; huella_contra: string | null; miembro: string | null;
 }
 
-interface FilaPlan {
+export interface FilaPlan {
   id: number; tipo: 'gasto' | 'ingreso' | 'traspaso'; concepto: string; importe: number; periodicidad: string; meses: string | null;
   dia_cobro: string | null; cuenta_id: number | null; contracuenta_id: number | null; categoria_id: number | null; fin: string | null;
   aparte: number; registro_tipo: string | null; clase: string;
@@ -94,7 +94,7 @@ export function fechasDelMes(a: Ambito, anio: number, mes: number): { desde: str
 }
 
 /** ¿Se espera esta línea del plan en el mes? Los no mensuales sin fecha de referencia no se esperan (no se sabe cuándo caen) */
-function esperadaEnMes(p: FilaPlan, anio: number, mes: number): boolean {
+export function esperadaEnMes(p: FilaPlan, anio: number, mes: number): boolean {
   if (Math.abs(p.importe) < 0.005) return false;
   if (p.fin && p.fin.slice(0, 7) < `${anio}-${pad(mes)}`) return false;
   if (!p.dia_cobro) return p.periodicidad === 'mensual';
@@ -137,7 +137,7 @@ export function conciliarMes(a: Ambito, anio: number, mes: number): Conciliacion
   const nombre = new Map(cuentas.map(c => [c.id, c.nombre]));
   const movs: Mov[] = fila ? db.prepare(`SELECT mv.id, mv.tipo, mv.fecha, mv.importe, mv.concepto, mv.cuenta_id, mv.contracuenta_id, mv.categoria_id,
       mv.enlace_id, mv.huella, mv.huella_contra, mb.nombre_visible AS miembro
-    FROM movimientos mv LEFT JOIN miembros mb ON mb.id = mv.miembro_id WHERE mv.mes_id = ? ORDER BY mv.fecha, mv.id`).all(fila.id) as Mov[] : [];
+    FROM movimientos mv LEFT JOIN miembros mb ON mb.id = mv.miembro_id WHERE mv.mes_id = ? AND mv.realizado = 1 ORDER BY mv.fecha, mv.id`).all(fila.id) as Mov[] : [];
   const verMov = (m: Mov) => ({ id: m.id, fecha: m.fecha, concepto: m.concepto, importe: r2(m.importe), cuenta: m.cuenta_id != null ? nombre.get(m.cuenta_id) ?? null : null });
   const listas = movimientosPorCuenta(db, amb);
 

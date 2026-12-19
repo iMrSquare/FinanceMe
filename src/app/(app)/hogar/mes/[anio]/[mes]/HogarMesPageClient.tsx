@@ -66,12 +66,12 @@ export default function HogarMesPageClient({
 
   function abrirNuevoMes() { setNuevoMes(true); }
 
-  async function crearMes(d: { mes: number; anio: number }) {
+  async function crearMes(d: { mes: number; anio: number; previsto: boolean }) {
     const res = await fetch('/api/meses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return data.error ?? 'No se pudo crear el mes';
     setNuevoMes(false);
-    toast('Mes creado');
+    toast(d.previsto ? `Mes creado con ${data.previstas ?? 0} líneas del Previsto` : 'Mes creado');
     router.push(`/hogar/mes/${data.anio}/${data.mes}`);
     router.refresh();
     return null;
